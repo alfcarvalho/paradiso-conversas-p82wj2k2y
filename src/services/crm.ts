@@ -675,33 +675,13 @@ export const knowledgeService = {
     return await pb.collection('knowledge_base').delete(id)
   },
   async extractDocument(file: File, teamId?: string): Promise<{ text: string; fileName: string }> {
-    const arrayBuffer = await file.arrayBuffer()
-    const bytes = new Uint8Array(arrayBuffer)
-    let binary = ''
-    const len = bytes.byteLength
-    for (let i = 0; i < len; i++) {
-      binary += String.fromCharCode(bytes[i])
+    // Client-side extraction via documentExtractor service
+    const { extractTextFromFile } = await import('@/services/documentExtractor')
+    const text = await extractTextFromFile(file)
+    return {
+      text,
+      fileName: file.name,
     }
-    const base64Content = btoa(binary)
-
-    const res = await fetch(
-      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/knowledge/extract-document`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: pb.authStore.token,
-        },
-        body: JSON.stringify({
-          fileName: file.name,
-          content: base64Content,
-          team_id: teamId || '',
-        }),
-      },
-    )
-    const payload = await res.json()
-    if (!res.ok) throw new Error(payload?.error || 'Erro ao extrair texto do documento')
-    return payload
   },
   async classifyDocument(data: {
     team_id: string

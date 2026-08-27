@@ -272,11 +272,11 @@ export const KnowledgeBase: React.FC = () => {
     setUploadingDoc(true)
 
     try {
-      // Use the backend extract-document endpoint
-      const extractRes = await knowledgeService.extractDocument(file, team.id)
-      const extractedText = (extractRes?.text || '').trim()
+      // Extrair texto NO FRONTEND usando mammoth/pdfjs/xlsx
+      const { extractTextFromFile } = await import('@/services/documentExtractor')
+      const extractedText = (await extractTextFromFile(file)).trim()
 
-      if (!extractedText) {
+      if (!extractedText || extractedText.length < 20) {
         toast({
           variant: 'destructive',
           title: 'Erro ao processar documento',
@@ -286,14 +286,14 @@ export const KnowledgeBase: React.FC = () => {
         return
       }
 
-      // Call AI classification endpoint
+      // Chamar backend APENAS para classificar com IA (não para extrair)
       const result = await knowledgeService.classifyDocument({
         team_id: team.id,
         file_name: file.name,
         text_content: extractedText,
       })
 
-      const sectionsFormatted = result.sections.map((s) => ({
+      const sectionsFormatted = (result?.sections || []).map((s) => ({
         ...s,
         mode: 'replace' as const,
         selected: true,
