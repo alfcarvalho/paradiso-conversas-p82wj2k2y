@@ -1,5 +1,6 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
-import { useAuth } from '@/context/AuthContext'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { AuthProvider, useAuth } from '@/context/AuthContext'
+import { Toaster } from '@/components/ui/toaster'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
 import Dashboard from '@/pages/Dashboard'
@@ -50,45 +51,50 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/entrar" element={<Login />} />
-      <Route path="/convite/:token" element={<AcceptInvite />} />
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/entrar" element={<Login />} />
+          <Route path="/convite/:token" element={<AcceptInvite />} />
 
-      <Route
-        path="/criar-escola"
-        element={
-          <ProtectedRoute>
-            <CreateTeam />
-          </ProtectedRoute>
-        }
-      />
+          <Route
+            path="/criar-escola"
+            element={
+              <ProtectedRoute>
+                <CreateTeam />
+              </ProtectedRoute>
+            }
+          />
 
-      <Route
-        element={
-          <ProtectedRoute>
-            <Layout />
-          </ProtectedRoute>
-        }
-      >
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/pipeline" element={<Pipeline />} />
-        <Route path="/familias" element={<Deals />} />
-        <Route path="/followups" element={<Followups />} />
-        <Route path="/alunos" element={<Students />} />
-        <Route path="/rematricula" element={<Rematricula />} />
-        <Route path="/importacao" element={<Importation />} />
-        <Route path="/fidelizacao" element={<Loyalty />} />
-        <Route path="/relatorios" element={<Reports />} />
-        <Route path="/whatsapp" element={<WhatsAppSimulator />} />
-        <Route path="/knowledge-base" element={<KnowledgeBase />} />
-        <Route path="/automacoes" element={<Automations />} />
-        <Route path="/configuracoes" element={<Settings />} />
-        <Route path="/equipe" element={<Team />} />
-      </Route>
+          <Route
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/pipeline" element={<Pipeline />} />
+            <Route path="/familias" element={<Deals />} />
+            <Route path="/followups" element={<Followups />} />
+            <Route path="/alunos" element={<Students />} />
+            <Route path="/rematricula" element={<Rematricula />} />
+            <Route path="/importacao" element={<Importation />} />
+            <Route path="/fidelizacao" element={<Loyalty />} />
+            <Route path="/relatorios" element={<Reports />} />
+            <Route path="/whatsapp" element={<WhatsAppSimulator />} />
+            <Route path="/knowledge-base" element={<KnowledgeBase />} />
+            <Route path="/automacoes" element={<Automations />} />
+            <Route path="/configuracoes" element={<Settings />} />
+            <Route path="/equipe" element={<Team />} />
+          </Route>
 
-      <Route path="*" element={<NotFound />} />
-    </Routes>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+        <Toaster />
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
 
