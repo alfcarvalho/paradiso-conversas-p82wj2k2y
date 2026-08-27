@@ -24,6 +24,16 @@ export const authService = {
   async login(email: string, pass: string) {
     return await pb.collection('users').authWithPassword(email, pass)
   },
+
+  async register(email: string, pass: string, passConfirm: string, name: string) {
+    await pb.collection('users').create({
+      email,
+      password: pass,
+      passwordConfirm: passConfirm,
+      name,
+    })
+    return await pb.collection('users').authWithPassword(email, pass)
+  },
   async getUserMemberships(userId: string): Promise<TeamMember[]> {
     return await pb.collection('team_members').getFullList<TeamMember>({
       filter: `user = '${userId}' && status = 'active'`,
@@ -267,6 +277,12 @@ export const stageService = {
       sort: 'position',
     })
   },
+  async getStagesByTeam(teamId: string): Promise<PipelineStage[]> {
+    return await pb.collection('pipeline_stages').getFullList<PipelineStage>({
+      filter: `team = '${teamId}'`,
+      sort: 'position',
+    })
+  },
   async createStage(teamId: string, data: Partial<PipelineStage>): Promise<PipelineStage> {
     return await pb.collection('pipeline_stages').create<PipelineStage>({
       team: teamId,
@@ -299,6 +315,13 @@ export const dealService = {
       sort: '-updated',
     })
   },
+  async getDealsByTeam(teamId: string): Promise<Deal[]> {
+    return await pb.collection('deals').getFullList<Deal>({
+      filter: `team = '${teamId}'`,
+      expand: 'stage,owner',
+      sort: '-updated',
+    })
+  },
   async getDeal(id: string): Promise<Deal> {
     return await pb.collection('deals').getOne<Deal>(id, {
       expand: 'stage,owner,team',
@@ -317,11 +340,20 @@ export const dealService = {
   async updateDeal(id: string, data: Partial<Deal>): Promise<Deal> {
     return await pb.collection('deals').update<Deal>(id, data, { expand: 'stage,owner' })
   },
+  async updateDealStage(id: string, stageId: string, isClosed: boolean): Promise<Deal> {
+    const updateData: Partial<Deal> = {
+      stage: stageId,
+      last_activity_at: new Date().toISOString(),
+    }
+    if (isClosed) {
+      updateData.closed_at = new Date().toISOString()
+    }
+    return await pb.collection('deals').update<Deal>(id, updateData, { expand: 'stage,owner' })
+  },
   async deleteDeal(id: string): Promise<boolean> {
     return await pb.collection('deals').delete(id)
   },
 }
-
 // --- ACTIVITIES ---
 export const activityService = {
   async getActivitiesByDeal(dealId: string): Promise<Activity[]> {
@@ -345,6 +377,13 @@ export const activityService = {
     return await pb.collection('activities').getFullList<Activity>({
       filter: `created_by = '${userId}' && completed = false && due_at != ''`,
       expand: 'deal,deal.stage',
+      sort: 'due_at',
+    })
+  },
+  async getPendingFollowups(teamId: string): Promise<Activity[]> {
+    return await pb.collection('activities').getFullList<Activity>({
+      filter: `deal.team = '${teamId}'`,
+      expand: 'deal,deal.stage,created_by',
       sort: 'due_at',
     })
   },
@@ -375,6 +414,12 @@ export const activityService = {
 // --- NOTIFICATIONS ---
 export const notificationService = {
   async getUserNotifications(userId: string): Promise<Notification[]> {
+    return await pb.collection('notifications').getFullList<Notification>({
+      filter: `user = '${userId}'`,
+      sort: '-created',
+    })
+  },
+  async getNotifications(userId: string): Promise<Notification[]> {
     return await pb.collection('notifications').getFullList<Notification>({
       filter: `user = '${userId}'`,
       sort: '-created',

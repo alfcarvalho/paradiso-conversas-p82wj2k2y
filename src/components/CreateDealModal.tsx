@@ -451,3 +451,5 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
     </Dialog>
   )
 }
+
+export default CreateDealModal

@@ -418,3 +418,5 @@ export const Pipeline: React.FC = () => {
     </div>
   )
 }
+
+export default Pipeline

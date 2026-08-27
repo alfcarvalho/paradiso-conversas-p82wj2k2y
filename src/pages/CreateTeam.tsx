@@ -1,119 +1,96 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Users, ArrowRight, Sparkles, AlertCircle } from 'lucide-react'
-import { teamService } from '@/services/crm'
+import { GraduationCap, Sparkles, Building2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { teamService } from '@/services/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { useToast } from '@/hooks/use-toast'
 
 export const CreateTeam: React.FC = () => {
   const { user, refreshAuth } = useAuth()
   const navigate = useNavigate()
+  const { toast } = useToast()
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!user) {
-      navigate('/entrar')
-      return
-    }
-    if (!name.trim()) {
-      setError('Por favor informe o nome da sua equipe.')
-      return
-    }
+    if (!name.trim() || !user) return
 
     setLoading(true)
-    setError(null)
     try {
       await teamService.createTeamWithDefaults(user.id, name.trim(), description.trim())
       await refreshAuth()
+      toast({
+        title: 'Escola configurada!',
+        description: 'Seu funil de captação escolar foi criado com sucesso.',
+      })
       navigate('/painel')
     } catch (err: any) {
-      setError(err.message || 'Erro ao criar a equipe.')
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao criar',
+        description: err.message || 'Não foi possível configurar a instituição.',
+      })
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0B1F33] via-[#0A1A2F] to-[#081726] flex items-center justify-center p-4 antialiased">
-      <div className="bg-white rounded-2xl p-8 max-w-[460px] w-full shadow-2xl border border-slate-100">
-        <div className="flex items-center justify-center gap-2.5 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-teal-600 to-teal-400 flex items-center justify-center shadow-md">
-            <span className="text-white font-black text-xl">N</span>
+    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border border-slate-100">
+        <div className="text-center space-y-2 mb-8">
+          <div className="w-14 h-14 rounded-2xl bg-teal-600 flex items-center justify-center text-white mx-auto shadow-lg shadow-teal-900/30">
+            <GraduationCap className="w-8 h-8" />
           </div>
-          <span className="text-xl font-bold text-slate-900 tracking-tight">Nexo CRM</span>
-        </div>
-
-        <div className="text-center mb-6">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-semibold mb-3 border border-teal-100">
-            <Sparkles className="w-3.5 h-3.5" />
-            Configuração inicial
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">Crie sua equipe comercial</h1>
-          <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-            Configuraremos automaticamente seu pipeline compartilhado e as automações de follow-up.
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+            Configure sua Escola
+          </h1>
+          <p className="text-xs text-slate-500 max-w-xs mx-auto">
+            Crie o ambiente de captação escolar para acompanhar as matrículas de novas famílias.
           </p>
         </div>
-
-        {error && (
-          <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-slate-700">
-              Nome da equipe / empresa <span className="text-rose-500">*</span>
+              Nome da Escola / Instituição <span className="text-rose-500">*</span>
             </Label>
-            <div className="relative">
-              <Users className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <Input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Comercial Enterprise, Nexo Vendas"
-                required
-                className="pl-9 h-11 text-sm"
-              />
-            </div>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex: Colégio Horizonte"
+              required
+              className="h-10 text-sm"
+              autoFocus
+            />
           </div>
 
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-slate-700">
-              Descrição ou foco do time{' '}
-              <span className="text-slate-400 font-normal">(opcional)</span>
+              Descrição ou Unidade (opcional)
             </Label>
             <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ex: Operação de vendas B2B e expansão de clientes..."
+              placeholder="Ex: Unidade Centro - Captação e Matrículas"
               rows={3}
-              className="text-sm resize-none"
+              className="text-xs resize-none"
             />
           </div>
 
           <Button
             type="submit"
             disabled={loading}
-            className="w-full h-11 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-lg shadow-md shadow-teal-700/20 mt-4 flex items-center justify-center gap-2"
+            className="w-full h-11 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm rounded-xl shadow-md mt-4"
           >
-            {loading ? (
-              'Criando equipe…'
-            ) : (
-              <>
-                <span>Criar equipe e começar</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
+            {loading ? 'Criando ambiente…' : 'Criar e Acessar Funil Escolar'}
           </Button>
         </form>
       </div>

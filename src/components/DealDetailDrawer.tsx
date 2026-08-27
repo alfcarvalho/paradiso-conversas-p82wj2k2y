@@ -903,3 +903,5 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
     </div>
   )
 }
+
+export default DealDetailDrawer
