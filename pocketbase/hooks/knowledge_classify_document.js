@@ -27,7 +27,7 @@ As 7 seções são EXATAMENTE:
 INSTRUÇÕES:
 - Extraia e organize as partes relevantes do texto fornecido para cada uma das seções que tiverem dados correspondentes no documento.
 - No campo "original_excerpt", inclua um resumo fiel do trecho original que motivou a classificação.
-- No campo "extracted_content", elabore um texto bem formatado em Markdown pronto para ser salvo na seção correspondente da Base de Conhecimento.
+- No campo "extracted_content", elabore um texto pronto para ser salvo na seção correspondente da Base de Conhecimento. O conteúdo extraído deve estar em português natural e fluido, SEM caracteres de formatação markdown como ## ou ** a menos que sejam títulos de seção.
 - Se houver perguntas e respostas explícitas, formate-as na seção "faq".
 - Retorne APENAS um JSON válido estruturado como uma lista de objetos com as seguintes chaves para cada seção detectada:
 [
@@ -45,7 +45,7 @@ ${textContent.length > 25000 ? textContent.substring(0, 25000) + '... [truncado]
 Retorne ESTRITAMENTE o JSON array sem blocos de código adicionais além do JSON, sem comentários.`
 
       const aiReply = $ai.chat({
-        model: 'fast',
+        model: 'smart',
         messages: [
           {
             role: 'system',

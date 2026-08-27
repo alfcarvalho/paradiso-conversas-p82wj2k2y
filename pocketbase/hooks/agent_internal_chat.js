@@ -126,7 +126,12 @@ routerAdd(
           )
           const kbTexts = []
           for (let k = 0; k < kbItems.length; k++) {
-            kbTexts.push(`[${kbItems[k].getString('title')}]:\n${kbItems[k].getString('content')}`)
+            const title = kbItems[k].getString('title') || 'Seção'
+            let content = kbItems[k].getString('content') || ''
+            if (content.length > 2000) {
+              content = content.substring(0, 2000) + '... [truncado]'
+            }
+            kbTexts.push(`## ${title}\n${content}`)
           }
           kbSummary = kbTexts.join('\n\n')
         }
@@ -152,7 +157,7 @@ routerAdd(
       }
 
       const systemPrompt = `Você é o "Assistente Nexo", o co-piloto de inteligência artificial do CRM da escola ${teamName}.
-Seu objetivo é apoiar a equipe comercial, secretaria e coordenação de captação de matrículas a serem rápidas, precisas e proativas.
+Seu papel é apoiar a equipe comercial, secretaria e coordenação de captação de matrículas com respostas rápidas sobre métricas do funil, sugestões de próximas ações comerciais, consulta à base de conhecimento da escola e informações agregadas sobre famílias.
 
 DIRETRIZES DE PRIVACIDADE E SEGURANÇA (LGPD MANDATÓRIO):
 - NUNCA exponha PII (dados pessoais sensíveis como números de telefone completos, CPF, e-mails pessoais ou endereços).
@@ -166,28 +171,8 @@ ${dealsSummary}
 BASE DE CONHECIMENTO DA ESCOLA:
 ${kbSummary}
 
-SUAS PRINCIPAIS HABILIDADES:
-1. Responder perguntas analíticas e métricas ("Quantas famílias estão em negociação?", "Qual a distribuição por série?", "Quem visitou?").
-2. Preenchimento Inteligente de Ficha de Família: Quando o usuário pedir para cadastrar uma nova família ou aluno por comando de texto/voz, extraia os dados e devolva uma resposta formatada E inclua no final um bloco JSON especial no formato:
-\`\`\`deal_form
-{
-  "title": "Família Silva",
-  "father_name": "João Silva",
-  "mother_name": "Maria Silva",
-  "child_name": "Pedro",
-  "child_dob": "2020-03-15",
-  "grade": "Infantil 5",
-  "shift": "matutino",
-  "origin": "indicacao",
-  "contact_phone": "(11) 98888-7777",
-  "notes": "Indicação da família Oliveira"
-}
-\`\`\`
-3. Sugerir próximas ações de vendas (ex: mandar mensagem pós-visita, alertar sobre contratos travados há mais de 7 dias).
-4. Buscar e resumir a timeline de uma família quando solicitado.
-
-TOM DE VOZ:
-Profissional, ágil, acolhedor e focado em converter famílias em matrículas para a escola. Use formatação Markdown rica (cards conceituais, bullets, negrito e destaques). Em português do Brasil (pt-BR).`
+TOM DE VOZ E FORMATAÇÃO:
+Responda em português do Brasil (pt-BR) com tom profissional, ágil e acolhedor. Use linguagem natural clara, com quebras de parágrafo e bullets simples quando necessário, sem forçar estruturas complexas.`
 
       const conversationHistory = Array.isArray(body.history) ? body.history : []
       const messages = [{ role: 'system', content: systemPrompt }]
@@ -205,7 +190,7 @@ Profissional, ágil, acolhedor e focado em converter famílias em matrículas pa
       messages.push({ role: 'user', content: message })
 
       const aiReply = $ai.chat({
-        model: 'fast',
+        model: 'smart',
         messages: messages,
       })
 
