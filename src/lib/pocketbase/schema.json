@@ -1,6 +1,100 @@
 {
-  "generatedAt": "2026-08-27T14:39:19.944Z",
+  "generatedAt": "2026-08-27T14:57:41.061Z",
   "collections": [
+    {
+      "name": "students",
+      "type": "base",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "team",
+          "type": "relation"
+        },
+        {
+          "name": "deal",
+          "type": "relation"
+        },
+        {
+          "name": "full_name",
+          "type": "text"
+        },
+        {
+          "name": "date_of_birth",
+          "type": "date"
+        },
+        {
+          "name": "grade",
+          "type": "text"
+        },
+        {
+          "name": "class",
+          "type": "text"
+        },
+        {
+          "name": "shift",
+          "type": "select"
+        },
+        {
+          "name": "plan",
+          "type": "select"
+        },
+        {
+          "name": "additional_meals",
+          "type": "bool"
+        },
+        {
+          "name": "father_name",
+          "type": "text"
+        },
+        {
+          "name": "mother_name",
+          "type": "text"
+        },
+        {
+          "name": "father_phone",
+          "type": "text"
+        },
+        {
+          "name": "mother_phone",
+          "type": "text"
+        },
+        {
+          "name": "family_email",
+          "type": "email"
+        },
+        {
+          "name": "enrollment_year",
+          "type": "number"
+        },
+        {
+          "name": "status",
+          "type": "select"
+        },
+        {
+          "name": "notes",
+          "type": "text"
+        },
+        {
+          "name": "grade_override",
+          "type": "bool"
+        },
+        {
+          "name": "grade_override_reason",
+          "type": "text"
+        },
+        {
+          "name": "created",
+          "type": "autodate"
+        },
+        {
+          "name": "updated",
+          "type": "autodate"
+        }
+      ]
+    },
     {
       "name": "users",
       "type": "auth",
@@ -2020,6 +2114,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "grade_override",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "grade_override_reason",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

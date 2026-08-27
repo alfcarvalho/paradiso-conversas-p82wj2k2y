@@ -1415,7 +1415,7 @@ export const Settings: React.FC = () => {
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleAddClass} className="space-y-3 py-2">
+          <form onSubmit={handleSaveClass} className="space-y-3 py-2">
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">Nome da Turma</Label>
               <Input

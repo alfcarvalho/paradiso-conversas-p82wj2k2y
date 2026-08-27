@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Upload,
@@ -11,12 +11,16 @@ import {
   Info,
   RotateCcw,
   GraduationCap,
+  Sun,
+  Moon,
+  Clock,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { studentService, dealService } from '@/services/crm'
+import { studentService, schoolStructureService } from '@/services/crm'
 import {
   calculateGradeFromDob,
   type Student,
+  type SchoolGrade,
   type SchoolShift,
   type StudentPlan,
 } from '@/types/crm'
@@ -46,6 +50,7 @@ export const Importation: React.FC = () => {
   const { toast } = useToast()
   const navigate = useNavigate()
 
+  const [grades, setGrades] = useState<SchoolGrade[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [parsing, setParsing] = useState(false)
   const [rows, setRows] = useState<ParsedStudentRow[]>([])
@@ -55,6 +60,15 @@ export const Importation: React.FC = () => {
     warnings: number
     errors: number
   } | null>(null)
+
+  useEffect(() => {
+    if (team) {
+      schoolStructureService
+        .getGradesByTeam(team.id)
+        .then((gr) => setGrades(gr))
+        .catch(() => {})
+    }
+  }, [team?.id])
 
   // CSV Template download
   const handleDownloadTemplate = () => {
@@ -172,13 +186,18 @@ export const Importation: React.FC = () => {
         errors.push('E-mail em formato inválido')
       }
 
-      // Check DOB vs Grade calculation
+      // Check DOB vs Grade calculation using cutoff rule (31/03)
+      let isCutoffDivergence = false
+      let calculatedGrade = ''
       if (dob) {
-        const calculatedGrade = calculateGradeFromDob(dob, anoLetivo)
-        if (calculatedGrade && serie && calculatedGrade.toLowerCase() !== serie.toLowerCase()) {
-          warnings.push(
-            `Data de nascimento sugere ${calculatedGrade}, mas planilha indica ${serie}`,
-          )
+        calculatedGrade = calculateGradeFromDob(dob, anoLetivo, grades)
+        if (
+          calculatedGrade &&
+          serie &&
+          calculatedGrade.toLowerCase().trim() !== serie.toLowerCase().trim()
+        ) {
+          isCutoffDivergence = true
+          warnings.push(`Data de nascimento sugere ${calculatedGrade}, mas foi informado ${serie}`)
         }
       }
 
@@ -224,6 +243,10 @@ export const Importation: React.FC = () => {
           family_email: email || '',
           enrollment_year: anoLetivo,
           status: 'ativo',
+          grade_override: isCutoffDivergence,
+          grade_override_reason: isCutoffDivergence
+            ? `Exceção de importação: Idade sugere ${calculatedGrade}, informado ${serie}`
+            : undefined,
           notes: `Importado via planilha em ${new Date().toLocaleDateString('pt-BR')}`,
         },
       })
@@ -461,10 +484,15 @@ export const Importation: React.FC = () => {
                             </span>
                           )}
                           {isWarn && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
-                              <AlertTriangle className="w-3 h-3 text-amber-600" />
-                              Aviso
-                            </span>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3 text-amber-600" />
+                                Aviso
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 block text-center">
+                                Exceção Marcada
+                              </span>
+                            </div>
                           )}
                           {isErr && (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
@@ -488,11 +516,18 @@ export const Importation: React.FC = () => {
                         </TableCell>
 
                         <TableCell className="py-2.5 text-xs">
-                          <span className="font-semibold text-slate-800">
-                            {row.studentData?.grade}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-slate-800">
+                              {row.studentData?.grade}
+                            </span>
+                            {row.studentData?.grade_override && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                Exceção
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[10px] text-slate-500 block">
-                            {row.studentData?.class || 'Turma A'}
+                            {row.studentData?.class || 'Turma A'} • {row.studentData?.shift}
                           </span>
                         </TableCell>
 

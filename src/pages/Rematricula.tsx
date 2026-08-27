@@ -167,9 +167,15 @@ export const Rematricula: React.FC = () => {
 
     let willPromoteCount = 0
     let graduatingCount = 0
+    let overrideExcludedCount = 0
     let alreadyDroppedCount = students.filter((s) => s.status === 'desistente').length
 
     activeStudents.forEach((st) => {
+      if (st.grade_override) {
+        overrideExcludedCount++
+        return
+      }
+
       const currentG = sortedGrades.find((g) => g.name === st.grade)
       if (currentG && currentG.order >= lastGradeOrder) {
         graduatingCount++
@@ -184,10 +190,16 @@ export const Rematricula: React.FC = () => {
       totalActive: activeStudents.length,
       willPromote: willPromoteCount,
       graduating: graduatingCount,
+      overrideExcluded: overrideExcludedCount,
       dropped: alreadyDroppedCount,
       fullClasses: fullClassesCount,
     }
   }, [students, grades, gradeCapacityDashboard])
+
+  // Count active students with override for top banner
+  const totalOverrideStudents = useMemo(() => {
+    return students.filter((s) => s.grade_override && s.status === 'ativo').length
+  }, [students])
 
   // Execute Automatic Progression
   const handleExecuteProgression = async () => {
@@ -198,8 +210,35 @@ export const Rematricula: React.FC = () => {
       const nextYear = new Date().getFullYear() + 1
       let promoted = 0
       let graduated = 0
+      let keptOverride = 0
 
       for (const st of students.filter((s) => s.status === 'ativo')) {
+        // Alunos com exceção de laudo mantêm sua série atual (não progridem automaticamente)
+        if (st.grade_override) {
+          keptOverride++
+          await studentService.updateStudent(st.id, {
+            enrollment_year: nextYear,
+            notes:
+              `${st.notes || ''} • Mantido em ${st.grade} por exceção/laudo para revisão manual (${nextYear})`.trim(),
+          })
+
+          await enrollmentService.createEnrollment({
+            team: team.id,
+            student_name: st.full_name,
+            student_dob: st.date_of_birth,
+            grade: st.grade,
+            shift: st.shift || 'matutino',
+            father_name: st.father_name,
+            mother_name: st.mother_name,
+            contact_phone: st.father_phone || st.mother_phone,
+            contact_email: st.family_email,
+            enrollment_type: 'rematricula',
+            status: 'pendente_documentos',
+            intention: 'sim',
+          })
+          continue
+        }
+
         const currentGradeIdx = sortedGrades.findIndex((g) => g.name === st.grade)
         if (currentGradeIdx !== -1) {
           if (currentGradeIdx === sortedGrades.length - 1) {
@@ -219,7 +258,7 @@ export const Rematricula: React.FC = () => {
 
             await studentService.updateStudent(st.id, {
               grade: nextGrade.name,
-              current_class: matchingShiftClass ? matchingShiftClass.id : st.current_class || '',
+              class: matchingShiftClass ? matchingShiftClass.name : st.class || 'Turma A',
               shift: st.shift || 'matutino',
               enrollment_year: nextYear,
               notes:
@@ -252,7 +291,7 @@ export const Rematricula: React.FC = () => {
 
       toast({
         title: 'Progressão processada com sucesso!',
-        description: `${promoted} alunos promovidos e ${graduated} concluintes atualizados para o ano letivo ${nextYear}.`,
+        description: `${promoted} alunos promovidos, ${graduated} concluintes e ${keptOverride} alunos em exceção mantidos para revisão manual (${nextYear}).`,
       })
     } catch (err: any) {
       toast({
@@ -346,6 +385,33 @@ export const Rematricula: React.FC = () => {
           </Button>
         )}
       </div>
+
+      {/* Top Warning Banner for Manual Overrides if any */}
+      {totalOverrideStudents > 0 && (
+        <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 flex items-center justify-between text-xs text-amber-950">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <div>
+              <span className="font-bold block">
+                {totalOverrideStudents}{' '}
+                {totalOverrideStudents === 1 ? 'aluno possui' : 'alunos possuem'} exceção de série e{' '}
+                {totalOverrideStudents === 1 ? 'precisa' : 'precisam'} de revisão manual.
+              </span>
+              <span className="text-[11px] text-amber-800">
+                Alunos com laudo não progridem automaticamente na virada de ano letivo.
+              </span>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setProgressionModalOpen(true)}
+            className="h-7 text-xs border-amber-300 text-amber-900 bg-white hover:bg-amber-100 font-semibold"
+          >
+            Simular Rematrícula
+          </Button>
+        </div>
+      )}
 
       <Tabs defaultValue="vagas" className="space-y-4">
         <TabsList className="bg-white p-1 rounded-xl border border-slate-200 shadow-2xs">
@@ -801,6 +867,26 @@ export const Rematricula: React.FC = () => {
               ativos conforme a <strong>ordem sequencial de séries</strong> configurada.
             </p>
 
+            {/* Alerta de Exceção por laudo na simulação */}
+            {progressionSummary.overrideExcluded > 0 && (
+              <div className="p-3 bg-amber-50 rounded-xl border border-amber-300 text-xs text-amber-900 space-y-1">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    {progressionSummary.overrideExcluded}{' '}
+                    {progressionSummary.overrideExcluded === 1 ? 'aluno possui' : 'alunos possuem'}{' '}
+                    exceção de série e{' '}
+                    {progressionSummary.overrideExcluded === 1 ? 'precisa' : 'precisam'} de revisão
+                    manual
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-800 leading-relaxed">
+                  Alunos com laudo/exceção <strong>mantêm sua série atual</strong> e não são
+                  promovidos automaticamente para evitar alocação indevida.
+                </p>
+              </div>
+            )}
+
             <div className="p-4 bg-teal-50/80 rounded-2xl border border-teal-200 space-y-2">
               <span className="font-bold text-teal-950 block text-xs uppercase tracking-wider">
                 Resumo da Simulação de Progressão:
@@ -814,6 +900,12 @@ export const Rematricula: React.FC = () => {
                   <span>• Alunos concluintes (última série da escola):</span>
                   <span className="font-bold">{progressionSummary.graduating} alunos</span>
                 </div>
+                {progressionSummary.overrideExcluded > 0 && (
+                  <div className="flex items-center justify-between text-amber-900 font-bold">
+                    <span>• Alunos em exceção mantidos na série atual:</span>
+                    <span>{progressionSummary.overrideExcluded} alunos</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span>• Alunos já desistentes/transferidos:</span>
                   <span className="font-bold">{progressionSummary.dropped}</span>

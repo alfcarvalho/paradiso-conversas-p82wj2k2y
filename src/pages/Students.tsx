@@ -3,26 +3,22 @@ import { useNavigate } from 'react-router-dom'
 import {
   GraduationCap,
   Search,
-  Filter,
   Download,
   Plus,
-  ArrowRight,
   Sparkles,
-  User,
-  Phone,
-  Mail,
-  Calendar,
-  Layers,
-  FileSpreadsheet,
-  CheckCircle2,
-  AlertCircle,
   ExternalLink,
   ChevronRight,
-  Building2,
-  HeartHandshake,
+  Sun,
+  Moon,
+  Clock,
+  AlertTriangle,
+  FileCheck2,
+  Edit2,
+  Save,
+  FileText,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { studentService, schoolStructureService, dealService } from '@/services/crm'
+import { studentService, schoolStructureService } from '@/services/crm'
 import {
   SCHOOL_GRADES,
   type Student,
@@ -31,10 +27,13 @@ import {
   type StudentStatus,
   type StudentPlan,
   type SchoolShift,
+  calculateGradeFromDob,
+  validateStudentGradeDob,
 } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
   SelectContent,
@@ -69,7 +68,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 
 export const Students: React.FC = () => {
-  const { team, canEditEnrollments, canEditPipeline } = useAuth()
+  const { team, canEditEnrollments } = useAuth()
   const { toast } = useToast()
   const navigate = useNavigate()
 
@@ -84,9 +83,17 @@ export const Students: React.FC = () => {
   const [filterShift, setFilterShift] = useState<string>('all')
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [filterPlan, setFilterPlan] = useState<string>('all')
+  const [filterOverride, setFilterOverride] = useState<string>('all') // 'all' | 'override' | 'standard'
 
   // Selected student for drawer
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
+  const [isEditingDrawer, setIsEditingDrawer] = useState(false)
+  const [editGrade, setEditGrade] = useState('')
+  const [editClass, setEditClass] = useState('')
+  const [editShift, setEditShift] = useState<SchoolShift>('matutino')
+  const [editStatus, setEditStatus] = useState<StudentStatus>('ativo')
+  const [editOverrideReason, setEditOverrideReason] = useState('')
+  const [savingDrawer, setSavingDrawer] = useState(false)
 
   // New student modal
   const [createModalOpen, setCreateModalOpen] = useState(false)
@@ -102,9 +109,50 @@ export const Students: React.FC = () => {
   const [newFatherPhone, setNewFatherPhone] = useState('')
   const [newMotherPhone, setNewMotherPhone] = useState('')
   const [newFamilyEmail, setNewFamilyEmail] = useState('')
+  const [newOverrideReason, setNewOverrideReason] = useState('')
   const [newYear, setNewYear] = useState<number>(new Date().getFullYear())
   const [newNotes, setNewNotes] = useState('')
   const [saving, setSaving] = useState(false)
+
+  // DOB vs Grade Cutoff validation for Creation Modal
+  const creationValidation = useMemo(() => {
+    if (!newDob || !newGrade) return null
+    return validateStudentGradeDob(newDob, newGrade, newYear, grades)
+  }, [newDob, newGrade, newYear, grades])
+
+  // DOB vs Grade Cutoff validation for Selected Student Edit Drawer
+  const editDrawerValidation = useMemo(() => {
+    if (!selectedStudent?.date_of_birth || !editGrade) return null
+    return validateStudentGradeDob(
+      selectedStudent.date_of_birth,
+      editGrade,
+      selectedStudent.enrollment_year || new Date().getFullYear(),
+      grades,
+    )
+  }, [selectedStudent, editGrade, grades])
+
+  // When selected student changes, populate edit state
+  useEffect(() => {
+    if (selectedStudent) {
+      setEditGrade(selectedStudent.grade || '')
+      setEditClass(selectedStudent.class || 'Turma A')
+      setEditShift(selectedStudent.shift || 'matutino')
+      setEditStatus(selectedStudent.status || 'ativo')
+      setEditOverrideReason(selectedStudent.grade_override_reason || '')
+      setIsEditingDrawer(false)
+    }
+  }, [selectedStudent])
+
+  // Auto-suggest grade in creation modal on DOB change
+  const handleDobChangeModal = (val: string) => {
+    setNewDob(val)
+    if (val) {
+      const suggested = calculateGradeFromDob(val, newYear, grades)
+      if (suggested) {
+        setNewGrade(suggested)
+      }
+    }
+  }
 
   const loadData = async () => {
     if (!team) return
@@ -152,10 +200,12 @@ export const Students: React.FC = () => {
       if (filterShift !== 'all' && s.shift !== filterShift) return false
       if (filterStatus !== 'all' && s.status !== filterStatus) return false
       if (filterPlan !== 'all' && s.plan !== filterPlan) return false
+      if (filterOverride === 'override' && !s.grade_override) return false
+      if (filterOverride === 'standard' && s.grade_override) return false
 
       return true
     })
-  }, [students, searchQuery, filterGrade, filterShift, filterStatus, filterPlan])
+  }, [students, searchQuery, filterGrade, filterShift, filterStatus, filterPlan, filterOverride])
 
   // Export CSV
   const handleExportCSV = () => {
@@ -173,6 +223,8 @@ export const Students: React.FC = () => {
       'Série',
       'Turma',
       'Turno',
+      'Exceção por Laudo',
+      'Motivo da Exceção',
       'Plano',
       'Alimentação Adicional',
       'Nome do Pai',
@@ -190,6 +242,8 @@ export const Students: React.FC = () => {
       `"${s.grade}"`,
       `"${s.class || 'Turma A'}"`,
       s.shift,
+      s.grade_override ? 'Sim' : 'Não',
+      `"${s.grade_override_reason || ''}"`,
       s.plan,
       s.additional_meals ? 'Sim' : 'Não',
       `"${s.father_name || ''}"`,
@@ -227,6 +281,9 @@ export const Students: React.FC = () => {
     e.preventDefault()
     if (!team || !newFullName.trim()) return
 
+    const hasDivergence = creationValidation && !creationValidation.isValid
+    const isOverride = Boolean(hasDivergence || newOverrideReason.trim())
+
     setSaving(true)
     try {
       const created = await studentService.createStudent({
@@ -246,6 +303,9 @@ export const Students: React.FC = () => {
         enrollment_year: newYear,
         status: 'ativo',
         notes: newNotes.trim(),
+        grade_override: isOverride,
+        grade_override_reason:
+          newOverrideReason.trim() || (isOverride ? 'Exceção por corte etário / laudo' : undefined),
       })
 
       setStudents((prev) => [created, ...prev])
@@ -259,6 +319,7 @@ export const Students: React.FC = () => {
       setNewMotherPhone('')
       setNewFamilyEmail('')
       setNewNotes('')
+      setNewOverrideReason('')
 
       toast({
         title: 'Aluno matriculado com sucesso!',
@@ -272,6 +333,44 @@ export const Students: React.FC = () => {
       })
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Update Student from Drawer
+  const handleSaveDrawer = async () => {
+    if (!selectedStudent) return
+    setSavingDrawer(true)
+    try {
+      const hasDivergence = editDrawerValidation && !editDrawerValidation.isValid
+      const isOverride = Boolean(hasDivergence || editOverrideReason.trim())
+
+      const updated = await studentService.updateStudent(selectedStudent.id, {
+        grade: editGrade,
+        class: editClass,
+        shift: editShift,
+        status: editStatus,
+        grade_override: isOverride,
+        grade_override_reason:
+          editOverrideReason.trim() ||
+          (isOverride ? 'Exceção registrada por laudo / alteração manual' : undefined),
+      })
+
+      setSelectedStudent(updated)
+      setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+      setIsEditingDrawer(false)
+
+      toast({
+        title: 'Ficha do aluno atualizada!',
+        description: 'Dados escolares e pedagógicos salvos com sucesso.',
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao salvar alterações',
+        description: err.message || 'Não foi possível atualizar o aluno.',
+      })
+    } finally {
+      setSavingDrawer(false)
     }
   }
 
@@ -311,6 +410,49 @@ export const Students: React.FC = () => {
     }
   }
 
+  // Shift Badge helper with icons
+  const getShiftBadge = (shift: SchoolShift) => {
+    switch (shift) {
+      case 'matutino':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+            <Sun className="w-3 h-3 text-amber-600" />
+            Matutino
+          </span>
+        )
+      case 'vespertino':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200">
+            <Moon className="w-3 h-3 text-indigo-600" />
+            Vespertino
+          </span>
+        )
+      case 'integral':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200">
+            <Clock className="w-3 h-3 text-teal-600" />
+            Integral
+          </span>
+        )
+      default:
+        return (
+          <span className="capitalize text-slate-700 text-xs font-semibold">
+            {shift || 'matutino'}
+          </span>
+        )
+    }
+  }
+
+  // Summary counts
+  const totalStudents = students.length
+  const overrideCount = students.filter((s) => s.grade_override).length
+  const matutinoCount = students.filter(
+    (s) => s.shift === 'matutino' && s.status === 'ativo',
+  ).length
+  const vespertinoCount = students.filter(
+    (s) => s.shift === 'vespertino' && s.status === 'ativo',
+  ).length
+
   return (
     <div className="space-y-6 pb-12">
       {/* Header */}
@@ -324,8 +466,8 @@ export const Students: React.FC = () => {
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Ficha escolar 360°, controle de turmas, turnos, histórico de matrícula e rematrícula
-            automática
+            Ficha escolar 360°, controle de turnos (matutino/vespertino), turmas, exceções por laudo
+            e rematrícula
           </p>
         </div>
 
@@ -351,16 +493,75 @@ export const Students: React.FC = () => {
         </div>
       </div>
 
+      {/* Summary KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 block">
+                Total de Alunos
+              </span>
+              <span className="text-xl font-extrabold text-slate-900">{totalStudents}</span>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
+              <GraduationCap className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 block">Turno Matutino</span>
+              <span className="text-xl font-extrabold text-amber-700">{matutinoCount}</span>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
+              <Sun className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 block">
+                Turno Vespertino
+              </span>
+              <span className="text-xl font-extrabold text-indigo-700">{vespertinoCount}</span>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+              <Moon className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card
+          className={`rounded-2xl border-slate-200/80 shadow-xs ${overrideCount > 0 ? 'bg-amber-50/40 border-amber-200/70' : ''}`}
+        >
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-600 block">
+                Exceções por Laudo
+              </span>
+              <span className="text-xl font-extrabold text-amber-800">{overrideCount}</span>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       {/* Filters Bar */}
       <div className="p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
           {/* Search */}
           <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por aluno, pai, mãe ou e-mail..."
+              placeholder="Buscar aluno, turma, pai, mãe..."
               className="h-9 text-xs pl-9 bg-slate-50 rounded-xl"
             />
           </div>
@@ -409,6 +610,20 @@ export const Students: React.FC = () => {
                 <SelectItem value="concluiu">Concluiu</SelectItem>
                 <SelectItem value="transferido">Transferido</SelectItem>
                 <SelectItem value="desistente">Desistente</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Override filter */}
+          <div>
+            <Select value={filterOverride} onValueChange={setFilterOverride}>
+              <SelectTrigger className="h-9 text-xs bg-slate-50">
+                <SelectValue placeholder="Exceções" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as Fichas</SelectItem>
+                <SelectItem value="override">Com Exceção de Série</SelectItem>
+                <SelectItem value="standard">Padrão por Idade</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -477,15 +692,30 @@ export const Students: React.FC = () => {
                   </TableCell>
 
                   <TableCell className="py-3 text-xs">
-                    <span className="font-bold text-slate-800 block">{student.grade}</span>
-                    <span className="text-[10px] text-slate-500">{student.class || 'Turma A'}</span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-slate-800">{student.grade}</span>
+                      {student.grade_override && (
+                        <span
+                          className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-0.5"
+                          title={student.grade_override_reason || 'Exceção por laudo pedagógico'}
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5 text-amber-700" />
+                          Exceção
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded mt-0.5 inline-block">
+                      {student.class || 'Turma A'}
+                    </span>
                   </TableCell>
 
                   <TableCell className="py-3 text-xs">
-                    <span className="capitalize text-slate-800 font-semibold block">
-                      {student.shift}
-                    </span>
-                    <span className="text-[10px] text-slate-500">{student.plan}</span>
+                    <div className="space-y-1">
+                      {getShiftBadge(student.shift)}
+                      <span className="text-[10px] text-slate-500 block uppercase tracking-wider font-medium">
+                        {student.plan}
+                      </span>
+                    </div>
                   </TableCell>
 
                   <TableCell className="py-3 text-xs">
@@ -544,33 +774,187 @@ export const Students: React.FC = () => {
                 </SheetDescription>
               </SheetHeader>
 
-              {/* Pedagógico & Turma */}
+              {/* Pedagógico & Turma (Visão ou Edição) */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
-                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-                  Informações de Matrícula
-                </span>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Série Atual:</span>
-                    <span className="font-bold text-slate-800">{selectedStudent.grade}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Turma:</span>
-                    <span className="font-bold text-slate-800">
-                      {selectedStudent.class || 'Turma A'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Turno:</span>
-                    <span className="font-bold text-slate-800 capitalize">
-                      {selectedStudent.shift}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">Plano Contratado:</span>
-                    <span className="font-bold text-slate-800">{selectedStudent.plan}</span>
-                  </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+                    Informações Pedagógicas & Turma
+                  </span>
+                  {canEditEnrollments && !isEditingDrawer && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setIsEditingDrawer(true)}
+                      className="h-6 text-[11px] text-teal-600 font-bold px-2 hover:bg-teal-50"
+                    >
+                      <Edit2 className="w-3 h-3 mr-1" />
+                      Editar Série / Turno
+                    </Button>
+                  )}
                 </div>
+
+                {!isEditingDrawer ? (
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-slate-500 block text-[11px]">Série Atual:</span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="font-bold text-slate-900">{selectedStudent.grade}</span>
+                          {selectedStudent.grade_override && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-0.5">
+                              <AlertTriangle className="w-2.5 h-2.5 text-amber-700" />
+                              Exceção
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[11px]">Turma:</span>
+                        <span className="font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-slate-200 inline-block mt-0.5">
+                          {selectedStudent.class || 'Turma A'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[11px]">Turno Escolar:</span>
+                        <div className="mt-0.5">{getShiftBadge(selectedStudent.shift)}</div>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[11px]">Plano Contratado:</span>
+                        <span className="font-bold text-slate-800 uppercase tracking-wider mt-0.5 block">
+                          {selectedStudent.plan}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Exceção por laudo banner na ficha */}
+                    {selectedStudent.grade_override && (
+                      <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 space-y-1">
+                        <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Exceção por Laudo / Alocação Manual</span>
+                        </div>
+                        <p className="text-[11px] text-amber-800 leading-relaxed">
+                          {selectedStudent.grade_override_reason ||
+                            'Aluno alocado em série diferente da data de corte por determinação pedagógica.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  /* Form de edição no Drawer */
+                  <div className="space-y-3 pt-1">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">Série</Label>
+                      <Select value={editGrade} onValueChange={setEditGrade}>
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-56">
+                          {(grades.length > 0 ? grades.map((g) => g.name) : SCHOOL_GRADES).map(
+                            (gr) => (
+                              <SelectItem key={gr} value={gr}>
+                                {gr}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {/* Alerta de divergência de série na edição */}
+                    {editDrawerValidation && !editDrawerValidation.isValid && (
+                      <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1">
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>⚠️ Série diferente da recomendada pela idade.</span>
+                        </div>
+                        <p className="text-[11px] text-amber-800">
+                          {editDrawerValidation.message} Isso será registrado como exceção.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold text-slate-700">Turma</Label>
+                        <Input
+                          value={editClass}
+                          onChange={(e) => setEditClass(e.target.value)}
+                          placeholder="Ex: Turma A"
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold text-slate-700">Turno</Label>
+                        <Select
+                          value={editShift}
+                          onValueChange={(v: SchoolShift) => setEditShift(v)}
+                        >
+                          <SelectTrigger className="h-8 text-xs bg-white">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="matutino">Matutino</SelectItem>
+                            <SelectItem value="vespertino">Vespertino</SelectItem>
+                            <SelectItem value="integral">Integral</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">Status</Label>
+                      <Select
+                        value={editStatus}
+                        onValueChange={(v: StudentStatus) => setEditStatus(v)}
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ativo">Ativo</SelectItem>
+                          <SelectItem value="concluiu">Concluiu</SelectItem>
+                          <SelectItem value="transferido">Transferido</SelectItem>
+                          <SelectItem value="desistente">Desistente</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Motivo da Exceção / Laudo (opcional)
+                      </Label>
+                      <Input
+                        value={editOverrideReason}
+                        onChange={(e) => setEditOverrideReason(e.target.value)}
+                        placeholder="Ex: Laudo pedagógico — avanço autorizado pela coordenação"
+                        className="h-8 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setIsEditingDrawer(false)}
+                        className="h-8 text-xs"
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleSaveDrawer}
+                        disabled={savingDrawer}
+                        className="h-8 text-xs bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{savingDrawer ? 'Salvando…' : 'Salvar Ficha'}</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Responsáveis */}
@@ -688,7 +1072,7 @@ export const Students: React.FC = () => {
                 <Input
                   type="date"
                   value={newDob}
-                  onChange={(e) => setNewDob(e.target.value)}
+                  onChange={(e) => handleDobChangeModal(e.target.value)}
                   className="h-9 text-xs"
                 />
               </div>
@@ -699,7 +1083,7 @@ export const Students: React.FC = () => {
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="max-h-56">
                     {(grades.length > 0 ? grades.map((g) => g.name) : SCHOOL_GRADES).map((gr) => (
                       <SelectItem key={gr} value={gr}>
                         {gr}
@@ -709,6 +1093,30 @@ export const Students: React.FC = () => {
                 </Select>
               </div>
             </div>
+
+            {/* Alerta sutil quando a série for divergente da recomendada pela data de corte */}
+            {creationValidation && !creationValidation.isValid && (
+              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>⚠️ Série diferente da recomendada pela idade.</span>
+                </div>
+                <p className="text-[11px] text-amber-800">
+                  {creationValidation.message} Isso será registrado como exceção.
+                </p>
+                <div className="space-y-1 pt-1">
+                  <Label className="text-[11px] font-semibold text-amber-900">
+                    Motivo da Exceção / Laudo Pedagógico (opcional):
+                  </Label>
+                  <Input
+                    value={newOverrideReason}
+                    onChange={(e) => setNewOverrideReason(e.target.value)}
+                    placeholder="Ex: Laudo pedagógico — avanço autorizado pela coordenação"
+                    className="h-8 text-xs bg-white border-amber-200"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1">

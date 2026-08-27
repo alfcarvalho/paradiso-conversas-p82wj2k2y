@@ -390,6 +390,8 @@ export interface Student extends RecordModel {
   enrollment_year: number
   status: StudentStatus
   notes?: string
+  grade_override?: boolean
+  grade_override_reason?: string
   expand?: {
     deal?: Deal
     team?: Team

@@ -30,13 +30,15 @@ import {
   Share2,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { dealService } from '@/services/crm'
+import { dealService, schoolStructureService } from '@/services/crm'
 import {
   calculateGradeFromDob,
+  validateStudentGradeDob,
   SCHOOL_GRADES,
   LEAD_ORIGIN_LABELS,
   type PipelineStage,
   type SchoolShift,
+  type SchoolGrade,
   type Deal,
   type LeadOrigin,
 } from '@/types/crm'
@@ -65,6 +67,7 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
   const [grade, setGrade] = useState('')
   const [shift, setShift] = useState<SchoolShift>('matutino')
   const [isGradeAutoCalculated, setIsGradeAutoCalculated] = useState(false)
+  const [gradesList, setGradesList] = useState<SchoolGrade[]>([])
 
   // Seção 2: Responsáveis
   const [fatherName, setFatherName] = useState('')
@@ -101,6 +104,11 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
           .getDealsByTeam(team.id)
           .then((dls) => setExistingDeals(dls))
           .catch(() => {})
+
+        schoolStructureService
+          .getGradesByTeam(team.id)
+          .then((gr) => setGradesList(gr))
+          .catch(() => {})
       }
     }
   }, [open, stages, user, team])
@@ -110,7 +118,7 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
     const dob = e.target.value
     setChildDob(dob)
     if (dob) {
-      const calculated = calculateGradeFromDob(dob)
+      const calculated = calculateGradeFromDob(dob, new Date().getFullYear(), gradesList)
       if (calculated) {
         setGrade(calculated)
         setIsGradeAutoCalculated(true)
@@ -119,6 +127,12 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
       setIsGradeAutoCalculated(false)
     }
   }
+
+  // Check divergence between chosen grade and DOB
+  const dobValidation = React.useMemo(() => {
+    if (!childDob || !grade) return null
+    return validateStudentGradeDob(childDob, grade, new Date().getFullYear(), gradesList)
+  }, [childDob, grade, gradesList])
 
   // Auto-fill title if empty
   const handleChildNameBlur = () => {
@@ -248,7 +262,8 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
                 />
                 {isGradeAutoCalculated && (
                   <span className="text-[10px] text-teal-600 font-medium flex items-center gap-1">
-                    <Sparkles className="w-3 h-3" /> Série sugerida pelo corte de 31/03
+                    <Sparkles className="w-3 h-3" /> Série sugerida automaticamente pela data de
+                    corte (31/03)
                   </span>
                 )}
               </div>
@@ -268,14 +283,31 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
                     <SelectValue placeholder="Selecione a série" />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
-                    {SCHOOL_GRADES.map((g) => (
-                      <SelectItem key={g} value={g}>
-                        {g}
-                      </SelectItem>
-                    ))}
+                    {(gradesList.length > 0 ? gradesList.map((g) => g.name) : SCHOOL_GRADES).map(
+                      (g) => (
+                        <SelectItem key={g} value={g}>
+                          {g}
+                        </SelectItem>
+                      ),
+                    )}
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Alerta sutil de exceção por série manual */}
+              {childDob && dobValidation && !dobValidation.isValid && (
+                <div className="sm:col-span-2 p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                  <span className="text-amber-600 font-bold text-sm leading-none">⚠️</span>
+                  <div className="space-y-0.5">
+                    <span className="font-semibold block">
+                      Série diferente da recomendada pela idade.
+                    </span>
+                    <span className="text-[11px] text-amber-800 block">
+                      {dobValidation.message} Isso será registrado como exceção.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Turno de Preferência</Label>
