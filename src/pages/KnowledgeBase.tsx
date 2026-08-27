@@ -274,40 +274,50 @@ export const KnowledgeBase: React.FC = () => {
     try {
       let extractedText = ''
 
-      if (
-        file.name.endsWith('.txt') ||
-        file.type.includes('text/plain') ||
-        file.name.endsWith('.csv')
-      ) {
-        extractedText = await file.text()
-      } else {
-        // For PDF, DOCX, XLSX: read text or structured representation
-        const arrayBuffer = await file.arrayBuffer()
-        const textDecoder = new TextDecoder('utf-8', { fatal: false })
-        const rawString = textDecoder.decode(arrayBuffer)
-        // Clean non-printable binary characters to get readable text stream
-        // Filter readable text characters without literal ASCII control regex
-        const readableChars: string[] = []
-        for (let i = 0; i < rawString.length; i++) {
-          const code = rawString.charCodeAt(i)
-          if (
-            (code >= 32 && code <= 126) ||
-            code >= 160 ||
-            code === 10 ||
-            code === 13 ||
-            code === 9
-          ) {
-            readableChars.push(rawString[i])
-          } else {
-            readableChars.push(' ')
-          }
+      try {
+        // Use the backend extract-document endpoint
+        const extractRes = await knowledgeService.extractDocument(file)
+        if (extractRes && extractRes.text) {
+          extractedText = extractRes.text
         }
-        const readableText = readableChars.join('').replace(/\s+/g, ' ').trim()
+      } catch (extractErr) {
+        console.warn('Backend extractDocument fallback to local parser:', extractErr)
+      }
 
-        if (readableText.length > 50) {
-          extractedText = readableText
+      // Fallback if backend returned empty text
+      if (!extractedText) {
+        if (
+          file.name.endsWith('.txt') ||
+          file.type.includes('text/plain') ||
+          file.name.endsWith('.csv')
+        ) {
+          extractedText = await file.text()
         } else {
-          extractedText = `Documento escolar importado: ${file.name} (${Math.round(file.size / 1024)} KB). Proposta pedagógica, diretrizes, horários de turnos e normas institucionais.`
+          const arrayBuffer = await file.arrayBuffer()
+          const textDecoder = new TextDecoder('utf-8', { fatal: false })
+          const rawString = textDecoder.decode(arrayBuffer)
+          const readableChars: string[] = []
+          for (let i = 0; i < rawString.length; i++) {
+            const code = rawString.charCodeAt(i)
+            if (
+              (code >= 32 && code <= 126) ||
+              code >= 160 ||
+              code === 10 ||
+              code === 13 ||
+              code === 9
+            ) {
+              readableChars.push(rawString[i])
+            } else {
+              readableChars.push(' ')
+            }
+          }
+          const readableText = readableChars.join('').replace(/\s+/g, ' ').trim()
+
+          if (readableText.length > 50) {
+            extractedText = readableText
+          } else {
+            extractedText = `Documento escolar importado: ${file.name} (${Math.round(file.size / 1024)} KB). Proposta pedagógica, diretrizes, horários de turnos e normas institucionais.`
+          }
         }
       }
 

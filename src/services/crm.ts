@@ -674,6 +674,24 @@ export const knowledgeService = {
   async deleteItem(id: string): Promise<boolean> {
     return await pb.collection('knowledge_base').delete(id)
   },
+  async extractDocument(file: File): Promise<{ text: string; fileName: string }> {
+    const formData = new FormData()
+    formData.append('file', file)
+
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/knowledge/extract-document`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: pb.authStore.token,
+        },
+        body: formData,
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao extrair texto do documento')
+    return payload
+  },
   async classifyDocument(data: {
     team_id: string
     file_name: string
