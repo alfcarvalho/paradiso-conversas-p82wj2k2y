@@ -272,53 +272,18 @@ export const KnowledgeBase: React.FC = () => {
     setUploadingDoc(true)
 
     try {
-      let extractedText = ''
+      // Use the backend extract-document endpoint
+      const extractRes = await knowledgeService.extractDocument(file, team.id)
+      const extractedText = (extractRes?.text || '').trim()
 
-      try {
-        // Use the backend extract-document endpoint
-        const extractRes = await knowledgeService.extractDocument(file)
-        if (extractRes && extractRes.text) {
-          extractedText = extractRes.text
-        }
-      } catch (extractErr) {
-        console.warn('Backend extractDocument fallback to local parser:', extractErr)
-      }
-
-      // Fallback if backend returned empty text
       if (!extractedText) {
-        if (
-          file.name.endsWith('.txt') ||
-          file.type.includes('text/plain') ||
-          file.name.endsWith('.csv')
-        ) {
-          extractedText = await file.text()
-        } else {
-          const arrayBuffer = await file.arrayBuffer()
-          const textDecoder = new TextDecoder('utf-8', { fatal: false })
-          const rawString = textDecoder.decode(arrayBuffer)
-          const readableChars: string[] = []
-          for (let i = 0; i < rawString.length; i++) {
-            const code = rawString.charCodeAt(i)
-            if (
-              (code >= 32 && code <= 126) ||
-              code >= 160 ||
-              code === 10 ||
-              code === 13 ||
-              code === 9
-            ) {
-              readableChars.push(rawString[i])
-            } else {
-              readableChars.push(' ')
-            }
-          }
-          const readableText = readableChars.join('').replace(/\s+/g, ' ').trim()
-
-          if (readableText.length > 50) {
-            extractedText = readableText
-          } else {
-            extractedText = `Documento escolar importado: ${file.name} (${Math.round(file.size / 1024)} KB). Proposta pedagógica, diretrizes, horários de turnos e normas institucionais.`
-          }
-        }
+        toast({
+          variant: 'destructive',
+          title: 'Erro ao processar documento',
+          description:
+            'Não foi possível extrair texto deste arquivo. Verifique se o formato é compatível (.pdf, .docx, .xlsx, .txt).',
+        })
+        return
       }
 
       // Call AI classification endpoint

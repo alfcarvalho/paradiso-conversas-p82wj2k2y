@@ -674,18 +674,29 @@ export const knowledgeService = {
   async deleteItem(id: string): Promise<boolean> {
     return await pb.collection('knowledge_base').delete(id)
   },
-  async extractDocument(file: File): Promise<{ text: string; fileName: string }> {
-    const formData = new FormData()
-    formData.append('file', file)
+  async extractDocument(file: File, teamId?: string): Promise<{ text: string; fileName: string }> {
+    const arrayBuffer = await file.arrayBuffer()
+    const bytes = new Uint8Array(arrayBuffer)
+    let binary = ''
+    const len = bytes.byteLength
+    for (let i = 0; i < len; i++) {
+      binary += String.fromCharCode(bytes[i])
+    }
+    const base64Content = btoa(binary)
 
     const res = await fetch(
       `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/knowledge/extract-document`,
       {
         method: 'POST',
         headers: {
+          'Content-Type': 'application/json',
           Authorization: pb.authStore.token,
         },
-        body: formData,
+        body: JSON.stringify({
+          fileName: file.name,
+          content: base64Content,
+          team_id: teamId || '',
+        }),
       },
     )
     const payload = await res.json()

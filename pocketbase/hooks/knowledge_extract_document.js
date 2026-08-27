@@ -3,39 +3,67 @@ routerAdd(
   '/backend/v1/knowledge/extract-document',
   (e) => {
     try {
-      let file = null
+      const body = e.requestInfo().body || {}
+      const fileName = (body.fileName || body.file_name || 'documento').trim()
+      const base64Content = (body.content || '').trim()
+
+      if (!base64Content) {
+        return e.badRequestError('Arquivo não enviado ou conteúdo vazio')
+      }
+
+      const ext = fileName.split('.').pop().toLowerCase()
+
+      // Decode base64 to byte array / buffer
+      let buffer = null
       try {
-        if (typeof $request !== 'undefined' && typeof $request.file === 'function') {
-          file = $request.file('file')
+        if (typeof $security !== 'undefined' && typeof $security.base64Decode === 'function') {
+          buffer = $security.base64Decode(base64Content)
         }
       } catch (_) {}
 
-      if (!file) {
+      if (!buffer) {
         try {
-          const reqInfo = e.requestInfo()
-          if (reqInfo && reqInfo.files && reqInfo.files.file) {
-            file = reqInfo.files.file
+          if (typeof atob === 'function') {
+            const rawBinary = atob(base64Content)
+            const bytes = []
+            for (let i = 0; i < rawBinary.length; i++) {
+              bytes.push(rawBinary.charCodeAt(i))
+            }
+            buffer = bytes
           }
         } catch (_) {}
       }
 
-      if (!file) {
-        return e.badRequestError('Arquivo não enviado')
-      }
-
-      const fileName = file.originalName || file.name || 'documento'
-      const ext = fileName.split('.').pop().toLowerCase()
-
-      // Extract raw bytes/buffer
-      let buffer = file.rawBytes
-      if (!buffer && typeof file.bytes === 'function') {
-        buffer = file.bytes()
-      }
-      if (!buffer && file.buffer) {
-        buffer = file.buffer
-      }
-
       if (!buffer) {
+        try {
+          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+          let str = base64Content.replace(/[\t\n\f\r ]+/g, '')
+          let len = str.length
+          let placeHolders = str.charAt(len - 1) === '=' ? (str.charAt(len - 2) === '=' ? 2 : 1) : 0
+          let bytes = []
+          for (let i = 0; i < len; i += 4) {
+            let encoded1 = chars.indexOf(str.charAt(i))
+            let encoded2 = chars.indexOf(str.charAt(i + 1))
+            let encoded3 = chars.indexOf(str.charAt(i + 2))
+            let encoded4 = chars.indexOf(str.charAt(i + 3))
+
+            let byte1 = (encoded1 << 2) | (encoded2 >> 4)
+            let byte2 = ((encoded2 & 15) << 4) | (encoded3 >> 2)
+            let byte3 = ((encoded3 & 3) << 6) | (encoded4 & 63)
+
+            bytes.push(byte1)
+            if (encoded3 !== 64 && encoded3 !== -1 && i + 2 < len - placeHolders) {
+              bytes.push(byte2)
+            }
+            if (encoded4 !== 64 && encoded4 !== -1 && i + 3 < len - placeHolders) {
+              bytes.push(byte3)
+            }
+          }
+          buffer = bytes
+        } catch (_) {}
+      }
+
+      if (!buffer || buffer.length === 0) {
         return e.badRequestError('Não foi possível ler os bytes do arquivo')
       }
 
