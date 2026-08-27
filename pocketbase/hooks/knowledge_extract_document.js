@@ -71,7 +71,7 @@ routerAdd(
 
       if (ext === 'txt') {
         if (typeof TextDecoder !== 'undefined') {
-          text = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
+          text = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buffer))
         } else {
           const chars = []
           for (let i = 0; i < buffer.length; i++) {
@@ -98,7 +98,7 @@ routerAdd(
           // Extract text from docx zip XML streams
           let rawStr = ''
           if (typeof TextDecoder !== 'undefined') {
-            rawStr = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
+            rawStr = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buffer))
           } else {
             const chars = []
             for (let i = 0; i < buffer.length; i++) {
@@ -141,7 +141,7 @@ routerAdd(
           // Extract clean text streams from PDF objects
           let rawStr = ''
           if (typeof TextDecoder !== 'undefined') {
-            rawStr = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
+            rawStr = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buffer))
           } else {
             const chars = []
             for (let i = 0; i < buffer.length; i++) {
@@ -194,7 +194,7 @@ routerAdd(
         } else {
           let rawStr = ''
           if (typeof TextDecoder !== 'undefined') {
-            rawStr = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
+            rawStr = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buffer))
           } else {
             const chars = []
             for (let i = 0; i < buffer.length; i++) {
@@ -221,7 +221,7 @@ routerAdd(
         }
       } else {
         if (typeof TextDecoder !== 'undefined') {
-          text = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
+          text = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buffer))
         } else {
           const chars = []
           for (let i = 0; i < buffer.length; i++) {
