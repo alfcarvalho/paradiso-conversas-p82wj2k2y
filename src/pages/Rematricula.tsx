@@ -16,6 +16,8 @@ import {
   Check,
   Building2,
   GraduationCap,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { enrollmentService, studentService, schoolStructureService } from '@/services/crm'
@@ -209,13 +211,19 @@ export const Rematricula: React.FC = () => {
             })
             graduated++
           } else {
-            // Advance to next grade order
+            // Advance to next grade order (preservando o turno do aluno)
             const nextGrade = sortedGrades[currentGradeIdx + 1]
+            // Procura turma correspondente no mesmo turno se existir
+            const targetGradeClasses = classes.filter((c) => c.grade === nextGrade.id)
+            const matchingShiftClass = targetGradeClasses.find((c) => c.shift === st.shift)
+
             await studentService.updateStudent(st.id, {
               grade: nextGrade.name,
+              current_class: matchingShiftClass ? matchingShiftClass.id : st.current_class || '',
+              shift: st.shift || 'matutino',
               enrollment_year: nextYear,
               notes:
-                `${st.notes || ''} • Promovido de ${st.grade} para ${nextGrade.name} para o ano ${nextYear}`.trim(),
+                `${st.notes || ''} • Promovido de ${st.grade} para ${nextGrade.name} mantendo turno ${st.shift || 'matutino'} (${nextYear})`.trim(),
             })
 
             // Create Rematrícula record in enrollments if not existing
@@ -224,7 +232,7 @@ export const Rematricula: React.FC = () => {
               student_name: st.full_name,
               student_dob: st.date_of_birth,
               grade: nextGrade.name,
-              shift: st.shift,
+              shift: st.shift || 'matutino',
               father_name: st.father_name,
               mother_name: st.mother_name,
               contact_phone: st.father_phone || st.mother_phone,
@@ -357,103 +365,191 @@ export const Rematricula: React.FC = () => {
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: DASHBOARD DE VAGAS POR SÉRIE (MÓDULO 10) */}
+        {/* TAB 1: DASHBOARD DE VAGAS POR SÉRIE -> TURNO -> TURMAS */}
         <TabsContent value="vagas" className="space-y-4 m-0">
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base text-slate-800 flex items-center justify-between">
-                <span>Ocupação e Vagas por Série / Turma</span>
-                <span className="text-xs font-normal text-slate-500">
-                  Total de séries: {gradeCapacityDashboard.length}
-                </span>
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Monitoramento instantâneo de capacidade escolar e turmas lotadas
-              </CardDescription>
-            </CardHeader>
+          <div className="space-y-4">
+            {gradeCapacityDashboard.map((row) => {
+              const gradeStudents = students.filter(
+                (s) => s.grade === row.grade.name && s.status === 'ativo',
+              )
+              const matutinoClasses = row.classes.filter((c) => c.shift === 'matutino')
+              const vespertinoClasses = row.classes.filter((c) => c.shift === 'vespertino')
+              const integralClasses = row.classes.filter((c) => c.shift === 'integral')
 
-            <CardContent>
-              <Table>
-                <TableHeader className="bg-slate-50/80">
-                  <TableRow>
-                    <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                      Série Escolar
-                    </TableHead>
-                    <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                      Segmento
-                    </TableHead>
-                    <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                      Turmas Alocadas
-                    </TableHead>
-                    <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-center">
-                      Capacidade Total
-                    </TableHead>
-                    <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-center">
-                      Preenchidas
-                    </TableHead>
-                    <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                      Status de Vagas
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-
-                <TableBody>
-                  {gradeCapacityDashboard.map((row) => (
-                    <TableRow key={row.grade.id} className="hover:bg-slate-50/60 transition-colors">
-                      <TableCell className="py-3">
+              return (
+                <Card
+                  key={row.grade.id}
+                  className="rounded-2xl border-slate-200/80 shadow-xs overflow-hidden"
+                >
+                  <div className="p-4 bg-slate-50/70 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 h-6 rounded-lg bg-teal-600 text-white font-mono font-bold text-xs flex items-center justify-center">
+                        {row.grade.order}
+                      </span>
+                      <div>
                         <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded bg-slate-100 font-mono text-xs font-bold flex items-center justify-center text-slate-600">
-                            {row.grade.order}
+                          <span className="font-bold text-sm text-slate-900">{row.grade.name}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-100 text-teal-800 border border-teal-200">
+                            {row.grade.segment}
                           </span>
-                          <span className="text-xs font-bold text-slate-900">{row.grade.name}</span>
                         </div>
-                      </TableCell>
-
-                      <TableCell className="py-3 text-xs text-slate-600">
-                        {row.grade.segment}
-                      </TableCell>
-
-                      <TableCell className="py-3 text-xs text-slate-700">
-                        {row.classes.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {row.classes.map((c) => (
-                              <span
-                                key={c.id}
-                                className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700"
-                              >
-                                {c.name} ({c.capacity}v)
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">
-                            Sem turmas específicas
-                          </span>
-                        )}
-                      </TableCell>
-
-                      <TableCell className="py-3 text-xs font-bold text-slate-800 text-center">
-                        {row.capacity}
-                      </TableCell>
-
-                      <TableCell className="py-3 text-xs font-bold text-slate-800 text-center">
-                        {row.occupied}
-                      </TableCell>
-
-                      <TableCell className="py-3">
-                        <span
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full border inline-flex items-center gap-1.5 ${row.statusColor}`}
-                        >
-                          <span className={`w-2 h-2 rounded-full ${row.dotColor}`} />
-                          {row.statusText}
+                        <span className="text-[11px] text-slate-500">
+                          Capacidade da Série: <strong>{row.capacity} vagas</strong> • Alunos
+                          ativos: {row.occupied}
                         </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full border inline-flex items-center gap-1.5 ${row.statusColor}`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${row.dotColor}`} />
+                        {row.statusText}
+                      </span>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-4">
+                    {row.classes.length === 0 ? (
+                      <div className="text-xs text-slate-400 italic p-2 bg-slate-50 rounded-xl">
+                        Nenhuma turma cadastrada. Acesse Configurações &gt; Séries e Turmas para
+                        adicionar.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {/* Bloco Turno Matutino */}
+                        {matutinoClasses.length > 0 && (
+                          <div className="p-3 bg-amber-50/40 rounded-xl border border-amber-200/70 space-y-2">
+                            <span className="text-[11px] font-bold text-amber-900 flex items-center gap-1.5 uppercase tracking-wider">
+                              <Sun className="w-3.5 h-3.5 text-amber-600" />
+                              Turno Matutino ({matutinoClasses.length} turmas)
+                            </span>
+                            <div className="space-y-1.5">
+                              {matutinoClasses.map((cl) => {
+                                const classStCount = gradeStudents.filter(
+                                  (s) => s.current_class === cl.id,
+                                ).length
+                                const left = Math.max(0, cl.capacity - classStCount)
+                                return (
+                                  <div
+                                    key={cl.id}
+                                    className="p-2 rounded-lg bg-white border border-amber-200/60 flex items-center justify-between text-xs shadow-2xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-slate-800">{cl.name}</span>
+                                      <span className="text-[10px] text-slate-500 block">
+                                        {classStCount} / {cl.capacity} vagas preenchidas
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                        left === 0
+                                          ? 'bg-rose-100 text-rose-800'
+                                          : left <= 2
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      {left === 0 ? 'Lotada' : `${left} livres`}
+                                    </span>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Bloco Turno Vespertino */}
+                        {vespertinoClasses.length > 0 && (
+                          <div className="p-3 bg-indigo-50/40 rounded-xl border border-indigo-200/70 space-y-2">
+                            <span className="text-[11px] font-bold text-indigo-900 flex items-center gap-1.5 uppercase tracking-wider">
+                              <Moon className="w-3.5 h-3.5 text-indigo-600" />
+                              Turno Vespertino ({vespertinoClasses.length} turmas)
+                            </span>
+                            <div className="space-y-1.5">
+                              {vespertinoClasses.map((cl) => {
+                                const classStCount = gradeStudents.filter(
+                                  (s) => s.current_class === cl.id,
+                                ).length
+                                const left = Math.max(0, cl.capacity - classStCount)
+                                return (
+                                  <div
+                                    key={cl.id}
+                                    className="p-2 rounded-lg bg-white border border-indigo-200/60 flex items-center justify-between text-xs shadow-2xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-slate-800">{cl.name}</span>
+                                      <span className="text-[10px] text-slate-500 block">
+                                        {classStCount} / {cl.capacity} vagas preenchidas
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                        left === 0
+                                          ? 'bg-rose-100 text-rose-800'
+                                          : left <= 2
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      {left === 0 ? 'Lotada' : `${left} livres`}
+                                    </span>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Bloco Turno Integral */}
+                        {integralClasses.length > 0 && (
+                          <div className="p-3 bg-teal-50/40 rounded-xl border border-teal-200/70 space-y-2">
+                            <span className="text-[11px] font-bold text-teal-900 flex items-center gap-1.5 uppercase tracking-wider">
+                              <Clock className="w-3.5 h-3.5 text-teal-600" />
+                              Turno Integral ({integralClasses.length} turmas)
+                            </span>
+                            <div className="space-y-1.5">
+                              {integralClasses.map((cl) => {
+                                const classStCount = gradeStudents.filter(
+                                  (s) => s.current_class === cl.id,
+                                ).length
+                                const left = Math.max(0, cl.capacity - classStCount)
+                                return (
+                                  <div
+                                    key={cl.id}
+                                    className="p-2 rounded-lg bg-white border border-teal-200/60 flex items-center justify-between text-xs shadow-2xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-slate-800">{cl.name}</span>
+                                      <span className="text-[10px] text-slate-500 block">
+                                        {classStCount} / {cl.capacity} vagas preenchidas
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                        left === 0
+                                          ? 'bg-rose-100 text-rose-800'
+                                          : left <= 2
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      {left === 0 ? 'Lotada' : `${left} livres`}
+                                    </span>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
         </TabsContent>
 
         {/* TAB 2: REMATRICULAS TABLE */}

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-08-27T14:03:55.945Z",
+  "generatedAt": "2026-08-27T14:39:19.944Z",
   "collections": [
     {
       "name": "users",
@@ -1799,6 +1799,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "entry_age",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cutoff_date",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

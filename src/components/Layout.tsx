@@ -164,9 +164,9 @@ export const Layout: React.FC = () => {
       <aside className="w-64 bg-slate-900 text-slate-200 flex flex-col border-r border-slate-800 shrink-0 select-none">
         {/* Brand Header */}
         <div className="p-4 border-b border-slate-800/80">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3.5">
             {logoUrl ? (
-              <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md border border-slate-700">
+              <div className="h-14 w-14 min-w-[56px] min-h-[56px] rounded-2xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-md border border-slate-700/80 overflow-hidden">
                 <img
                   src={logoUrl}
                   alt={team?.name || 'Escola'}
@@ -174,15 +174,15 @@ export const Layout: React.FC = () => {
                 />
               </div>
             ) : (
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white font-black text-lg shrink-0 shadow-md">
+              <div className="h-14 w-14 min-w-[56px] min-h-[56px] rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white font-black text-2xl shrink-0 shadow-md">
                 N
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <span className="font-bold text-sm tracking-tight text-white block truncate">
+              <span className="font-bold text-sm tracking-tight text-white block truncate leading-tight">
                 {team?.name || 'Nexo CRM Escolar'}
               </span>
-              <span className="text-[10px] text-teal-400 font-semibold flex items-center gap-1">
+              <span className="text-[10px] text-teal-400 font-semibold flex items-center gap-1 mt-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse" />
                 CRM de Matrículas
               </span>

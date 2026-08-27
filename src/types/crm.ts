@@ -405,6 +405,8 @@ export interface SchoolGrade extends RecordModel {
   segment: SchoolSegment
   order: number
   capacity: number
+  entry_age?: number // Ex: Infantil 3 = 3
+  cutoff_date?: string // Padrão "03-31" (MM-DD)
   expand?: {
     team?: Team
   }
@@ -497,30 +499,87 @@ export const ROLE_INFO: Record<
 }
 
 /**
- * Auto-calculate school grade based on birthdate and March 31 cutoff
- * Cutoff rule: Age child will turn by March 31 of current/target school year.
+ * Auto-calculate age of a child on a specific cutoff date for a target school year.
+ * Cutoff string format: "MM-DD" (default "03-31")
+ * Exemplo prático: Pedro nasceu em 15/03/2020. Em 31/03/2023 ele tinha 3 anos -> entra no Infantil 3 (entry_age=3).
+ * Se nasceu em 02/04/2020, em 31/03/2023 ele ainda tinha 2 anos -> fica no Infantil 2.
+ */
+export function calculateAgeOnCutoff(
+  dobString: string,
+  cutoffDateStr = '03-31',
+  targetYear = new Date().getFullYear(),
+): number | null {
+  if (!dobString) return null
+
+  const parts = dobString.split('T')[0].split('-')
+  if (parts.length < 3) return null
+
+  const birthYear = parseInt(parts[0], 10)
+  const birthMonth = parseInt(parts[1], 10) // 1..12
+  const birthDay = parseInt(parts[2], 10)
+
+  if (isNaN(birthYear) || isNaN(birthMonth) || isNaN(birthDay)) return null
+
+  const [cutMonthStr, cutDayStr] = (cutoffDateStr || '03-31').split('-')
+  const cutMonth = parseInt(cutMonthStr, 10) || 3
+  const cutDay = parseInt(cutDayStr, 10) || 31
+
+  let ageOnCutoff = targetYear - birthYear
+  if (birthMonth > cutMonth || (birthMonth === cutMonth && birthDay > cutDay)) {
+    ageOnCutoff -= 1
+  }
+
+  return ageOnCutoff
+}
+
+/**
+ * Auto-calculate or suggest school grade based on birthdate, configured grades or standard rule.
+ * Can take custom configured grades from school_grades collection.
  */
 export function calculateGradeFromDob(
   dobString: string,
   targetYear = new Date().getFullYear(),
+  customGrades?: SchoolGrade[],
 ): string {
   if (!dobString) return ''
 
-  const parts = dobString.split('T')[0].split('-')
-  if (parts.length < 3) return ''
+  if (customGrades && customGrades.length > 0) {
+    const sorted = [...customGrades].sort((a, b) => a.order - b.order)
+    // Find grade that matches entry_age and cutoff_date
+    for (const g of sorted) {
+      if (typeof g.entry_age === 'number') {
+        const cutoff = g.cutoff_date || '03-31'
+        const age = calculateAgeOnCutoff(dobString, cutoff, targetYear)
+        if (age !== null && age === g.entry_age) {
+          return g.name
+        }
+      }
+    }
 
-  const birthYear = parseInt(parts[0], 10)
-  const birthMonth = parseInt(parts[1], 10) // 1-indexed (1..12)
-  const birthDay = parseInt(parts[2], 10)
-
-  if (isNaN(birthYear) || isNaN(birthMonth) || isNaN(birthDay)) return ''
-
-  // Age on March 31 of targetYear
-  let ageOnCutoff = targetYear - birthYear
-  // If birth month > 3 (April to Dec) or (month == 3 and day > 31), the child has NOT turned that age yet by March 31
-  if (birthMonth > 3 || (birthMonth === 3 && birthDay > 31)) {
-    ageOnCutoff -= 1
+    // If exact entry_age not matched, find closest grade by entry_age or fallback
+    const firstWithAge = sorted.find((g) => typeof g.entry_age === 'number')
+    if (firstWithAge) {
+      const generalAge = calculateAgeOnCutoff(
+        dobString,
+        firstWithAge.cutoff_date || '03-31',
+        targetYear,
+      )
+      if (generalAge !== null) {
+        // If younger than first grade
+        const matchingYounger = sorted
+          .slice()
+          .reverse()
+          .find((g) => typeof g.entry_age === 'number' && generalAge >= g.entry_age)
+        if (matchingYounger) return matchingYounger.name
+        const smallestAgeGrade = sorted.find((g) => typeof g.entry_age === 'number')
+        if (smallestAgeGrade) return smallestAgeGrade.name
+      }
+    }
   }
+
+  // Fallback default March 31 calculation
+  const ageOnCutoff = calculateAgeOnCutoff(dobString, '03-31', targetYear)
+  if (ageOnCutoff === null) return ''
 
   if (ageOnCutoff <= 1) return 'Infantil 1'
   if (ageOnCutoff === 2) return 'Infantil 2'
@@ -541,4 +600,39 @@ export function calculateGradeFromDob(
   if (ageOnCutoff >= 17) return '3ª Série EM'
 
   return 'Infantil 1'
+}
+
+/**
+ * Validate student grade vs birthdate against custom grade definitions.
+ * Returns warning message if divergent or null if valid.
+ */
+export function validateStudentGradeDob(
+  dobString: string,
+  gradeName: string,
+  targetYear = new Date().getFullYear(),
+  customGrades?: SchoolGrade[],
+): { isValid: boolean; suggestedGrade?: string; message?: string } {
+  if (!dobString || !gradeName) return { isValid: true }
+
+  const suggested = calculateGradeFromDob(dobString, targetYear, customGrades)
+  if (!suggested) return { isValid: true }
+
+  // Check if target grade matches
+  const isMatch = suggested.trim().toLowerCase() === gradeName.trim().toLowerCase()
+  if (!isMatch) {
+    const targetGradeObj = customGrades?.find(
+      (g) => g.name.toLowerCase() === gradeName.toLowerCase(),
+    )
+    const cutoff = targetGradeObj?.cutoff_date || '03-31'
+    const cutoffLabel = cutoff === '03-31' ? '31/03' : cutoff.split('-').reverse().join('/')
+    const age = calculateAgeOnCutoff(dobString, cutoff, targetYear)
+
+    return {
+      isValid: false,
+      suggestedGrade: suggested,
+      message: `Pela data de corte (${cutoffLabel}), o aluno tem ${age ?? '?'} ano(s) e deveria estar no "${suggested}", mas foi informado "${gradeName}".`,
+    }
+  }
+
+  return { isValid: true, suggestedGrade: suggested }
 }

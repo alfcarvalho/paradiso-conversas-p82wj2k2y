@@ -12,6 +12,14 @@ import {
   BookOpen,
   CheckCircle2,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
+  Calendar,
+  Sun,
+  Moon,
+  Clock,
+  Edit2,
+  Info,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import {
@@ -80,6 +88,8 @@ export const Settings: React.FC = () => {
   const [newGradeSegment, setNewGradeSegment] = useState<SchoolSegment>('Infantil')
   const [newGradeOrder, setNewGradeOrder] = useState<number>(1)
   const [newGradeCapacity, setNewGradeCapacity] = useState<number>(16)
+  const [newGradeEntryAge, setNewGradeEntryAge] = useState<number | string>(3)
+  const [newGradeCutoff, setNewGradeCutoff] = useState('03-31')
   const [savingGrade, setSavingGrade] = useState(false)
 
   // Edit Grade Modal
@@ -88,13 +98,17 @@ export const Settings: React.FC = () => {
   const [editGradeSegment, setEditGradeSegment] = useState<SchoolSegment>('Infantil')
   const [editGradeOrder, setEditGradeOrder] = useState<number>(1)
   const [editGradeCapacity, setEditGradeCapacity] = useState<number>(16)
+  const [editGradeEntryAge, setEditGradeEntryAge] = useState<number | string>(3)
+  const [editGradeCutoff, setEditGradeCutoff] = useState('03-31')
 
-  // Add Class Form / Modal
+  // Add / Edit Class Modal
   const [addClassGradeId, setAddClassGradeId] = useState<string | null>(null)
+  const [editingClass, setEditingClass] = useState<SchoolClass | null>(null)
   const [newClassName, setNewClassName] = useState('Turma A')
   const [newClassShift, setNewClassShift] = useState<SchoolShift>('matutino')
   const [newClassCapacity, setNewClassCapacity] = useState<number>(16)
   const [savingClass, setSavingClass] = useState(false)
+  const [reordering, setReordering] = useState(false)
 
   const loadData = async () => {
     if (!team) return
@@ -130,12 +144,22 @@ export const Settings: React.FC = () => {
     loadData()
   }, [team?.id])
 
-  // Update default capacity when segment changes
+  // Update default capacity and entry age when segment changes
   const handleSegmentChange = (segment: SchoolSegment) => {
     setNewGradeSegment(segment)
-    if (segment === 'Infantil') setNewGradeCapacity(16)
-    else if (segment === 'Fundamental 1' || segment === 'Fundamental 2') setNewGradeCapacity(22)
-    else if (segment === 'Médio') setNewGradeCapacity(25)
+    if (segment === 'Infantil') {
+      setNewGradeCapacity(16)
+      setNewGradeEntryAge(3)
+    } else if (segment === 'Fundamental 1') {
+      setNewGradeCapacity(22)
+      setNewGradeEntryAge(6)
+    } else if (segment === 'Fundamental 2') {
+      setNewGradeCapacity(22)
+      setNewGradeEntryAge(11)
+    } else if (segment === 'Médio') {
+      setNewGradeCapacity(25)
+      setNewGradeEntryAge(15)
+    }
   }
 
   // Handle Logo file pick
@@ -273,12 +297,16 @@ export const Settings: React.FC = () => {
     setSavingGrade(true)
     try {
       const highestOrder = grades.reduce((max, g) => Math.max(max, g.order), 0)
+      const parsedAge =
+        typeof newGradeEntryAge === 'string' ? parseInt(newGradeEntryAge, 10) : newGradeEntryAge
       const created = await schoolStructureService.createGrade({
         team: team.id,
         name: newGradeName.trim(),
         segment: newGradeSegment,
         order: highestOrder + 1,
         capacity: newGradeCapacity,
+        entry_age: isNaN(parsedAge) ? undefined : parsedAge,
+        cutoff_date: newGradeCutoff.trim() || '03-31',
       })
 
       // Create default Turma A for this grade
@@ -294,7 +322,7 @@ export const Settings: React.FC = () => {
       setNewGradeName('')
       toast({
         title: 'Série adicionada com sucesso!',
-        description: `${created.name} (${created.segment}) adicionada com capacidade de ${created.capacity} vagas.`,
+        description: `${created.name} (${created.segment}) adicionada com idade de corte e capacidade de ${created.capacity} vagas.`,
       })
     } catch (err: any) {
       toast({
@@ -310,17 +338,21 @@ export const Settings: React.FC = () => {
   const handleUpdateGrade = async () => {
     if (!editingGrade) return
     try {
+      const parsedAge =
+        typeof editGradeEntryAge === 'string' ? parseInt(editGradeEntryAge, 10) : editGradeEntryAge
       await schoolStructureService.updateGrade(editingGrade.id, {
         name: editGradeName.trim(),
         segment: editGradeSegment,
         order: editGradeOrder,
         capacity: editGradeCapacity,
+        entry_age: isNaN(parsedAge) ? undefined : parsedAge,
+        cutoff_date: editGradeCutoff.trim() || '03-31',
       })
       await loadData()
       setEditingGrade(null)
       toast({
         title: 'Série atualizada!',
-        description: 'As alterações foram salvas com sucesso.',
+        description: 'As alterações de série, turno e data de corte foram salvas.',
       })
     } catch (err: any) {
       toast({
@@ -328,6 +360,49 @@ export const Settings: React.FC = () => {
         title: 'Erro ao atualizar série',
         description: err.message || 'Não foi possível atualizar.',
       })
+    }
+  }
+
+  // Move grade Up / Down in progression sequence
+  const handleMoveGrade = async (gradeIndex: number, direction: 'up' | 'down') => {
+    if (reordering) return
+    const sorted = [...grades].sort((a, b) => a.order - b.order)
+    const targetIndex = direction === 'up' ? gradeIndex - 1 : gradeIndex + 1
+    if (targetIndex < 0 || targetIndex >= sorted.length) return
+
+    setReordering(true)
+    try {
+      // Swap elements
+      const current = sorted[gradeIndex]
+      const neighbor = sorted[targetIndex]
+      sorted[gradeIndex] = neighbor
+      sorted[targetIndex] = current
+
+      // Re-assign 1..N order
+      const updates = sorted.map((g, idx) => ({ id: g.id, order: idx + 1 }))
+      await schoolStructureService.reorderGrades(updates)
+
+      // Optimistic UI update
+      setGrades(
+        sorted.map((g, idx) => ({
+          ...g,
+          order: idx + 1,
+        })),
+      )
+
+      toast({
+        title: 'Ordem de progressão atualizada!',
+        description: `"${current.name}" foi movida para a posição ${targetIndex + 1}.`,
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao reordenar',
+        description: err.message || 'Não foi possível salvar a nova ordem.',
+      })
+      await loadData()
+    } finally {
+      setReordering(false)
     }
   }
 
@@ -350,29 +425,44 @@ export const Settings: React.FC = () => {
     }
   }
 
-  const handleAddClass = async (e: React.FormEvent) => {
+  const handleSaveClass = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!team || !addClassGradeId || !newClassName.trim()) return
+    if (!team || !newClassName.trim()) return
     setSavingClass(true)
     try {
-      await schoolStructureService.createClass({
-        team: team.id,
-        grade: addClassGradeId,
-        name: newClassName.trim(),
-        shift: newClassShift,
-        capacity: newClassCapacity,
-      })
+      if (editingClass) {
+        // Edit existing class
+        await schoolStructureService.updateClass(editingClass.id, {
+          name: newClassName.trim(),
+          shift: newClassShift,
+          capacity: newClassCapacity,
+        })
+        toast({
+          title: 'Turma atualizada!',
+          description: `Turma "${newClassName}" atualizada com sucesso.`,
+        })
+      } else if (addClassGradeId) {
+        // Create new class
+        await schoolStructureService.createClass({
+          team: team.id,
+          grade: addClassGradeId,
+          name: newClassName.trim(),
+          shift: newClassShift,
+          capacity: newClassCapacity,
+        })
+        toast({
+          title: 'Turma criada!',
+          description: `Nova turma "${newClassName}" (${newClassShift}) adicionada.`,
+        })
+      }
       await loadData()
       setAddClassGradeId(null)
+      setEditingClass(null)
       setNewClassName('Turma B')
-      toast({
-        title: 'Turma criada!',
-        description: 'Nova turma vinculada à série.',
-      })
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Erro ao adicionar turma',
+        title: 'Erro ao salvar turma',
         description: err.message || 'Não foi possível salvar a turma.',
       })
     } finally {
@@ -546,8 +636,27 @@ export const Settings: React.FC = () => {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: SÉRIES, TURMAS E VAGAS (MÓDULO 10) */}
+        {/* TAB 2: SÉRIES, TURMAS E VAGAS (MÓDULO 10 & AJUSTES) */}
         <TabsContent value="grades" className="space-y-4 m-0">
+          {/* Card Info Regra de Corte & Progressão */}
+          <div className="p-4 bg-teal-50/70 rounded-2xl border border-teal-200 flex items-start gap-3">
+            <Info className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-teal-900 space-y-1">
+              <span className="font-bold block">
+                Ordenação de Séries, Múltiplas Turmas por Turno e Data de Corte:
+              </span>
+              <p className="leading-relaxed text-[11px] text-teal-800">
+                • <strong>Ordenação:</strong> use as setas ↑ ↓ para definir a sequência. Na
+                rematrícula, o aluno avança para a série de ordem seguinte mantendo o mesmo turno.
+                <br />• <strong>Múltiplas turmas no mesmo turno:</strong> você pode cadastrar
+                quantas turmas desejar no turno Matutino (ex: Turma A e Turma B) ou Vespertino
+                (Turma C).
+                <br />• <strong>Data de Corte:</strong> a idade que a criança completa até 31 de
+                março (ou data configurada) define a sugestão automática e avisos na importação.
+              </p>
+            </div>
+          </div>
+
           <Card className="rounded-2xl border-slate-200/80 shadow-xs">
             <CardHeader className="pb-3">
               <CardTitle className="text-base text-slate-800 flex items-center justify-between">
@@ -557,8 +666,8 @@ export const Settings: React.FC = () => {
                 </span>
               </CardTitle>
               <CardDescription className="text-xs">
-                Defina a sequência de progressão automática de rematrícula e capacidade máxima por
-                turma
+                Defina a sequência de progressão automática de rematrícula, idade de entrada, data
+                de corte e turmas por turno
               </CardDescription>
             </CardHeader>
 
@@ -573,13 +682,13 @@ export const Settings: React.FC = () => {
                     + Adicionar Nova Série Escolar
                   </span>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div className="space-y-1 sm:col-span-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                    <div className="space-y-1 sm:col-span-2">
                       <Label className="text-xs font-semibold text-slate-700">Nome da Série</Label>
                       <Input
                         value={newGradeName}
                         onChange={(e) => setNewGradeName(e.target.value)}
-                        placeholder="Ex: 1º Ano Fundamental"
+                        placeholder="Ex: Infantil III ou 1º Ano"
                         required
                         className="h-9 text-xs bg-white"
                       />
@@ -605,7 +714,38 @@ export const Settings: React.FC = () => {
 
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold text-slate-700">
-                        Capacidade Total
+                        Idade de Entrada
+                      </Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="25"
+                        value={newGradeEntryAge}
+                        onChange={(e) => setNewGradeEntryAge(e.target.value)}
+                        placeholder="Ex: 3"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">Data de Corte</Label>
+                      <Select value={newGradeCutoff} onValueChange={setNewGradeCutoff}>
+                        <SelectTrigger className="h-9 text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="03-31">31 de Março (Padrão MEC)</SelectItem>
+                          <SelectItem value="06-30">30 de Junho</SelectItem>
+                          <SelectItem value="12-31">31 de Dezembro</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="space-y-1 w-48">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Capacidade Total da Série
                       </Label>
                       <Input
                         type="number"
@@ -616,135 +756,331 @@ export const Settings: React.FC = () => {
                       />
                     </div>
 
-                    <div className="flex items-end">
-                      <Button
-                        type="submit"
-                        disabled={savingGrade}
-                        className="w-full h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl"
-                      >
-                        {savingGrade ? 'Salvando…' : 'Adicionar Série'}
-                      </Button>
-                    </div>
+                    <Button
+                      type="submit"
+                      disabled={savingGrade}
+                      className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl self-end"
+                    >
+                      {savingGrade ? 'Salvando…' : 'Adicionar Série'}
+                    </Button>
                   </div>
                 </form>
               )}
 
               {/* Grades & Classes Tree List */}
-              <div className="space-y-3">
-                {grades.map((grade, idx) => {
-                  const gradeClasses = classes.filter((c) => c.grade === grade.id)
-                  const totalClassCapacity = gradeClasses.reduce((sum, c) => sum + c.capacity, 0)
-                  const isConcluinte = idx === grades.length - 1
+              <div className="space-y-4">
+                {[...grades]
+                  .sort((a, b) => a.order - b.order)
+                  .map((grade, idx, sortedArr) => {
+                    const gradeClasses = classes.filter((c) => c.grade === grade.id)
+                    const totalClassCapacity = gradeClasses.reduce((sum, c) => sum + c.capacity, 0)
+                    const isConcluinte = idx === sortedArr.length - 1
+                    const isFirst = idx === 0
 
-                  return (
-                    <div
-                      key={grade.id}
-                      className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-700 font-mono font-bold text-xs flex items-center justify-center shrink-0">
-                            {grade.order}
-                          </span>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-sm text-slate-900">{grade.name}</span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
-                                {grade.segment}
-                              </span>
-                              {isConcluinte && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
-                                  Concluinte (Última Série)
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[11px] text-slate-500">
-                              Capacidade da Série: <strong>{grade.capacity} vagas</strong> (Turmas
-                              alocadas: {totalClassCapacity})
-                            </span>
-                          </div>
-                        </div>
+                    // Agrupamento de turmas por turno
+                    const matutinoClasses = gradeClasses.filter((c) => c.shift === 'matutino')
+                    const vespertinoClasses = gradeClasses.filter((c) => c.shift === 'vespertino')
+                    const integralClasses = gradeClasses.filter((c) => c.shift === 'integral')
 
-                        {isAdmin && (
-                          <div className="flex items-center gap-1.5 self-end sm:self-center">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setAddClassGradeId(grade.id)
-                                setNewClassName(
-                                  `Turma ${String.fromCharCode(65 + gradeClasses.length)}`,
-                                )
-                                setNewClassCapacity(
-                                  Math.ceil(grade.capacity / Math.max(1, gradeClasses.length + 1)),
-                                )
-                              }}
-                              className="h-7 text-xs text-teal-700 border-teal-200 hover:bg-teal-50 px-2 font-semibold"
-                            >
-                              + Turma
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setEditingGrade(grade)
-                                setEditGradeName(grade.name)
-                                setEditGradeSegment(grade.segment)
-                                setEditGradeOrder(grade.order)
-                                setEditGradeCapacity(grade.capacity)
-                              }}
-                              className="h-7 text-xs text-slate-600 hover:text-slate-900 px-2"
-                            >
-                              Editar
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDeleteGrade(grade)}
-                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </div>
-                        )}
-                      </div>
+                    const cutoffDisplay =
+                      grade.cutoff_date === '03-31' || !grade.cutoff_date
+                        ? '31 de março'
+                        : grade.cutoff_date.split('-').reverse().join('/')
 
-                      {/* Turmas Grid */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                        {gradeClasses.length === 0 ? (
-                          <div className="text-[11px] text-slate-400 italic sm:col-span-3">
-                            Nenhuma turma cadastrada nesta série. Clique em "+ Turma" para
-                            adicionar.
-                          </div>
-                        ) : (
-                          gradeClasses.map((cl) => (
-                            <div
-                              key={cl.id}
-                              className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-xs"
-                            >
-                              <div>
-                                <span className="font-bold text-slate-800 block">{cl.name}</span>
-                                <span className="text-[10px] text-slate-500 capitalize">
-                                  {cl.shift} • {cl.capacity} vagas
-                                </span>
-                              </div>
-                              {isAdmin && (
+                    return (
+                      <div
+                        key={grade.id}
+                        className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3 hover:border-teal-300/80 transition-all"
+                      >
+                        {/* Header da Série com Ordenação */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                          <div className="flex items-center gap-3">
+                            {/* Botoes de Reordenação */}
+                            {isAdmin && (
+                              <div className="flex flex-col items-center gap-0.5 shrink-0">
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => handleDeleteClass(cl.id)}
-                                  className="h-6 w-6 p-0 text-slate-400 hover:text-rose-600"
+                                  disabled={isFirst || reordering}
+                                  onClick={() => handleMoveGrade(idx, 'up')}
+                                  className="h-5 w-6 p-0 text-slate-400 hover:text-teal-600 hover:bg-teal-50 disabled:opacity-20"
+                                  title="Subir ordem (progressão)"
                                 >
-                                  <Trash2 className="w-3 h-3" />
+                                  <ArrowUp className="w-3.5 h-3.5" />
                                 </Button>
+                                <span className="w-6 h-5 rounded bg-slate-100 text-slate-800 font-mono font-bold text-xs flex items-center justify-center">
+                                  {grade.order}
+                                </span>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isConcluinte || reordering}
+                                  onClick={() => handleMoveGrade(idx, 'down')}
+                                  className="h-5 w-6 p-0 text-slate-400 hover:text-teal-600 hover:bg-teal-50 disabled:opacity-20"
+                                  title="Descer ordem (progressão)"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </Button>
+                              </div>
+                            )}
+
+                            <div>
+                              <div className="flex items-center flex-wrap gap-2">
+                                <span className="font-bold text-sm text-slate-900">
+                                  {grade.name}
+                                </span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                  {grade.segment}
+                                </span>
+                                {typeof grade.entry_age === 'number' && (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1">
+                                    <Calendar className="w-3 h-3 text-blue-600" />
+                                    Entrada: {grade.entry_age} anos até {cutoffDisplay}
+                                  </span>
+                                )}
+                                {isConcluinte && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                                    Concluinte (Última Série)
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500 block mt-0.5">
+                                Capacidade da Série: <strong>{grade.capacity} vagas</strong> •
+                                Turmas alocadas: {totalClassCapacity} vagas
+                              </span>
+                            </div>
+                          </div>
+
+                          {isAdmin && (
+                            <div className="flex items-center gap-1.5 self-end sm:self-center">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingClass(null)
+                                  setAddClassGradeId(grade.id)
+                                  setNewClassName(
+                                    `Turma ${String.fromCharCode(65 + gradeClasses.length)}`,
+                                  )
+                                  setNewClassShift('matutino')
+                                  setNewClassCapacity(
+                                    Math.ceil(
+                                      grade.capacity / Math.max(1, gradeClasses.length + 1),
+                                    ),
+                                  )
+                                }}
+                                className="h-7 text-xs text-teal-700 border-teal-200 hover:bg-teal-50 px-2.5 font-semibold"
+                              >
+                                <Plus className="w-3 h-3 mr-1" />
+                                Nova Turma
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingGrade(grade)
+                                  setEditGradeName(grade.name)
+                                  setEditGradeSegment(grade.segment)
+                                  setEditGradeOrder(grade.order)
+                                  setEditGradeCapacity(grade.capacity)
+                                  setEditGradeEntryAge(grade.entry_age ?? '')
+                                  setEditGradeCutoff(grade.cutoff_date || '03-31')
+                                }}
+                                className="h-7 text-xs text-slate-600 hover:text-slate-900 px-2"
+                              >
+                                Editar
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteGrade(grade)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Agrupamento de Turmas por Turno */}
+                        <div className="space-y-3 pt-1">
+                          {gradeClasses.length === 0 ? (
+                            <div className="text-[11px] text-slate-400 italic p-2 bg-slate-50 rounded-xl">
+                              Nenhuma turma cadastrada nesta série. Clique em "+ Nova Turma" para
+                              adicionar.
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                              {/* TURNO MATUTINO */}
+                              {matutinoClasses.length > 0 && (
+                                <div className="p-3 bg-amber-50/40 rounded-xl border border-amber-200/70 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-bold text-amber-900 flex items-center gap-1.5 uppercase tracking-wider">
+                                      <Sun className="w-3.5 h-3.5 text-amber-600" />
+                                      Turno Matutino ({matutinoClasses.length})
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    {matutinoClasses.map((cl) => (
+                                      <div
+                                        key={cl.id}
+                                        className="p-2 rounded-lg bg-white border border-amber-200/60 flex items-center justify-between text-xs shadow-2xs"
+                                      >
+                                        <div>
+                                          <span className="font-bold text-slate-800">
+                                            {cl.name}
+                                          </span>
+                                          <span className="text-[10px] text-slate-500 block">
+                                            {cl.capacity} vagas
+                                          </span>
+                                        </div>
+                                        {isAdmin && (
+                                          <div className="flex items-center gap-1">
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              onClick={() => {
+                                                setEditingClass(cl)
+                                                setAddClassGradeId(grade.id)
+                                                setNewClassName(cl.name)
+                                                setNewClassShift(cl.shift)
+                                                setNewClassCapacity(cl.capacity)
+                                              }}
+                                              className="h-6 w-6 p-0 text-slate-400 hover:text-slate-700"
+                                            >
+                                              <Edit2 className="w-3 h-3" />
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              onClick={() => handleDeleteClass(cl.id)}
+                                              className="h-6 w-6 p-0 text-slate-400 hover:text-rose-600"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </Button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* TURNO VESPERTINO */}
+                              {vespertinoClasses.length > 0 && (
+                                <div className="p-3 bg-indigo-50/40 rounded-xl border border-indigo-200/70 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-bold text-indigo-900 flex items-center gap-1.5 uppercase tracking-wider">
+                                      <Moon className="w-3.5 h-3.5 text-indigo-600" />
+                                      Turno Vespertino ({vespertinoClasses.length})
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    {vespertinoClasses.map((cl) => (
+                                      <div
+                                        key={cl.id}
+                                        className="p-2 rounded-lg bg-white border border-indigo-200/60 flex items-center justify-between text-xs shadow-2xs"
+                                      >
+                                        <div>
+                                          <span className="font-bold text-slate-800">
+                                            {cl.name}
+                                          </span>
+                                          <span className="text-[10px] text-slate-500 block">
+                                            {cl.capacity} vagas
+                                          </span>
+                                        </div>
+                                        {isAdmin && (
+                                          <div className="flex items-center gap-1">
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              onClick={() => {
+                                                setEditingClass(cl)
+                                                setAddClassGradeId(grade.id)
+                                                setNewClassName(cl.name)
+                                                setNewClassShift(cl.shift)
+                                                setNewClassCapacity(cl.capacity)
+                                              }}
+                                              className="h-6 w-6 p-0 text-slate-400 hover:text-slate-700"
+                                            >
+                                              <Edit2 className="w-3 h-3" />
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              onClick={() => handleDeleteClass(cl.id)}
+                                              className="h-6 w-6 p-0 text-slate-400 hover:text-rose-600"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </Button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* TURNO INTEGRAL */}
+                              {integralClasses.length > 0 && (
+                                <div className="p-3 bg-teal-50/40 rounded-xl border border-teal-200/70 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-bold text-teal-900 flex items-center gap-1.5 uppercase tracking-wider">
+                                      <Clock className="w-3.5 h-3.5 text-teal-600" />
+                                      Turno Integral ({integralClasses.length})
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    {integralClasses.map((cl) => (
+                                      <div
+                                        key={cl.id}
+                                        className="p-2 rounded-lg bg-white border border-teal-200/60 flex items-center justify-between text-xs shadow-2xs"
+                                      >
+                                        <div>
+                                          <span className="font-bold text-slate-800">
+                                            {cl.name}
+                                          </span>
+                                          <span className="text-[10px] text-slate-500 block">
+                                            {cl.capacity} vagas
+                                          </span>
+                                        </div>
+                                        {isAdmin && (
+                                          <div className="flex items-center gap-1">
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              onClick={() => {
+                                                setEditingClass(cl)
+                                                setAddClassGradeId(grade.id)
+                                                setNewClassName(cl.name)
+                                                setNewClassShift(cl.shift)
+                                                setNewClassCapacity(cl.capacity)
+                                              }}
+                                              className="h-6 w-6 p-0 text-slate-400 hover:text-slate-700"
+                                            >
+                                              <Edit2 className="w-3 h-3" />
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="sm"
+                                              onClick={() => handleDeleteClass(cl.id)}
+                                              className="h-6 w-6 p-0 text-slate-400 hover:text-rose-600"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </Button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
                               )}
                             </div>
-                          ))
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
               </div>
             </CardContent>
           </Card>
@@ -881,7 +1217,9 @@ export const Settings: React.FC = () => {
       <Dialog open={Boolean(editingGrade)} onOpenChange={(open) => !open && setEditingGrade(null)}>
         <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">Editar Série</DialogTitle>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Editar Série & Regra de Corte
+            </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-3 py-2">
@@ -910,6 +1248,35 @@ export const Settings: React.FC = () => {
                   <SelectItem value="Médio">Médio</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Idade de Entrada</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="25"
+                  value={editGradeEntryAge}
+                  onChange={(e) => setEditGradeEntryAge(e.target.value)}
+                  placeholder="Ex: 3"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Data de Corte</Label>
+                <Select value={editGradeCutoff} onValueChange={setEditGradeCutoff}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="03-31">31 de Março</SelectItem>
+                    <SelectItem value="06-30">30 de Junho</SelectItem>
+                    <SelectItem value="12-31">31 de Dezembro</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -950,6 +1317,89 @@ export const Settings: React.FC = () => {
               Salvar Alterações
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL ADD / EDIT CLASS */}
+      <Dialog
+        open={Boolean(addClassGradeId)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAddClassGradeId(null)
+            setEditingClass(null)
+          }
+        }}
+      >
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              {editingClass ? 'Editar Turma' : 'Adicionar Turma à Série'}
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveClass} className="space-y-3 py-2">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Nome da Turma</Label>
+              <Input
+                value={newClassName}
+                onChange={(e) => setNewClassName(e.target.value)}
+                placeholder="Ex: Turma A, Turma B..."
+                required
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Turno</Label>
+                <Select
+                  value={newClassShift}
+                  onValueChange={(val: SchoolShift) => setNewClassShift(val)}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="matutino">Matutino</SelectItem>
+                    <SelectItem value="vespertino">Vespertino</SelectItem>
+                    <SelectItem value="integral">Integral</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Capacidade de Vagas</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={newClassCapacity}
+                  onChange={(e) => setNewClassCapacity(parseInt(e.target.value, 10) || 16)}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAddClassGradeId(null)
+                  setEditingClass(null)
+                }}
+                className="h-9 text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingClass}
+                className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold"
+              >
+                {savingClass ? 'Salvando…' : editingClass ? 'Salvar Alterações' : 'Criar Turma'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
