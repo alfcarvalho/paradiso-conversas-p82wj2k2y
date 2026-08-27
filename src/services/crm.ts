@@ -16,6 +16,7 @@ import type {
   SatisfactionSurvey,
   Referral,
   KnowledgeItem,
+  KnowledgeSection,
   WhatsAppConversation,
   AutomationConfig,
   AutomationLog,
@@ -672,6 +673,34 @@ export const knowledgeService = {
   },
   async deleteItem(id: string): Promise<boolean> {
     return await pb.collection('knowledge_base').delete(id)
+  },
+  async classifyDocument(data: {
+    team_id: string
+    file_name: string
+    text_content: string
+  }): Promise<{
+    file_name: string
+    sections: Array<{
+      section: KnowledgeSection
+      section_label: string
+      original_excerpt: string
+      extracted_content: string
+    }>
+  }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/knowledge/classify-document`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(data),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao classificar documento com IA')
+    return payload
   },
 }
 

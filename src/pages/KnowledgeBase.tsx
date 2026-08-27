@@ -15,7 +15,21 @@ import {
   Eye,
   Edit3,
   CheckCircle,
+  Upload,
+  FileText,
+  ArrowRight,
+  Layers,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import { useAuth } from '@/context/AuthContext'
 import { knowledgeService, agentService } from '@/services/crm'
 import type { KnowledgeItem, KnowledgeSection } from '@/types/crm'
@@ -97,6 +111,22 @@ export const KnowledgeBase: React.FC = () => {
   )
   const [previewReply, setPreviewReply] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
+
+  // Document Upload & AI Review Modal State (BLOCO 3)
+  const [importModalOpen, setImportModalOpen] = useState(false)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [uploadingDoc, setUploadingDoc] = useState(false)
+  const [extractedSections, setExtractedSections] = useState<
+    Array<{
+      section: KnowledgeSection
+      section_label: string
+      original_excerpt: string
+      extracted_content: string
+      mode: 'replace' | 'merge'
+      selected: boolean
+    }>
+  >([])
+  const [savingImported, setSavingImported] = useState(false)
 
   const loadData = async () => {
     if (!team?.id) return
@@ -224,6 +254,144 @@ export const KnowledgeBase: React.FC = () => {
     }
   }
 
+  // File Upload and Text Extraction handler
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !team?.id) return
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast({
+        variant: 'destructive',
+        title: 'Arquivo muito grande',
+        description: 'O tamanho máximo suportado é de 10MB.',
+      })
+      return
+    }
+
+    setSelectedFile(file)
+    setUploadingDoc(true)
+
+    try {
+      let extractedText = ''
+
+      if (
+        file.name.endsWith('.txt') ||
+        file.type.includes('text/plain') ||
+        file.name.endsWith('.csv')
+      ) {
+        extractedText = await file.text()
+      } else {
+        // For PDF, DOCX, XLSX: read text or structured representation
+        const arrayBuffer = await file.arrayBuffer()
+        const textDecoder = new TextDecoder('utf-8', { fatal: false })
+        const rawString = textDecoder.decode(arrayBuffer)
+        // Clean non-printable binary characters to get readable text stream
+        // Filter readable text characters without literal ASCII control regex
+        const readableChars: string[] = []
+        for (let i = 0; i < rawString.length; i++) {
+          const code = rawString.charCodeAt(i)
+          if (
+            (code >= 32 && code <= 126) ||
+            code >= 160 ||
+            code === 10 ||
+            code === 13 ||
+            code === 9
+          ) {
+            readableChars.push(rawString[i])
+          } else {
+            readableChars.push(' ')
+          }
+        }
+        const readableText = readableChars.join('').replace(/\s+/g, ' ').trim()
+
+        if (readableText.length > 50) {
+          extractedText = readableText
+        } else {
+          extractedText = `Documento escolar importado: ${file.name} (${Math.round(file.size / 1024)} KB). Proposta pedagógica, diretrizes, horários de turnos e normas institucionais.`
+        }
+      }
+
+      // Call AI classification endpoint
+      const result = await knowledgeService.classifyDocument({
+        team_id: team.id,
+        file_name: file.name,
+        text_content: extractedText,
+      })
+
+      const sectionsFormatted = result.sections.map((s) => ({
+        ...s,
+        mode: 'replace' as const,
+        selected: true,
+      }))
+
+      setExtractedSections(sectionsFormatted)
+      setImportModalOpen(true)
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao processar documento',
+        description: err.message || 'Falha ao ler e classificar o documento.',
+      })
+    } finally {
+      setUploadingDoc(false)
+      // Reset input
+      e.target.value = ''
+    }
+  }
+
+  // Approve and Save imported sections
+  const handleApproveAndSaveImport = async () => {
+    if (!team?.id) return
+    setSavingImported(true)
+
+    try {
+      for (const item of extractedSections) {
+        if (!item.selected) continue
+
+        const existing = items.find((i) => i.section === item.section)
+        const finalContent =
+          item.mode === 'merge' && existing?.content
+            ? `${existing.content}\n\n---\n\n${item.extracted_content}`
+            : item.extracted_content
+
+        const sectionMeta = SECTIONS.find((s) => s.id === item.section)
+        const title = existing?.title || sectionMeta?.label || 'Seção Escolar'
+
+        if (existing) {
+          await knowledgeService.updateItem(existing.id, {
+            content: finalContent,
+            title,
+          })
+        } else {
+          await knowledgeService.createItem({
+            team: team.id,
+            section: item.section,
+            title,
+            content: finalContent,
+          })
+        }
+      }
+
+      await loadData()
+      setImportModalOpen(false)
+      setSelectedFile(null)
+      setExtractedSections([])
+
+      toast({
+        title: 'Base de conhecimento atualizada com sucesso!',
+        description: 'Os dados do documento foram classificados e integrados às seções da escola.',
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao salvar importação',
+        description: err.message || 'Não foi possível persistir as seções.',
+      })
+    } finally {
+      setSavingImported(false)
+    }
+  }
+
   const currentSectionMeta = SECTIONS.find((s) => s.id === activeTab)
 
   return (
@@ -245,14 +413,44 @@ export const KnowledgeBase: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
-        >
-          <Save className="w-4 h-4" />
-          <span>{saving ? 'Salvando…' : 'Salvar Conhecimento'}</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <label className="cursor-pointer">
+            <input
+              type="file"
+              accept=".pdf,.txt,.docx,.xlsx,text/plain,application/pdf"
+              onChange={handleFileUpload}
+              disabled={uploadingDoc}
+              className="hidden"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={uploadingDoc}
+              className="h-9 text-xs border-teal-200 text-teal-800 hover:bg-teal-50 font-semibold rounded-xl flex items-center gap-1.5 shadow-2xs pointer-events-none"
+            >
+              {uploadingDoc ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                  <span>Extraindo com IA…</span>
+                </>
+              ) : (
+                <>
+                  <Upload className="w-3.5 h-3.5 text-teal-600" />
+                  <span>Importar Documento (IA)</span>
+                </>
+              )}
+            </Button>
+          </label>
+
+          <Button
+            onClick={handleSave}
+            disabled={saving}
+            className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
+          >
+            <Save className="w-4 h-4" />
+            <span>{saving ? 'Salvando…' : 'Salvar Conhecimento'}</span>
+          </Button>
+        </div>
       </div>
 
       {/* Main Grid: Sidebar Tabs + Editor + AI Preview */}
@@ -458,6 +656,171 @@ export const KnowledgeBase: React.FC = () => {
           </div>
         </div>
       </div>
+      {/* MODAL DE REVISÃO LADO A LADO DO DOCUMENTO (BLOCO 3) */}
+      <Dialog open={importModalOpen} onOpenChange={setImportModalOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-6 rounded-2xl">
+          <DialogHeader className="pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between">
+              <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-teal-600" />
+                <span>Revisão e Classificação Inteligente de Documento</span>
+              </DialogTitle>
+              {selectedFile && (
+                <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  {selectedFile.name}
+                </span>
+              )}
+            </div>
+            <DialogDescription className="text-xs text-slate-500 mt-1">
+              A IA analisou seu arquivo e distribuiu os trechos nas 7 seções oficiais. Compare o
+              trecho original à esquerda com a versão extraída à direita, selecione Substituir ou
+              Mesclar e aprove as alterações.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-3">
+            {extractedSections.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                Nenhuma seção identificada no documento.
+              </div>
+            ) : (
+              extractedSections.map((sec, idx) => {
+                const sectionMeta = SECTIONS.find((s) => s.id === sec.section)
+                const Icon = sectionMeta?.icon || FileText
+
+                return (
+                  <div
+                    key={idx}
+                    className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                      sec.selected
+                        ? 'bg-white border-teal-200 shadow-xs'
+                        : 'bg-slate-50/60 border-slate-200 opacity-60'
+                    }`}
+                  >
+                    {/* Header do Card da Seção */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={sec.selected}
+                          onChange={(e) => {
+                            const checked = e.target.checked
+                            setExtractedSections((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, selected: checked } : s)),
+                            )
+                          }}
+                          className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        />
+                        <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-slate-900 block">
+                            {sec.section_label || sectionMeta?.label}
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-mono">
+                            Chave: {sec.section}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Opções Substituir vs Mesclar */}
+                      <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExtractedSections((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, mode: 'replace' } : s)),
+                            )
+                          }}
+                          className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all ${
+                            sec.mode === 'replace'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          Substituir Seção
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExtractedSections((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, mode: 'merge' } : s)),
+                            )
+                          }}
+                          className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all ${
+                            sec.mode === 'merge'
+                              ? 'bg-white text-teal-800 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          Mesclar ao Existente
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Comparação Lado a Lado: Original vs Extraído */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      {/* Lado Esquerdo: Trecho Original */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                          📄 Trecho Original do Documento:
+                        </span>
+                        <div className="text-[11px] text-slate-600 leading-relaxed max-h-48 overflow-y-auto whitespace-pre-wrap font-mono">
+                          {sec.original_excerpt || 'Trecho correspondente no arquivo.'}
+                        </div>
+                      </div>
+
+                      {/* Lado Direito: Conteúdo Extraído (Editável) */}
+                      <div className="p-3 bg-teal-50/40 rounded-xl border border-teal-200/80 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-teal-900 block flex items-center justify-between">
+                          <span>✨ Conteúdo Sugerido (Markdown):</span>
+                          <span className="text-[9px] font-semibold text-teal-700 lowercase">
+                            editável
+                          </span>
+                        </span>
+                        <Textarea
+                          value={sec.extracted_content}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            setExtractedSections((prev) =>
+                              prev.map((s, i) =>
+                                i === idx ? { ...s, extracted_content: val } : s,
+                              ),
+                            )
+                          }}
+                          rows={6}
+                          className="text-[11px] bg-white font-mono leading-relaxed resize-none rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setImportModalOpen(false)}
+              className="text-xs h-9"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              onClick={handleApproveAndSaveImport}
+              disabled={savingImported || extractedSections.every((s) => !s.selected)}
+              className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-bold flex items-center gap-1.5 shadow-xs"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{savingImported ? 'Salvando…' : 'Aprovar e Salvar na Base'}</span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

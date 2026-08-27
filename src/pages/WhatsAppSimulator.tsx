@@ -175,20 +175,28 @@ export const WhatsAppSimulator: React.FC = () => {
 
   const testPrompts = [
     {
-      label: '🏫 Pergunta sobre Metodologia e Horários',
-      text: 'Olá! Gostaria de saber como funciona a metodologia do colégio e os horários da Educação Infantil.',
+      label: '💛 1. Família Cadastrada (Início)',
+      text: 'Olá, boa tarde!',
     },
     {
-      label: '📅 Agendamento de Visita',
-      text: 'Boa tarde! Poderia agendar uma visita para eu e meu marido conhecermos a escola na próxima quinta-feira às 14h?',
+      label: '📋 Opção 2 (Planos 2026)',
+      text: '2',
     },
     {
-      label: '💰 Teste de Handoff (Negociação)',
-      text: 'Olá, tenho 2 filhos e gostaria de negociar uma bolsa de estudos e desconto especial na mensalidade com a direção.',
+      label: '🔄 Opção 3 (Rematrícula 2027)',
+      text: '3',
     },
     {
-      label: '👤 Teste de Handoff (Falar com Humano)',
-      text: 'Por favor, me passe para falar com a coordenadora ou um atendente humano agora.',
+      label: '👤 Opção 1 (Handoff Atendente)',
+      text: '1',
+    },
+    {
+      label: '🌟 Lead Novo (Cadastro + Rodízio)',
+      text: 'Olá, gostaria de conhecer a escola! Meu filho se chama Davi, tem 5 anos e estamos buscando o Infantil 5.',
+    },
+    {
+      label: '📅 Agendar Visita',
+      text: 'Quarta-feira às 14h seria ótimo para nós!',
     },
   ]
 
