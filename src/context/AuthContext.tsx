@@ -1,18 +1,31 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { authService, activityService } from '@/services/crm'
-import type { User, Team, TeamMember } from '@/types/crm'
+import type { User, Team, TeamMember, UserRole } from '@/types/crm'
 
 interface AuthContextType {
   user: User | null
   team: Team | null
   membership: TeamMember | null
   userTeams: Team[]
-  role: 'admin' | 'member' | null
+  role: UserRole | null
   pendingFollowupCount: number
   isLoading: boolean
   loading: boolean
   isAuthenticated: boolean
+  // Permissions Matrix Helpers
+  canEditPipeline: boolean
+  canMovePipeline: boolean
+  canViewAllWhatsApp: boolean
+  canViewAssignedWhatsApp: boolean
+  canTakeoverWhatsApp: boolean
+  canEditEnrollments: boolean
+  canViewEnrollments: boolean
+  canEditFinance: boolean
+  canViewReports: boolean
+  canManageSettingsAndTeam: boolean
+  canManageKnowledgeBase: boolean
+  canConfigureAutomations: boolean
   refreshAuth: () => Promise<void>
   refreshFollowupsCount: () => Promise<void>
   switchTeam: (teamId: string) => Promise<void>
@@ -29,6 +42,18 @@ const AuthContext = createContext<AuthContextType>({
   isLoading: true,
   loading: true,
   isAuthenticated: false,
+  canEditPipeline: false,
+  canMovePipeline: false,
+  canViewAllWhatsApp: false,
+  canViewAssignedWhatsApp: false,
+  canTakeoverWhatsApp: false,
+  canEditEnrollments: false,
+  canViewEnrollments: false,
+  canEditFinance: false,
+  canViewReports: false,
+  canManageSettingsAndTeam: false,
+  canManageKnowledgeBase: false,
+  canConfigureAutomations: false,
   refreshAuth: async () => {},
   refreshFollowupsCount: async () => {},
   switchTeam: async () => {},
@@ -147,8 +172,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingFollowupCount(0)
   }
 
-  const role = membership?.role || null
+  const role: UserRole | null = membership?.role || null
   const isAuthenticated = Boolean(user && pb.authStore.isValid)
+
+  // Matriz de permissões RBAC:
+  // Admin: Tudo
+  // Secretaria: Pipeline (criar/editar/mover), matrículas/rematrícula (editar/visualizar), WhatsApp que atende, assumir conversa, relatórios, alunos
+  // Financeiro: Pipeline (leitura), matrículas/rematrícula (visualizar), financeiro (editar), relatórios. SEM whatsapp
+  // Coordenador: Dashboard/relatórios (completo), pipeline (leitura), ver TODAS as conversas WhatsApp (supervisão), matrículas (visualizar). NÃO edita pipeline
+  const canEditPipeline = role === 'admin' || role === 'secretaria'
+  const canMovePipeline = role === 'admin' || role === 'secretaria'
+  const canViewAllWhatsApp = role === 'admin' || role === 'coordenador'
+  const canViewAssignedWhatsApp =
+    role === 'admin' || role === 'secretaria' || role === 'coordenador' || role === 'member'
+  const canTakeoverWhatsApp = role === 'admin' || role === 'secretaria'
+  const canEditEnrollments = role === 'admin' || role === 'secretaria'
+  const canViewEnrollments = true // Admin, Secretaria, Financeiro, Coordenador
+  const canEditFinance = role === 'admin' || role === 'financeiro'
+  const canViewReports = true // Admin, Secretaria, Financeiro, Coordenador
+  const canManageSettingsAndTeam = role === 'admin'
+  const canManageKnowledgeBase = role === 'admin'
+  const canConfigureAutomations = role === 'admin'
 
   return (
     <AuthContext.Provider
@@ -162,6 +206,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         loading: isLoading,
         isAuthenticated,
+        canEditPipeline,
+        canMovePipeline,
+        canViewAllWhatsApp,
+        canViewAssignedWhatsApp,
+        canTakeoverWhatsApp,
+        canEditEnrollments,
+        canViewEnrollments,
+        canEditFinance,
+        canViewReports,
+        canManageSettingsAndTeam,
+        canManageKnowledgeBase,
+        canConfigureAutomations,
         refreshAuth,
         refreshFollowupsCount,
         switchTeam,

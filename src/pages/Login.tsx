@@ -1,274 +1,251 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import {
   GraduationCap,
   Sparkles,
+  Lock,
+  Mail,
   ArrowRight,
-  CheckCircle2,
-  Users,
-  CalendarCheck2,
-  Bot,
-  MessageSquare,
   ShieldCheck,
-  Zap,
+  CheckCircle2,
 } from 'lucide-react'
+import { authService, getPocketBaseFileUrl } from '@/services/crm'
 import { useAuth } from '@/context/AuthContext'
-import { authService } from '@/services/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 
 export const Login: React.FC = () => {
-  const { refreshAuth } = useAuth()
-  const navigate = useNavigate()
-  const { toast } = useToast()
-
-  const [isSignup, setIsSignup] = useState(false)
-  const [name, setName] = useState('')
+  const [isRegister, setIsRegister] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [passwordConfirm, setPasswordConfirm] = useState('')
+  const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
+
+  const { refreshAuth, team } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { toast } = useToast()
+
+  const from = (location.state as any)?.from?.pathname || '/dashboard'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
 
     try {
-      if (isSignup) {
-        if (password !== passwordConfirm) {
-          throw new Error('As senhas não coincidem.')
+      if (isRegister) {
+        if (!name.trim()) {
+          toast({
+            variant: 'destructive',
+            title: 'Nome obrigatório',
+            description: 'Por favor, informe seu nome completo.',
+          })
+          setLoading(false)
+          return
         }
-        if (password.length < 8) {
-          throw new Error('A senha deve conter no mínimo 8 caracteres.')
-        }
-        await authService.register(email.trim(), password, passwordConfirm, name.trim())
-        await refreshAuth()
+        await authService.register(email.trim(), password, password, name.trim())
         toast({
           title: 'Conta criada com sucesso!',
-          description: 'Bem-vindo ao Nexo CRM de Captação e Matrículas.',
+          description: 'Bem-vindo ao Nexo CRM.',
         })
       } else {
         await authService.login(email.trim(), password)
-        await refreshAuth()
-        toast({
-          title: 'Acesso liberado!',
-          description: 'Bem-vindo ao Nexo CRM Escolar.',
-        })
       }
-      navigate('/')
+
+      await refreshAuth()
+      navigate(from, { replace: true })
     } catch (err: any) {
+      console.error('Login error:', err)
       toast({
         variant: 'destructive',
-        title: 'Erro de autenticação',
-        description: err.message || 'Verifique seus dados e tente novamente.',
+        title: isRegister ? 'Erro ao cadastrar' : 'Erro ao entrar',
+        description: err.message || 'Verifique suas credenciais e tente novamente.',
       })
     } finally {
       setLoading(false)
     }
   }
 
-  return (
-    <div className="min-h-screen bg-slate-950 flex flex-col lg:flex-row">
-      {/* Left side: Brand Showcase (Split Screen) */}
-      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 p-12 flex-col justify-between relative overflow-hidden border-r border-slate-800">
-        {/* Glow effect */}
-        <div className="absolute top-1/4 -left-20 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-1/4 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+  const logoUrl = team?.logo && team?.id ? getPocketBaseFileUrl('teams', team.id, team.logo) : null
 
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-emerald-400 flex items-center justify-center text-slate-950 shadow-lg shadow-teal-500/20 font-black">
-            <GraduationCap className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-black text-white tracking-tight flex items-center gap-2">
-              <span>Nexo CRM</span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-500/30">
-                IA & Automação
+  return (
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-900">
+      {/* LEFT BRANDING PANEL (Módulo 6: School Logo Support) */}
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-slate-900 via-slate-850 to-teal-950 text-white border-r border-slate-800/80 relative overflow-hidden">
+        {/* Decorative background glow */}
+        <div className="absolute top-0 left-1/4 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-10 right-10 w-80 h-80 bg-teal-600/10 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="relative z-10">
+          <div className="flex items-center gap-3">
+            {logoUrl ? (
+              <div className="w-12 h-12 rounded-2xl bg-white p-1.5 flex items-center justify-center shadow-lg border border-slate-700">
+                <img
+                  src={logoUrl}
+                  alt={team?.name || 'Escola'}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-teal-600 flex items-center justify-center text-white font-black text-2xl shadow-lg shadow-teal-900/40">
+                N
+              </div>
+            )}
+            <div>
+              <span className="font-extrabold text-xl tracking-tight text-white block">
+                {team?.name || 'Nexo CRM Escolar'}
               </span>
-            </h1>
-            <p className="text-xs text-teal-300/80 font-medium">
-              Captação, Matrículas e Fidelização Escolar
-            </p>
+              <span className="text-xs text-teal-400 font-semibold tracking-wider uppercase">
+                Plataforma de Matrículas & Relacionamento
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="relative z-10 space-y-6 my-auto max-w-lg">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-teal-500/10 border border-teal-500/20 text-teal-300 text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5 text-teal-400" />
-            <span>CRM Inteligente e Proativo para Escolas</span>
+        <div className="space-y-6 relative z-10 max-w-lg">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-950/70 border border-teal-800/60 text-teal-300 text-xs font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
+            <span>Segurança, LGPD & Inteligência Artificial</span>
           </div>
 
-          <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-tight">
-            Mais matrículas com menos esforço e atendimento de ponta.
+          <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
+            O funil completo para a sua escola captar, matricular e fidelizar famílias.
           </h2>
 
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Agente IA interno para sua equipe comercial, atendimento inteligente 24/7 no WhatsApp da
-            escola, base de conhecimento dinâmica e réguas automáticas de pós-visita e fidelização.
-          </p>
-
-          <div className="grid grid-cols-2 gap-3 pt-4">
-            <div className="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-teal-500/20 text-teal-300 shrink-0">
-                <Bot className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-white block">Assistente Nexo</span>
-                <span className="text-[11px] text-slate-400">
-                  Resumos, preenchimento e alertas de contrato
-                </span>
-              </div>
+          <div className="space-y-3 text-sm text-slate-300">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+              <span>Gestão completa de captação e rematrícula com dashboard de vagas</span>
             </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-300 shrink-0">
-                <MessageSquare className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-white block">WhatsApp IA</span>
-                <span className="text-[11px] text-slate-400">
-                  Atendimento acolhedor e agendamento de visitas
-                </span>
-              </div>
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+              <span>Proteção LGPD nativa: sanitização de PII e log de auditoria</span>
             </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-300 shrink-0">
-                <Zap className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-white block">Gatilhos Automáticos</span>
-                <span className="text-[11px] text-slate-400">
-                  Lembretes, pós-visita e aniversários no timing certo
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-violet-500/20 text-violet-300 shrink-0">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-white block">Handoff Seguro</span>
-                <span className="text-[11px] text-slate-400">
-                  Transfere para humanos em negociações e dúvidas
-                </span>
-              </div>
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+              <span>Perfis de acesso RBAC (Admin, Secretaria, Financeiro, Coordenação)</span>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between text-xs text-slate-400 pt-6 border-t border-slate-800">
-          <span>© Nexo CRM • Gestão Escolar</span>
-          <span className="text-teal-400 font-medium">
-            Ciclo Completo: Captação → Matrícula → Fidelização
-          </span>
+        <div className="relative z-10 text-xs text-slate-400 border-t border-slate-800/60 pt-4 flex items-center justify-between">
+          <span>© {new Date().getFullYear()} Nexo CRM Escolar</span>
+          <span>Suporte & Segurança LGPD</span>
         </div>
       </div>
 
-      {/* Right side: Login / Signup Form */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12 bg-slate-900">
-        <div className="w-full max-w-md bg-white rounded-3xl p-8 sm:p-10 shadow-2xl border border-slate-100">
-          <div className="text-left space-y-2 mb-8">
-            <div className="lg:hidden w-12 h-12 rounded-2xl bg-teal-600 flex items-center justify-center text-white mb-4 shadow-lg shadow-teal-900/30">
-              <GraduationCap className="w-6 h-6" />
-            </div>
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              {isSignup ? 'Criar conta na escola' : 'Acesse o Nexo CRM'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {isSignup
-                ? 'Cadastre seu usuário para coordenar captação e matrículas.'
-                : 'Entre com seu e-mail e senha para acessar o sistema.'}
-            </p>
+      {/* RIGHT AUTH CARD */}
+      <div className="flex items-center justify-center p-6 sm:p-12 bg-slate-50">
+        <div className="w-full max-w-md">
+          {/* Mobile Logo Header */}
+          <div className="lg:hidden flex items-center gap-2.5 mb-8 justify-center">
+            {logoUrl ? (
+              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-xs border border-slate-200">
+                <img src={logoUrl} alt="Escola" className="w-full h-full object-contain" />
+              </div>
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold text-xl shadow-xs">
+                N
+              </div>
+            )}
+            <span className="font-bold text-lg text-slate-900">
+              {team?.name || 'Nexo CRM Escolar'}
+            </span>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {isSignup && (
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Nome Completo</Label>
-                <Input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex: Mariana Silva"
-                  required
-                  className="h-10 text-xs rounded-xl"
-                />
-              </div>
-            )}
+          <Card className="border-slate-200/80 shadow-md rounded-2xl bg-white">
+            <CardHeader className="space-y-1 pb-4">
+              <CardTitle className="text-xl font-bold text-slate-900 tracking-tight">
+                {isRegister ? 'Criar Conta de Acesso' : 'Acessar o Painel da Escola'}
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                {isRegister
+                  ? 'Preencha seus dados para começar a gerenciar sua escola'
+                  : 'Entre com seu e-mail e senha cadastrados'}
+              </CardDescription>
+            </CardHeader>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                E-mail corporativo / institucional
-              </Label>
-              <Input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="seuemail@colegio.com.br"
-                required
-                className="h-10 text-xs rounded-xl"
-              />
-            </div>
+            <CardContent>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {isRegister && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Nome Completo</Label>
+                    <Input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Ex: Maria Santos"
+                      required={isRegister}
+                      className="h-10 text-xs rounded-xl"
+                    />
+                  </div>
+                )}
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Senha</Label>
-              <Input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                className="h-10 text-xs rounded-xl"
-              />
-            </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    E-mail Profissional
+                  </Label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="seu.email@colegio.com.br"
+                      required
+                      className="h-10 text-xs pl-9 rounded-xl"
+                    />
+                  </div>
+                </div>
 
-            {isSignup && (
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Confirmar Senha</Label>
-                <Input
-                  type="password"
-                  value={passwordConfirm}
-                  onChange={(e) => setPasswordConfirm(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  className="h-10 text-xs rounded-xl"
-                />
-              </div>
-            )}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">Senha</Label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      minLength={6}
+                      className="h-10 text-xs pl-9 rounded-xl"
+                    />
+                  </div>
+                </div>
 
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full h-11 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-md mt-4 transition-all"
-            >
-              {loading ? (
-                'Processando…'
-              ) : isSignup ? (
-                'Cadastrar e Iniciar'
-              ) : (
-                <span className="flex items-center justify-center gap-2">
-                  <span>Entrar no Sistema</span>
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-10 text-xs bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl shadow-xs flex items-center justify-center gap-2 mt-2"
+                >
+                  <span>
+                    {loading
+                      ? 'Processando…'
+                      : isRegister
+                        ? 'Criar Minha Conta'
+                        : 'Entrar no Sistema'}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
-                </span>
-              )}
-            </Button>
-          </form>
+                </Button>
 
-          <div className="mt-6 pt-6 border-t border-slate-100 text-center">
-            <button
-              type="button"
-              onClick={() => setIsSignup(!isSignup)}
-              className="text-xs text-teal-700 hover:text-teal-800 font-semibold transition-colors"
-            >
-              {isSignup
-                ? 'Já possui acesso? Fazer login'
-                : 'Primeira vez no colégio? Crie uma nova conta'}
-            </button>
-          </div>
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsRegister(!isRegister)}
+                    className="text-xs text-teal-600 hover:underline font-semibold"
+                  >
+                    {isRegister
+                      ? 'Já possui uma conta? Entrar agora'
+                      : 'Novo por aqui? Criar nova conta'}
+                  </button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>

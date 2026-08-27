@@ -11,12 +11,15 @@ export interface Team extends RecordModel {
   description?: string
   creator: string
   automations_enabled: boolean
+  logo?: string
 }
+
+export type UserRole = 'admin' | 'secretaria' | 'financeiro' | 'coordenador' | 'member'
 
 export interface TeamMember extends RecordModel {
   team: string
   user: string
-  role: 'admin' | 'member'
+  role: UserRole
   status: 'invited' | 'active'
   expand?: {
     user?: User
@@ -27,7 +30,7 @@ export interface TeamMember extends RecordModel {
 export interface Invitation extends RecordModel {
   team: string
   email: string
-  role: 'admin' | 'member'
+  role: UserRole
   token: string
   status: 'pending' | 'accepted' | 'revoked'
   invited_by?: string
@@ -47,7 +50,7 @@ export interface PipelineStage extends RecordModel {
   follow_up_after_days?: number | null
 }
 
-export type SchoolShift = 'matutino' | 'vespertino'
+export type SchoolShift = 'matutino' | 'vespertino' | 'integral'
 export type PostVisitStatus = 'pendente' | 'enviado' | 'respondido'
 export type NegotiationStatus = 'pendente' | 'em_andamento' | 'concluido'
 export type LeadOrigin = 'site' | 'indicacao' | 'redes_sociais' | 'evento' | 'outdoor' | 'outro'
@@ -345,7 +348,81 @@ export interface AutomationLog extends RecordModel {
   }
 }
 
-// Available school grades list for reference/dropdowns
+// --- LGPD AUDIT LOG ---
+export interface AgentAuditLog extends RecordModel {
+  team?: string
+  user?: string
+  user_email?: string
+  user_role?: string
+  channel: 'assistant_nexo' | 'whatsapp_bot' | 'system'
+  query: string
+  collections_accessed?: string[]
+  anonymized_pii?: boolean
+  created: string
+}
+
+// --- MÓDULO 9: GESTÃO DE ALUNOS ---
+export type StudentPlan =
+  | 'integral'
+  | 'semi_integral'
+  | 'medio'
+  | 'fundamental_1'
+  | 'fundamental_2'
+  | 'infantil'
+
+export type StudentStatus = 'ativo' | 'transferido' | 'concluiu' | 'desistente'
+
+export interface Student extends RecordModel {
+  team: string
+  deal?: string
+  full_name: string
+  date_of_birth?: string
+  grade: string
+  class?: string
+  shift: SchoolShift
+  plan: StudentPlan
+  additional_meals: boolean
+  father_name?: string
+  mother_name?: string
+  father_phone?: string
+  mother_phone?: string
+  family_email?: string
+  enrollment_year: number
+  status: StudentStatus
+  notes?: string
+  expand?: {
+    deal?: Deal
+    team?: Team
+  }
+}
+
+// --- MÓDULO 10: SÉRIES E TURMAS ---
+export type SchoolSegment = 'Infantil' | 'Fundamental 1' | 'Fundamental 2' | 'Médio'
+
+export interface SchoolGrade extends RecordModel {
+  team: string
+  name: string
+  segment: SchoolSegment
+  order: number
+  capacity: number
+  expand?: {
+    team?: Team
+  }
+}
+
+export interface SchoolClass extends RecordModel {
+  team: string
+  grade: string
+  name: string // "Turma A", "Turma B"
+  shift: SchoolShift
+  capacity: number
+  expand?: {
+    grade?: SchoolGrade
+    team?: Team
+  }
+}
+
+// Available school grades fallback list
 export const SCHOOL_GRADES = [
   'Infantil 1',
   'Infantil 2',
@@ -383,6 +460,41 @@ export const REQUIRED_ENROLLMENT_DOCS = [
   { key: 'declaracao_transferencia', label: 'Declaração de Transferência / Histórico' },
   { key: 'foto_3x4', label: 'Foto 3x4' },
 ] as const
+
+export const ROLE_INFO: Record<
+  UserRole,
+  { label: string; badgeColor: string; description: string }
+> = {
+  admin: {
+    label: 'Administrador',
+    badgeColor: 'bg-teal-100 text-teal-800 border-teal-200',
+    description:
+      'Acesso total. Gerencia equipe, vê todas as conversas do WhatsApp, automações, configurações e Base de Conhecimento.',
+  },
+  secretaria: {
+    label: 'Secretaria',
+    badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
+    description:
+      'Pipeline completo (criação/edição/movimentação), matrículas, rematrícula, documentação, gestão de alunos e relatórios.',
+  },
+  financeiro: {
+    label: 'Financeiro',
+    badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
+    description:
+      'Leitura do pipeline e relatórios, acesso a planos e valores contratuais. Não acessa conversas do WhatsApp.',
+  },
+  coordenador: {
+    label: 'Coordenador / Diretor',
+    badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
+    description:
+      'Dashboard completo, visão 360° de famílias, relatórios e supervisão de todas as conversas do WhatsApp (somente leitura no pipeline).',
+  },
+  member: {
+    label: 'Consultor de Atendimento',
+    badgeColor: 'bg-slate-100 text-slate-800 border-slate-200',
+    description: 'Atendimento comercial de leads e agendamento de visitas.',
+  },
+}
 
 /**
  * Auto-calculate school grade based on birthdate and March 31 cutoff

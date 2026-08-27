@@ -1,8 +1,21 @@
 import React, { useState, useEffect } from 'react'
-import { Users, UserPlus, Mail, Shield, Trash2, Copy, Check, Clock, Sparkles } from 'lucide-react'
+import {
+  Users,
+  UserPlus,
+  Mail,
+  Shield,
+  Trash2,
+  Copy,
+  Check,
+  Sparkles,
+  Info,
+  CheckCircle2,
+  XCircle,
+} from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { teamService, invitationService } from '@/services/crm'
 import { getInitials, formatDateBR } from '@/lib/formatters'
+import { ROLE_INFO, type TeamMember, type Invitation, type UserRole } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -28,8 +41,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
-import type { TeamMember, Invitation } from '@/types/crm'
 
 export const Team: React.FC = () => {
   const { team, user, role } = useAuth()
@@ -42,10 +55,15 @@ export const Team: React.FC = () => {
   // Invite modal
   const [inviteModalOpen, setInviteModalOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member')
+  const [inviteRole, setInviteRole] = useState<UserRole>('secretaria')
   const [inviting, setInviting] = useState(false)
   const [lastInviteLink, setLastInviteLink] = useState('')
   const [copied, setCopied] = useState(false)
+
+  // Change role modal / state
+  const [editingMember, setEditingMember] = useState<TeamMember | null>(null)
+  const [editingRole, setEditingRole] = useState<UserRole>('member')
+  const [updatingRole, setUpdatingRole] = useState(false)
 
   const loadData = async () => {
     if (!team?.id) {
@@ -156,6 +174,30 @@ export const Team: React.FC = () => {
     }
   }
 
+  const handleSaveMemberRole = async () => {
+    if (!editingMember) return
+    setUpdatingRole(true)
+    try {
+      const updated = await teamService.updateMemberRole(editingMember.id, editingRole)
+      setMembers((prev) =>
+        prev.map((m) => (m.id === editingMember.id ? { ...m, role: updated.role } : m)),
+      )
+      toast({
+        title: 'Perfil atualizado com sucesso!',
+        description: `Novo perfil definido como ${ROLE_INFO[editingRole]?.label || editingRole}.`,
+      })
+      setEditingMember(null)
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao atualizar perfil',
+        description: err.message || 'Não foi possível alterar a role.',
+      })
+    } finally {
+      setUpdatingRole(false)
+    }
+  }
+
   const isAdmin = role === 'admin'
 
   return (
@@ -164,13 +206,14 @@ export const Team: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Equipe de Captação & Atendimento</span>
+            <Users className="w-5 h-5 text-teal-600" />
+            <span>Gestão de Equipe & Perfis de Acesso (RBAC)</span>
             <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
               {members.length} membros
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Gerencie os coordenadores e consultores de matrícula da escola
+            Controle granular de permissões para Administrador, Secretaria, Financeiro e Coordenação
           </p>
         </div>
 
@@ -179,6 +222,7 @@ export const Team: React.FC = () => {
             onClick={() => {
               setLastInviteLink('')
               setInviteEmail('')
+              setInviteRole('secretaria')
               setInviteModalOpen(true)
             }}
             className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
@@ -189,11 +233,48 @@ export const Team: React.FC = () => {
         )}
       </div>
 
+      {/* RBAC Visual Matrix Card */}
+      <Card className="rounded-2xl border-slate-200/80 shadow-xs bg-slate-50/50">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <Shield className="w-4 h-4 text-teal-600" />
+            Matriz de Perfis e Permissões do Sistema
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Cada perfil possui escopo restrito conforme exigências de governança e LGPD
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            {(['admin', 'secretaria', 'financeiro', 'coordenador'] as UserRole[]).map((r) => {
+              const info = ROLE_INFO[r]
+              return (
+                <div
+                  key={r}
+                  className="p-3.5 bg-white rounded-xl border border-slate-200/80 flex flex-col justify-between space-y-2 shadow-2xs"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${info.badgeColor}`}
+                      >
+                        {info.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{info.description}</p>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Members Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-            Membros Ativos
+            Membros Ativos da Escola
           </h2>
         </div>
 
@@ -204,7 +285,9 @@ export const Team: React.FC = () => {
                 Nome / Usuário
               </TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">E-mail</TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">Função</TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Perfil de Acesso
+              </TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">Status</TableHead>
               {isAdmin && (
                 <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-right">
@@ -231,6 +314,8 @@ export const Team: React.FC = () => {
               members.map((m) => {
                 const u = m.expand?.user
                 const isCurrentUser = u?.id === user?.id
+                const roleKey = (m.role || 'member') as UserRole
+                const roleData = ROLE_INFO[roleKey] || ROLE_INFO.member
 
                 return (
                   <TableRow key={m.id} className="hover:bg-slate-50/60 transition-colors">
@@ -254,13 +339,9 @@ export const Team: React.FC = () => {
 
                     <TableCell className="py-3">
                       <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
-                          m.role === 'admin'
-                            ? 'bg-purple-100 text-purple-800'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${roleData.badgeColor}`}
                       >
-                        {m.role === 'admin' ? 'Coordenador / Admin' : 'Consultor(a) de Atendimento'}
+                        {roleData.label}
                       </span>
                     </TableCell>
 
@@ -273,16 +354,29 @@ export const Team: React.FC = () => {
 
                     {isAdmin && (
                       <TableCell className="py-3 text-right">
-                        {!isCurrentUser && (
+                        <div className="flex items-center justify-end gap-1.5">
                           <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
-                            onClick={() => handleRemoveMember(m.id, u?.name || 'Membro')}
-                            className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
+                            onClick={() => {
+                              setEditingMember(m)
+                              setEditingRole(roleKey)
+                            }}
+                            className="h-7 text-xs text-slate-700 hover:text-slate-900 px-2"
                           >
-                            Remover
+                            Trocar Perfil
                           </Button>
-                        )}
+                          {!isCurrentUser && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleRemoveMember(m.id, u?.name || 'Membro')}
+                              className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
+                            >
+                              Remover
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     )}
                   </TableRow>
@@ -306,7 +400,7 @@ export const Team: React.FC = () => {
             <TableHeader className="bg-slate-50/80">
               <TableRow>
                 <TableHead className="text-xs font-bold text-slate-700 py-3.5">E-mail</TableHead>
-                <TableHead className="text-xs font-bold text-slate-700 py-3.5">Função</TableHead>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5">Perfil</TableHead>
                 <TableHead className="text-xs font-bold text-slate-700 py-3.5">Expira em</TableHead>
                 <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-right">
                   Ações
@@ -314,37 +408,114 @@ export const Team: React.FC = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {invitations.map((inv) => (
-                <TableRow key={inv.id}>
-                  <TableCell className="py-3 text-xs font-semibold text-slate-800">
-                    {inv.email}
-                  </TableCell>
-                  <TableCell className="py-3">
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {inv.role === 'admin' ? 'Coordenador / Admin' : 'Consultor(a) de Atendimento'}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-3 text-xs text-slate-500">
-                    {formatDateBR(inv.expires_at)}
-                  </TableCell>
-                  <TableCell className="py-3 text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRevokeInvite(inv.id)}
-                      className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                    >
-                      Revogar
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {invitations.map((inv) => {
+                const rKey = (inv.role || 'member') as UserRole
+                const rData = ROLE_INFO[rKey] || ROLE_INFO.member
+                return (
+                  <TableRow key={inv.id}>
+                    <TableCell className="py-3 text-xs font-semibold text-slate-800">
+                      {inv.email}
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${rData.badgeColor}`}
+                      >
+                        {rData.label}
+                      </span>
+                    </TableCell>
+                    <TableCell className="py-3 text-xs text-slate-500">
+                      {formatDateBR(inv.expires_at)}
+                    </TableCell>
+                    <TableCell className="py-3 text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRevokeInvite(inv.id)}
+                        className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                      >
+                        Revogar
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </div>
       )}
 
-      {/* Invite Modal */}
+      {/* Modal: Edit Member Role */}
+      <Dialog
+        open={Boolean(editingMember)}
+        onOpenChange={(open) => !open && setEditingMember(null)}
+      >
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Shield className="w-5 h-5 text-teal-600" />
+              Alterar Perfil de Acesso
+            </DialogTitle>
+          </DialogHeader>
+
+          {editingMember && (
+            <div className="space-y-4 py-2">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                <span className="text-xs text-slate-500 block">Colaborador:</span>
+                <span className="text-xs font-bold text-slate-800">
+                  {editingMember.expand?.user?.name || editingMember.expand?.user?.email}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Selecione o Novo Perfil
+                </Label>
+                <Select value={editingRole} onValueChange={(val: UserRole) => setEditingRole(val)}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="admin">Administrador</SelectItem>
+                    <SelectItem value="secretaria">Secretaria</SelectItem>
+                    <SelectItem value="financeiro">Financeiro</SelectItem>
+                    <SelectItem value="coordenador">Coordenador / Diretor</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Dynamic role description */}
+              <div className="p-3 bg-teal-50/70 rounded-xl border border-teal-200 space-y-1 text-xs">
+                <span className="font-bold text-teal-900 block">
+                  Permissões do Perfil {ROLE_INFO[editingRole]?.label}:
+                </span>
+                <p className="text-[11px] text-teal-800 leading-relaxed">
+                  {ROLE_INFO[editingRole]?.description}
+                </p>
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingMember(null)}
+                  className="text-xs h-9"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={handleSaveMemberRole}
+                  disabled={updatingRole}
+                  className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-semibold"
+                >
+                  {updatingRole ? 'Salvando…' : 'Salvar Perfil'}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Invite Member */}
       <Dialog open={inviteModalOpen} onOpenChange={setInviteModalOpen}>
         <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
@@ -361,7 +532,7 @@ export const Team: React.FC = () => {
                   Convite gerado com sucesso!
                 </p>
                 <p className="text-[11px] text-emerald-700">
-                  Envie o link abaixo para o colaborador concluir o acesso:
+                  Envie o link abaixo para o colaborador concluir o cadastro:
                 </p>
                 <div className="flex items-center gap-2 pt-1">
                   <Input
@@ -399,26 +570,36 @@ export const Team: React.FC = () => {
                   type="email"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="consultor@colegio.com.br"
+                  placeholder="colaborador@colegio.com.br"
                   required
                   className="h-9 text-xs"
                 />
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Nível de Acesso</Label>
-                <Select
-                  value={inviteRole}
-                  onValueChange={(val: 'admin' | 'member') => setInviteRole(val)}
-                >
+                <Label className="text-xs font-semibold text-slate-700">Perfil de Acesso</Label>
+                <Select value={inviteRole} onValueChange={(val: UserRole) => setInviteRole(val)}>
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="member">Consultor(a) de Atendimento</SelectItem>
-                    <SelectItem value="admin">Coordenador / Administrador</SelectItem>
+                    <SelectItem value="admin">Administrador (Total)</SelectItem>
+                    <SelectItem value="secretaria">Secretaria (Pipeline & Alunos)</SelectItem>
+                    <SelectItem value="financeiro">Financeiro (Leitura & Planos)</SelectItem>
+                    <SelectItem value="coordenador">Coordenador / Diretor (Supervisão)</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* Dynamic preview of selected role */}
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+                <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                  <Info className="w-3.5 h-3.5 text-teal-600" />
+                  <span>O que {ROLE_INFO[inviteRole]?.label} acessa:</span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {ROLE_INFO[inviteRole]?.description}
+                </p>
               </div>
 
               <DialogFooter className="pt-2">

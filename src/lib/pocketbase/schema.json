@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-08-27T01:43:29.427Z",
+  "generatedAt": "2026-08-27T13:37:23.860Z",
   "collections": [
     {
       "name": "users",
@@ -93,6 +93,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "logo",
+          "type": "file",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE INDEX idx_teams_creator ON teams (creator)"]
@@ -127,7 +133,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["admin", "member"]
+          "selectValues": ["admin", "secretaria", "financeiro", "coordenador", "member"]
         },
         {
           "name": "status",
@@ -186,7 +192,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["admin", "member"]
+          "selectValues": ["admin", "secretaria", "financeiro", "coordenador", "member"]
         },
         {
           "name": "token",
@@ -1652,6 +1658,364 @@
         "CREATE INDEX idx_auto_log_deal ON automations_log (deal)",
         "CREATE INDEX idx_auto_log_status ON automations_log (status)",
         "CREATE INDEX idx_auto_log_trigger ON automations_log (trigger_key)"
+      ]
+    },
+    {
+      "name": "agent_audit_log",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "user",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "user_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "user_role",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "channel",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["assistant_nexo", "whatsapp_bot", "system"]
+        },
+        {
+          "name": "query",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "collections_accessed",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "anonymized_pii",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_audit_log_team ON agent_audit_log (team)",
+        "CREATE INDEX idx_audit_log_user ON agent_audit_log (user)",
+        "CREATE INDEX idx_audit_log_channel ON agent_audit_log (channel)"
+      ]
+    },
+    {
+      "name": "school_grades",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "segment",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["Infantil", "Fundamental 1", "Fundamental 2", "Médio"]
+        },
+        {
+          "name": "order",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "capacity",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_school_grades_team ON school_grades (team)",
+        "CREATE INDEX idx_school_grades_order ON school_grades (order)"
+      ]
+    },
+    {
+      "name": "school_classes",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "grade",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "school_grades"
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "shift",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["matutino", "vespertino", "integral"]
+        },
+        {
+          "name": "capacity",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_school_classes_team ON school_classes (team)",
+        "CREATE INDEX idx_school_classes_grade ON school_classes (grade)"
+      ]
+    },
+    {
+      "name": "students",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "deal",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "deals"
+        },
+        {
+          "name": "full_name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "date_of_birth",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "grade",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "class",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "shift",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["matutino", "vespertino", "integral"]
+        },
+        {
+          "name": "plan",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "integral",
+            "semi_integral",
+            "medio",
+            "fundamental_1",
+            "fundamental_2",
+            "infantil"
+          ]
+        },
+        {
+          "name": "additional_meals",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "father_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "mother_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "father_phone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "mother_phone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "family_email",
+          "type": "email",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enrollment_year",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["ativo", "transferido", "concluiu", "desistente"]
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_students_team ON students (team)",
+        "CREATE INDEX idx_students_deal ON students (deal)",
+        "CREATE INDEX idx_students_status ON students (status)",
+        "CREATE INDEX idx_students_grade ON students (grade)",
+        "CREATE INDEX idx_students_year ON students (enrollment_year)"
       ]
     }
   ]

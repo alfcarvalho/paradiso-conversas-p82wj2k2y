@@ -1,0 +1,582 @@
+import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Upload,
+  Download,
+  FileSpreadsheet,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  ArrowRight,
+  Info,
+  RotateCcw,
+  GraduationCap,
+} from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+import { studentService, dealService } from '@/services/crm'
+import {
+  calculateGradeFromDob,
+  type Student,
+  type SchoolShift,
+  type StudentPlan,
+} from '@/types/crm'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { useToast } from '@/hooks/use-toast'
+
+interface ParsedStudentRow {
+  index: number
+  raw: Record<string, string>
+  status: 'valid' | 'warning' | 'error'
+  warnings: string[]
+  errors: string[]
+  studentData?: Partial<Student>
+}
+
+export const Importation: React.FC = () => {
+  const { team } = useAuth()
+  const { toast } = useToast()
+  const navigate = useNavigate()
+
+  const [file, setFile] = useState<File | null>(null)
+  const [parsing, setParsing] = useState(false)
+  const [rows, setRows] = useState<ParsedStudentRow[]>([])
+  const [importing, setImporting] = useState(false)
+  const [importResult, setImportResult] = useState<{
+    success: number
+    warnings: number
+    errors: number
+  } | null>(null)
+
+  // CSV Template download
+  const handleDownloadTemplate = () => {
+    const headers = [
+      'nome_aluno',
+      'data_nascimento',
+      'serie',
+      'turno',
+      'turma',
+      'nome_pai',
+      'nome_mae',
+      'telefone_pai',
+      'telefone_mae',
+      'email',
+      'plano',
+      'alimentacao_adicional',
+      'tipo_matricula',
+      'ano_letivo',
+    ]
+
+    const sampleRow = [
+      'Enzo Gabriel Silva Ramos',
+      '2018-04-12',
+      '1º Ano',
+      'matutino',
+      'Turma A',
+      'Rodrigo Ramos',
+      'Juliana Silva',
+      '(11) 98123-4567',
+      '(11) 98123-4568',
+      'familia.ramos@exemplo.com.br',
+      'fundamental_1',
+      'sim',
+      'rematricula',
+      '2024',
+    ]
+
+    const sampleRow2 = [
+      'Beatriz Vasconcelos Costa',
+      '2019-02-20',
+      'Infantil 5',
+      'vespertino',
+      'Turma B',
+      'Marcelo Costa',
+      'Fernanda Vasconcelos',
+      '(11) 97123-8899',
+      '(11) 97123-8800',
+      'beatriz.costa@exemplo.com.br',
+      'infantil',
+      'nao',
+      'nova_matricula',
+      '2024',
+    ]
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [headers.join(','), sampleRow.join(','), sampleRow2.join(',')].join('\n')
+
+    const encodedUri = encodeURI(csvContent)
+    const link = document.createElement('a')
+    link.setAttribute('href', encodedUri)
+    link.setAttribute('download', 'modelo_importacao_alunos_nexo.csv')
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  }
+
+  // Parse CSV
+  const parseCSVText = (text: string) => {
+    const lines = text
+      .split(/\r\n|\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+    if (lines.length <= 1) {
+      toast({
+        variant: 'destructive',
+        title: 'Arquivo vazio',
+        description: 'O arquivo CSV não possui linhas de dados para importar.',
+      })
+      return
+    }
+
+    const headers = lines[0].split(',').map((h) => h.replace(/["']/g, '').trim().toLowerCase())
+    const parsedRows: ParsedStudentRow[] = []
+
+    for (let i = 1; i < lines.length; i++) {
+      // Split with commas, respecting quotes
+      const values = lines[i].split(',').map((v) => v.replace(/["']/g, '').trim())
+      const rowObj: Record<string, string> = {}
+      headers.forEach((h, idx) => {
+        rowObj[h] = values[idx] || ''
+      })
+
+      const warnings: string[] = []
+      const errors: string[] = []
+
+      // Validation logic
+      const nomeAluno = rowObj['nome_aluno'] || rowObj['nome'] || ''
+      const dob = rowObj['data_nascimento'] || rowObj['nascimento'] || ''
+      const serie = rowObj['serie'] || rowObj['grade'] || ''
+      const turnoRaw = (rowObj['turno'] || 'matutino').toLowerCase()
+      const email = rowObj['email'] || rowObj['family_email'] || ''
+      const anoLetivoStr = rowObj['ano_letivo'] || String(new Date().getFullYear())
+      const anoLetivo = parseInt(anoLetivoStr, 10) || new Date().getFullYear()
+
+      if (!nomeAluno) {
+        errors.push('Nome do aluno é obrigatório')
+      }
+
+      if (!serie) {
+        errors.push('Série é obrigatória')
+      }
+
+      if (email && !email.includes('@')) {
+        errors.push('E-mail em formato inválido')
+      }
+
+      // Check DOB vs Grade calculation
+      if (dob) {
+        const calculatedGrade = calculateGradeFromDob(dob, anoLetivo)
+        if (calculatedGrade && serie && calculatedGrade.toLowerCase() !== serie.toLowerCase()) {
+          warnings.push(
+            `Data de nascimento sugere ${calculatedGrade}, mas planilha indica ${serie}`,
+          )
+        }
+      }
+
+      let turno: SchoolShift = 'matutino'
+      if (turnoRaw.includes('vesp')) turno = 'vespertino'
+      else if (turnoRaw.includes('integ')) turno = 'integral'
+
+      let plano: StudentPlan = 'fundamental_1'
+      const planoRaw = (rowObj['plano'] || '').toLowerCase()
+      if (planoRaw.includes('infant')) plano = 'infantil'
+      else if (planoRaw.includes('medio')) plano = 'medio'
+      else if (planoRaw.includes('fund_2') || planoRaw.includes('fundamental_2'))
+        plano = 'fundamental_2'
+      else if (planoRaw.includes('semi')) plano = 'semi_integral'
+      else if (planoRaw.includes('integ')) plano = 'integral'
+
+      const isMeals =
+        (rowObj['alimentacao_adicional'] || '').toLowerCase() === 'sim' ||
+        (rowObj['alimentacao_adicional'] || '').toLowerCase() === 'true'
+
+      let rowStatus: 'valid' | 'warning' | 'error' = 'valid'
+      if (errors.length > 0) rowStatus = 'error'
+      else if (warnings.length > 0) rowStatus = 'warning'
+
+      parsedRows.push({
+        index: i,
+        raw: rowObj,
+        status: rowStatus,
+        warnings,
+        errors,
+        studentData: {
+          full_name: nomeAluno,
+          date_of_birth: dob || undefined,
+          grade: serie,
+          class: rowObj['turma'] || 'Turma A',
+          shift: turno,
+          plan: plano,
+          additional_meals: isMeals,
+          father_name: rowObj['nome_pai'] || '',
+          mother_name: rowObj['nome_mae'] || '',
+          father_phone: rowObj['telefone_pai'] || '',
+          mother_phone: rowObj['telefone_mae'] || '',
+          family_email: email || '',
+          enrollment_year: anoLetivo,
+          status: 'ativo',
+          notes: `Importado via planilha em ${new Date().toLocaleDateString('pt-BR')}`,
+        },
+      })
+    }
+
+    setRows(parsedRows)
+  }
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const uploaded = e.target.files?.[0]
+    if (!uploaded) return
+    setFile(uploaded)
+    setParsing(true)
+    setImportResult(null)
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const text = event.target?.result as string
+      parseCSVText(text)
+      setParsing(false)
+    }
+    reader.readAsText(uploaded)
+  }
+
+  const handleImport = async () => {
+    if (!team) return
+    const validRows = rows.filter((r) => r.status !== 'error')
+    if (validRows.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum registro válido',
+        description: 'Corrija os erros na planilha antes de importar.',
+      })
+      return
+    }
+
+    setImporting(true)
+    try {
+      const payload = validRows.map((r) => r.studentData!)
+      const res = await studentService.importBatch(team.id, payload)
+
+      const warningCount = rows.filter((r) => r.status === 'warning').length
+      const errorCount = rows.filter((r) => r.status === 'error').length
+
+      setImportResult({
+        success: res.success,
+        warnings: warningCount,
+        errors: errorCount,
+      })
+
+      toast({
+        title: 'Importação concluída!',
+        description: `${res.success} alunos importados com sucesso.`,
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro na importação',
+        description: err.message || 'Falha ao processar alunos.',
+      })
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const validCount = rows.filter((r) => r.status === 'valid').length
+  const warningCount = rows.filter((r) => r.status === 'warning').length
+  const errorCount = rows.filter((r) => r.status === 'error').length
+
+  return (
+    <div className="max-w-6xl space-y-6 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <Upload className="w-5 h-5 text-teal-600" />
+            <span>Módulo 8 — Importação de Alunos & Base Escolar</span>
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Importe dados legados da escola via planilha CSV com validação de consistência e
+            alocação automática
+          </p>
+        </div>
+
+        <Button
+          onClick={handleDownloadTemplate}
+          variant="outline"
+          className="h-9 text-xs border-teal-200 text-teal-800 hover:bg-teal-50 font-semibold rounded-xl flex items-center gap-2 shadow-2xs"
+        >
+          <Download className="w-4 h-4 text-teal-600" />
+          <span>Baixar Planilha Modelo CSV</span>
+        </Button>
+      </div>
+
+      {/* Upload Box */}
+      {!importResult && (
+        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-teal-600" />
+              Upload do Arquivo Preenchido
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Selecione o arquivo CSV preenchido conforme as colunas padrão
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <label className="border-2 border-dashed border-slate-300 hover:border-teal-500 rounded-2xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer bg-slate-50/60 hover:bg-teal-50/30 transition-all">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+              <div className="w-12 h-12 rounded-2xl bg-teal-100/70 text-teal-700 flex items-center justify-center">
+                <Upload className="w-6 h-6" />
+              </div>
+              <div className="text-center">
+                <span className="text-xs font-bold text-slate-800 block">
+                  {file ? file.name : 'Clique para selecionar ou arraste o arquivo CSV aqui'}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Suporta arquivos .CSV estruturados com cabeçalhos oficiais
+                </span>
+              </div>
+            </label>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Preview & Validation Results */}
+      {rows.length > 0 && !importResult && (
+        <div className="space-y-4">
+          {/* Summary Badges */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                <div>
+                  <span className="text-xs font-bold text-emerald-950 block">Linhas Válidas</span>
+                  <span className="text-[10px] text-emerald-700">Prontas para inclusão</span>
+                </div>
+              </div>
+              <span className="text-lg font-black text-emerald-700">{validCount}</span>
+            </div>
+
+            <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <div>
+                  <span className="text-xs font-bold text-amber-950 block">Linhas com Aviso</span>
+                  <span className="text-[10px] text-amber-700">Idade vs Série divergente</span>
+                </div>
+              </div>
+              <span className="text-lg font-black text-amber-700">{warningCount}</span>
+            </div>
+
+            <div className="p-3.5 bg-rose-50 rounded-2xl border border-rose-200 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <XCircle className="w-5 h-5 text-rose-600" />
+                <div>
+                  <span className="text-xs font-bold text-rose-950 block">Linhas com Erro</span>
+                  <span className="text-[10px] text-rose-700">Serão ignoradas na importação</span>
+                </div>
+              </div>
+              <span className="text-lg font-black text-rose-700">{errorCount}</span>
+            </div>
+          </div>
+
+          {/* Table Preview */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Pré-visualização dos Registros ({rows.length} linhas)
+              </span>
+
+              <Button
+                onClick={handleImport}
+                disabled={importing || validCount + warningCount === 0}
+                className="h-8 text-xs bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl shadow-xs flex items-center gap-1.5"
+              >
+                <span>
+                  {importing
+                    ? 'Importando…'
+                    : `Importar ${validCount + warningCount} Alunos Válidos`}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+
+            <div className="max-h-96 overflow-y-auto">
+              <Table>
+                <TableHeader className="bg-slate-50/90 sticky top-0 z-10">
+                  <TableRow>
+                    <TableHead className="text-xs font-bold py-3 text-slate-700">Status</TableHead>
+                    <TableHead className="text-xs font-bold py-3 text-slate-700">Aluno</TableHead>
+                    <TableHead className="text-xs font-bold py-3 text-slate-700">
+                      Nascimento
+                    </TableHead>
+                    <TableHead className="text-xs font-bold py-3 text-slate-700">
+                      Série / Turma
+                    </TableHead>
+                    <TableHead className="text-xs font-bold py-3 text-slate-700">
+                      Responsáveis
+                    </TableHead>
+                    <TableHead className="text-xs font-bold py-3 text-slate-700">
+                      Validação / Avisos
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+
+                <TableBody>
+                  {rows.map((row) => {
+                    const isErr = row.status === 'error'
+                    const isWarn = row.status === 'warning'
+                    const isValid = row.status === 'valid'
+
+                    return (
+                      <TableRow
+                        key={row.index}
+                        className={
+                          isErr
+                            ? 'bg-rose-50/40 hover:bg-rose-50/60'
+                            : isWarn
+                              ? 'bg-amber-50/30 hover:bg-amber-50/50'
+                              : 'hover:bg-slate-50/60'
+                        }
+                      >
+                        <TableCell className="py-2.5">
+                          {isValid && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              Válido
+                            </span>
+                          )}
+                          {isWarn && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3 text-amber-600" />
+                              Aviso
+                            </span>
+                          )}
+                          {isErr && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
+                              <XCircle className="w-3 h-3 text-rose-600" />
+                              Erro
+                            </span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="py-2.5">
+                          <span className="text-xs font-bold text-slate-900 block">
+                            {row.studentData?.full_name || 'Sem nome'}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            Plano: {row.studentData?.plan} • Turno: {row.studentData?.shift}
+                          </span>
+                        </TableCell>
+
+                        <TableCell className="py-2.5 text-xs text-slate-600">
+                          {row.studentData?.date_of_birth || '-'}
+                        </TableCell>
+
+                        <TableCell className="py-2.5 text-xs">
+                          <span className="font-semibold text-slate-800">
+                            {row.studentData?.grade}
+                          </span>
+                          <span className="text-[10px] text-slate-500 block">
+                            {row.studentData?.class || 'Turma A'}
+                          </span>
+                        </TableCell>
+
+                        <TableCell className="py-2.5 text-xs">
+                          <span className="text-slate-800 block truncate">
+                            {row.studentData?.father_name || row.studentData?.mother_name || '-'}
+                          </span>
+                          <span className="text-[10px] text-slate-500 block truncate">
+                            {row.studentData?.family_email || row.studentData?.father_phone || '-'}
+                          </span>
+                        </TableCell>
+
+                        <TableCell className="py-2.5 text-xs">
+                          {row.errors.length > 0 && (
+                            <span className="text-[11px] text-rose-600 font-semibold block">
+                              {row.errors.join('; ')}
+                            </span>
+                          )}
+                          {row.warnings.length > 0 && (
+                            <span className="text-[11px] text-amber-700 block">
+                              {row.warnings.join('; ')}
+                            </span>
+                          )}
+                          {row.errors.length === 0 && row.warnings.length === 0 && (
+                            <span className="text-[11px] text-emerald-600 font-medium">
+                              Campos validados com sucesso
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Success Completion Box */}
+      {importResult && (
+        <Card className="rounded-2xl border-emerald-200 bg-emerald-50/50 shadow-xs">
+          <CardContent className="p-6 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+
+            <div>
+              <h2 className="text-lg font-bold text-emerald-950">
+                Importação Processada com Sucesso!
+              </h2>
+              <p className="text-xs text-emerald-800 mt-1 max-w-md mx-auto">
+                <strong>{importResult.success} alunos</strong> foram importados com sucesso para a
+                base oficial da escola. {importResult.warnings} com avisos mantidos e{' '}
+                {importResult.errors} ignorados por inconsistências.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <Button
+                onClick={() => {
+                  setRows([])
+                  setFile(null)
+                  setImportResult(null)
+                }}
+                variant="outline"
+                className="text-xs h-9 bg-white"
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                Nova Importação
+              </Button>
+              <Button
+                onClick={() => navigate('/alunos')}
+                className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-bold"
+              >
+                <GraduationCap className="w-4 h-4 mr-1.5" />
+                Ver Alunos Cadastrados
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
+}
+
+export default Importation

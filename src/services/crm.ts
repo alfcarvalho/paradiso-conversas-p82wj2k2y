@@ -19,7 +19,22 @@ import type {
   WhatsAppConversation,
   AutomationConfig,
   AutomationLog,
+  Student,
+  SchoolGrade,
+  SchoolClass,
+  AgentAuditLog,
+  UserRole,
 } from '@/types/crm'
+
+// Helper for file URLs
+export function getPocketBaseFileUrl(
+  collectionIdOrName: string,
+  recordId: string,
+  filename?: string,
+): string {
+  if (!filename) return ''
+  return `${import.meta.env.VITE_POCKETBASE_URL}/api/files/${collectionIdOrName}/${recordId}/${filename}`
+}
 
 // --- AUTH & USERS ---
 export const authService = {
@@ -57,12 +72,12 @@ export const authService = {
   },
 }
 
-// --- TEAMS ---
+// --- TEAMS & BRANDING ---
 export const teamService = {
   async getTeam(teamId: string): Promise<Team> {
     return await pb.collection('teams').getOne<Team>(teamId)
   },
-  async updateTeam(teamId: string, data: Partial<Team>): Promise<Team> {
+  async updateTeam(teamId: string, data: Partial<Team> | FormData): Promise<Team> {
     return await pb.collection('teams').update<Team>(teamId, data)
   },
   async createTeamWithDefaults(
@@ -173,7 +188,7 @@ export const teamService = {
       sort: 'created',
     })
   },
-  async updateMemberRole(memberId: string, role: 'admin' | 'member'): Promise<TeamMember> {
+  async updateMemberRole(memberId: string, role: UserRole): Promise<TeamMember> {
     return await pb.collection('team_members').update<TeamMember>(memberId, { role })
   },
   async removeMember(memberId: string): Promise<boolean> {
@@ -193,15 +208,13 @@ export const invitationService = {
   async createInvitation(
     teamId: string,
     email: string,
-    role: 'admin' | 'member',
+    role: UserRole,
     invitedBy: string,
   ): Promise<Invitation> {
-    // Generate random token
     const token = Array.from(crypto.getRandomValues(new Uint8Array(20)))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('')
 
-    // Expires in 7 days
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
 
     return await pb.collection('invitations').create<Invitation>({
@@ -238,12 +251,10 @@ export const invitationService = {
       throw new Error('Este convite expirou.')
     }
 
-    // Check if user already exists
     let userRecord: User
     try {
       userRecord = await pb.collection('users').getFirstListItem<User>(`email = '${email}'`)
     } catch (_) {
-      // Create user
       userRecord = await pb.collection('users').create<User>({
         email,
         password,
@@ -252,10 +263,8 @@ export const invitationService = {
       })
     }
 
-    // Authenticate user
     await pb.collection('users').authWithPassword(email, password)
 
-    // Create or update active membership
     try {
       const existingMember = await pb
         .collection('team_members')
@@ -273,7 +282,6 @@ export const invitationService = {
       })
     }
 
-    // Mark invitation as accepted
     await pb.collection('invitations').update(inv.id, { status: 'accepted' })
 
     return { user: userRecord, teamId: inv.team }
@@ -348,7 +356,6 @@ export const dealService = {
       { expand: 'stage,owner,referred_by' },
     )
 
-    // If deal has referred_by, automatically record referral entry
     if (data.referred_by && data.team) {
       try {
         await pb.collection('referrals').create({
@@ -428,7 +435,6 @@ export const activityService = {
     const act = await pb
       .collection('activities')
       .create<Activity>(data, { expand: 'created_by,deal' })
-    // Update deal's last_activity_at
     if (data.deal) {
       await pb.collection('deals').update(data.deal, {
         last_activity_at: new Date().toISOString(),
@@ -495,7 +501,6 @@ export const notificationService = {
       }
     }
 
-    // Se houve indicação, atualizar referral e alertar sobre agradecimento
     if (referrerDealId) {
       try {
         const referrals = await pb.collection('referrals').getFullList<Referral>({
@@ -534,9 +539,8 @@ export const enrollmentService = {
   },
 }
 
-// --- PILAR 3: FIDELIZAÇÃO (INTERACTIONS, OCCURRENCES, EVENTS, SURVEYS, REFERRALS) ---
+// --- PILAR 3: FIDELIZAÇÃO ---
 export const loyaltyService = {
-  // Interactions
   async getInteractionsByTeam(teamId: string): Promise<FamilyInteraction[]> {
     return await pb.collection('interactions').getFullList<FamilyInteraction>({
       filter: `team = '${teamId}'`,
@@ -557,7 +561,6 @@ export const loyaltyService = {
       .create<FamilyInteraction>(data, { expand: 'deal,responsible' })
   },
 
-  // Occurrences
   async getOccurrencesByTeam(teamId: string): Promise<Occurrence[]> {
     return await pb.collection('occurrences').getFullList<Occurrence>({
       filter: `team = '${teamId}'`,
@@ -576,7 +579,6 @@ export const loyaltyService = {
     return await pb.collection('occurrences').create<Occurrence>(data, { expand: 'deal,author' })
   },
 
-  // Events & Attendance
   async getEventsByTeam(teamId: string): Promise<SchoolEvent[]> {
     return await pb.collection('events').getFullList<SchoolEvent>({
       filter: `team = '${teamId}'`,
@@ -606,7 +608,6 @@ export const loyaltyService = {
       .create<EventAttendance>(data, { expand: 'event,deal' })
   },
 
-  // Satisfaction Surveys
   async getSurveysByTeam(teamId: string): Promise<SatisfactionSurvey[]> {
     return await pb.collection('satisfaction_surveys').getFullList<SatisfactionSurvey>({
       filter: `team = '${teamId}'`,
@@ -629,7 +630,6 @@ export const loyaltyService = {
     return await pb.collection('satisfaction_surveys').update<SatisfactionSurvey>(id, data)
   },
 
-  // Referrals
   async getReferralsByTeam(teamId: string): Promise<Referral[]> {
     return await pb.collection('referrals').getFullList<Referral>({
       filter: `team = '${teamId}'`,
@@ -784,5 +784,111 @@ export const agentService = {
     const payload = await res.json()
     if (!res.ok) throw new Error(payload?.error || 'Erro ao falar com o Assistente Nexo')
     return payload as { reply: string; timestamp: string }
+  },
+}
+
+// --- MÓDULO 9: GESTÃO DE ALUNOS ---
+export const studentService = {
+  async getStudentsByTeam(teamId: string): Promise<Student[]> {
+    return await pb.collection('students').getFullList<Student>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal',
+      sort: 'full_name',
+    })
+  },
+  async getStudent(id: string): Promise<Student> {
+    return await pb.collection('students').getOne<Student>(id, { expand: 'deal' })
+  },
+  async createStudent(data: Partial<Student>): Promise<Student> {
+    return await pb.collection('students').create<Student>(data, { expand: 'deal' })
+  },
+  async updateStudent(id: string, data: Partial<Student>): Promise<Student> {
+    return await pb.collection('students').update<Student>(id, data, { expand: 'deal' })
+  },
+  async deleteStudent(id: string): Promise<boolean> {
+    return await pb.collection('students').delete(id)
+  },
+  async importBatch(
+    teamId: string,
+    studentsList: Partial<Student>[],
+  ): Promise<{ success: number; errors: number }> {
+    let success = 0
+    let errors = 0
+    for (const item of studentsList) {
+      try {
+        await pb.collection('students').create({
+          ...item,
+          team: teamId,
+        })
+        success++
+      } catch (err) {
+        console.error('Error importing single student:', err)
+        errors++
+      }
+    }
+    return { success, errors }
+  },
+}
+
+// --- MÓDULO 10: SÉRIES E TURMAS ---
+export const schoolStructureService = {
+  async getGradesByTeam(teamId: string): Promise<SchoolGrade[]> {
+    return await pb.collection('school_grades').getFullList<SchoolGrade>({
+      filter: `team = '${teamId}'`,
+      sort: 'order',
+    })
+  },
+  async createGrade(data: Partial<SchoolGrade>): Promise<SchoolGrade> {
+    return await pb.collection('school_grades').create<SchoolGrade>(data)
+  },
+  async updateGrade(id: string, data: Partial<SchoolGrade>): Promise<SchoolGrade> {
+    return await pb.collection('school_grades').update<SchoolGrade>(id, data)
+  },
+  async deleteGrade(id: string, teamId: string): Promise<boolean> {
+    const gradeRec = await pb.collection('school_grades').getOne<SchoolGrade>(id)
+    // Check if any student is assigned to this grade
+    const studentCount = await pb.collection('students').getList(1, 1, {
+      filter: `team = '${teamId}' && grade = '${gradeRec.name}'`,
+    })
+    if (studentCount.totalItems > 0) {
+      throw new Error(
+        `Esta série tem ${studentCount.totalItems} aluno(s) vinculado(s). Realoque-os antes de excluir.`,
+      )
+    }
+    return await pb.collection('school_grades').delete(id)
+  },
+  async reorderGrades(grades: { id: string; order: number }[]): Promise<void> {
+    for (const g of grades) {
+      await pb.collection('school_grades').update(g.id, { order: g.order })
+    }
+  },
+
+  // Classes / Turmas
+  async getClassesByTeam(teamId: string): Promise<SchoolClass[]> {
+    return await pb.collection('school_classes').getFullList<SchoolClass>({
+      filter: `team = '${teamId}'`,
+      expand: 'grade',
+      sort: 'name',
+    })
+  },
+  async createClass(data: Partial<SchoolClass>): Promise<SchoolClass> {
+    return await pb.collection('school_classes').create<SchoolClass>(data, { expand: 'grade' })
+  },
+  async updateClass(id: string, data: Partial<SchoolClass>): Promise<SchoolClass> {
+    return await pb.collection('school_classes').update<SchoolClass>(id, data, { expand: 'grade' })
+  },
+  async deleteClass(id: string): Promise<boolean> {
+    return await pb.collection('school_classes').delete(id)
+  },
+}
+
+// --- LGPD AUDIT LOG SERVICE ---
+export const auditService = {
+  async getLogsByTeam(teamId: string, limit = 50): Promise<AgentAuditLog[]> {
+    return await pb.collection('agent_audit_log').getFullList<AgentAuditLog>({
+      filter: `team = '${teamId}'`,
+      sort: '-created',
+      limit,
+    })
   },
 }
