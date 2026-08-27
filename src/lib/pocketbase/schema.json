@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-08-27T00:07:45.916Z",
+  "generatedAt": "2026-08-27T00:32:35.541Z",
   "collections": [
     {
       "name": "users",
@@ -330,7 +330,7 @@
         {
           "name": "company",
           "type": "text",
-          "required": true,
+          "required": false,
           "system": false
         },
         {
@@ -354,7 +354,7 @@
         {
           "name": "value",
           "type": "number",
-          "required": true,
+          "required": false,
           "system": false
         },
         {
@@ -408,6 +408,93 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "child_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "child_dob",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "grade",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "shift",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["matutino", "vespertino"]
+        },
+        {
+          "name": "father_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "mother_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visit_date",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "post_visit_sent_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "post_visit_feedback",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "post_visit_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "enviado", "respondido"]
+        },
+        {
+          "name": "negotiation_notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "negotiation_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "em_andamento", "concluido"]
+        },
+        {
+          "name": "registration_link_sent_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registration_completed_at",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -416,7 +503,10 @@
         "CREATE INDEX idx_deals_owner ON deals (owner)",
         "CREATE INDEX idx_deals_expected_close_date ON deals (expected_close_date)",
         "CREATE INDEX idx_deals_last_activity_at ON deals (last_activity_at)",
-        "CREATE INDEX idx_deals_closed_at ON deals (closed_at)"
+        "CREATE INDEX idx_deals_closed_at ON deals (closed_at)",
+        "CREATE INDEX `idx_deals_grade` ON `deals` (grade)",
+        "CREATE INDEX `idx_deals_visit_date` ON `deals` (visit_date)",
+        "CREATE INDEX `idx_deals_child_name` ON `deals` (child_name)"
       ]
     },
     {

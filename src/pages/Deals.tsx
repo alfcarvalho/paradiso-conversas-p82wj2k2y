@@ -1,21 +1,23 @@
-import React, { useState, useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import React, { useState, useEffect } from 'react'
 import {
   Search,
-  Download,
-  Plus,
-  Briefcase,
-  ChevronRight,
-  ArrowUpDown,
   Filter,
+  Plus,
+  Eye,
+  Trash2,
+  Users,
+  Baby,
   Calendar,
-  DollarSign,
+  Phone,
+  Mail,
+  Sun,
+  Moon,
+  ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { dealService, stageService, teamService } from '@/services/crm'
-import { formatBRL, formatDateBR, getInitials } from '@/lib/formatters'
-import { DealDetailDrawer } from '@/components/DealDetailDrawer'
-import { CreateDealModal } from '@/components/CreateDealModal'
+import { formatDateBR } from '@/lib/formatters'
+import { SCHOOL_GRADES } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -25,42 +27,57 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { DealDetailDrawer } from '@/components/DealDetailDrawer'
+import { CreateDealModal } from '@/components/CreateDealModal'
 import { useToast } from '@/hooks/use-toast'
 import type { Deal, PipelineStage, TeamMember } from '@/types/crm'
 
 export const Deals: React.FC = () => {
   const { team } = useAuth()
   const { toast } = useToast()
-  const [searchParams, setSearchParams] = useSearchParams()
 
   const [deals, setDeals] = useState<Deal[]>([])
   const [stages, setStages] = useState<PipelineStage[]>([])
   const [members, setMembers] = useState<TeamMember[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Filters persisted via URL query params
-  const searchQuery = searchParams.get('q') || ''
-  const stageFilter = searchParams.get('stage') || 'all'
-  const ownerFilter = searchParams.get('owner') || 'all'
-  const sortBy = searchParams.get('sort') || 'updated' // 'value-asc', 'value-desc', 'date-asc', 'date-desc', 'updated'
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('')
+  const [stageFilter, setStageFilter] = useState<string>('all')
+  const [gradeFilter, setGradeFilter] = useState<string>('all')
+  const [shiftFilter, setShiftFilter] = useState<string>('all')
+  const [ownerFilter, setOwnerFilter] = useState<string>('all')
 
-  // Selected deal for drawer
+  // Selected for Drawer/Modal
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
   const [createModalOpen, setCreateModalOpen] = useState(false)
 
   const loadData = async () => {
     if (!team) return
+    setLoading(true)
     try {
-      const [fetchedDeals, fetchedStages, fetchedMembers] = await Promise.all([
-        dealService.getDeals(team.id),
-        stageService.getStages(team.id),
+      const [dls, stgs, mmbrs] = await Promise.all([
+        dealService.getDealsByTeam(team.id),
+        stageService.getStagesByTeam(team.id),
         teamService.getMembers(team.id),
       ])
-      setDeals(fetchedDeals)
-      setStages(fetchedStages)
-      setMembers(fetchedMembers)
-    } catch (err) {
-      console.error('Error loading deals list:', err)
+      setDeals(dls)
+      setStages(stgs)
+      setMembers(mmbrs)
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao carregar famílias',
+        description: 'Não foi possível carregar a listagem de famílias.',
+      })
     } finally {
       setLoading(false)
     }
@@ -70,342 +87,297 @@ export const Deals: React.FC = () => {
     loadData()
   }, [team])
 
-  const updateFilters = (key: string, value: string) => {
-    const newParams = new URLSearchParams(searchParams)
-    if (!value || value === 'all') {
-      newParams.delete(key)
-    } else {
-      newParams.set(key, value)
-    }
-    setSearchParams(newParams)
-  }
+  // Multi-field search and filters
+  const filteredDeals = deals.filter((deal) => {
+    if (stageFilter !== 'all' && deal.stage !== stageFilter) return false
+    if (gradeFilter !== 'all' && deal.grade !== gradeFilter) return false
+    if (shiftFilter !== 'all' && deal.shift !== shiftFilter) return false
+    if (ownerFilter !== 'all' && deal.owner !== ownerFilter) return false
 
-  // Filtered & sorted deals
-  const filteredDeals = useMemo(() => {
-    return deals
-      .filter((deal) => {
-        // Search
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase()
-          const matchTitle = deal.title.toLowerCase().includes(q)
-          const matchComp = deal.company.toLowerCase().includes(q)
-          const matchContact = deal.contact_name && deal.contact_name.toLowerCase().includes(q)
-          if (!matchTitle && !matchComp && !matchContact) return false
-        }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim()
+      const matchTitle = deal.title?.toLowerCase().includes(q)
+      const matchChild = deal.child_name?.toLowerCase().includes(q)
+      const matchFather = deal.father_name?.toLowerCase().includes(q)
+      const matchMother = deal.mother_name?.toLowerCase().includes(q)
+      const matchContact = deal.contact_name?.toLowerCase().includes(q)
+      const matchEmail = deal.contact_email?.toLowerCase().includes(q)
+      const matchPhone = deal.contact_phone?.toLowerCase().includes(q)
 
-        // Stage
-        if (stageFilter !== 'all' && deal.stage !== stageFilter) {
-          return false
-        }
-
-        // Owner
-        if (ownerFilter !== 'all' && deal.owner !== ownerFilter) {
-          return false
-        }
-
-        return true
-      })
-      .sort((a, b) => {
-        if (sortBy === 'value-desc') return (b.value || 0) - (a.value || 0)
-        if (sortBy === 'value-asc') return (a.value || 0) - (b.value || 0)
-        if (sortBy === 'date-asc') {
-          const da = a.expected_close_date
-            ? new Date(a.expected_close_date).getTime()
-            : 9999999999999
-          const db = b.expected_close_date
-            ? new Date(b.expected_close_date).getTime()
-            : 9999999999999
-          return da - db
-        }
-        if (sortBy === 'date-desc') {
-          const da = a.expected_close_date ? new Date(a.expected_close_date).getTime() : 0
-          const db = b.expected_close_date ? new Date(b.expected_close_date).getTime() : 0
-          return db - da
-        }
-        return new Date(b.updated).getTime() - new Date(a.updated).getTime()
-      })
-  }, [deals, searchQuery, stageFilter, ownerFilter, sortBy])
-
-  // Export CSV client-side
-  const handleExportCSV = () => {
-    if (filteredDeals.length === 0) {
-      toast({
-        title: 'Sem dados',
-        description: 'Não há registros correspondentes para exportar.',
-      })
-      return
+      if (
+        !matchTitle &&
+        !matchChild &&
+        !matchFather &&
+        !matchMother &&
+        !matchContact &&
+        !matchEmail &&
+        !matchPhone
+      ) {
+        return false
+      }
     }
 
-    const headers = [
-      'Título',
-      'Empresa',
-      'Valor (BRL)',
-      'Etapa',
-      'Responsável',
-      'Contato',
-      'E-mail',
-      'Telefone',
-      'Fechamento Previsto',
-      'Criado em',
-    ]
-
-    const stageMap = new Map(stages.map((s) => [s.id, s.name]))
-    const memberMap = new Map(members.map((m) => [m.user, m.expand?.user?.name || '']))
-
-    const rows = filteredDeals.map((d) => [
-      `"${(d.title || '').replace(/"/g, '""')}"`,
-      `"${(d.company || '').replace(/"/g, '""')}"`,
-      `"${formatBRL(d.value || 0)}"`,
-      `"${stageMap.get(d.stage) || ''}"`,
-      `"${d.owner ? memberMap.get(d.owner) || '' : ''}"`,
-      `"${(d.contact_name || '').replace(/"/g, '""')}"`,
-      `"${d.contact_email || ''}"`,
-      `"${d.contact_phone || ''}"`,
-      `"${formatDateBR(d.expected_close_date)}"`,
-      `"${formatDateBR(d.created)}"`,
-    ])
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,\uFEFF' +
-      [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n')
-
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `nexo-crm-negocios-${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-
-    toast({
-      title: 'CSV exportado!',
-      description: `${filteredDeals.length} negócios exportados com sucesso.`,
-    })
-  }
-
-  const stageMap = useMemo(() => new Map(stages.map((s) => [s.id, s])), [stages])
+    return true
+  })
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      {/* Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+    <div className="space-y-4 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Negócios Cadastrados</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Tabela completa com filtros por etapa, responsável e exportação em CSV.
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <span>Famílias & Alunos</span>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              {filteredDeals.length} registros
+            </span>
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Gestão completa e busca de famílias interessadas em matrícula
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="outline"
-            onClick={handleExportCSV}
-            className="text-xs font-semibold h-10 px-3.5 rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
-          >
-            <Download className="w-4 h-4" />
-            <span>Exportar CSV</span>
-          </Button>
-
-          <Button
-            onClick={() => setCreateModalOpen(true)}
-            className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold h-10 px-4 rounded-xl shadow-md shadow-teal-700/20 flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Novo Negócio</span>
-          </Button>
-        </div>
+        <Button
+          onClick={() => setCreateModalOpen(true)}
+          className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Nova Família</span>
+        </Button>
       </div>
 
-      {/* Toolbar / Filters */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center gap-3 justify-between">
-        <div className="flex-1 w-full md:w-auto relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => updateFilters('q', e.target.value)}
-            placeholder="Filtrar por título, empresa ou contato..."
-            className="pl-9 h-9 text-xs bg-slate-50/50 border-slate-200"
-          />
-        </div>
+      {/* Filter Bar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5">
+          {/* Search */}
+          <div className="md:col-span-2 relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por criança, pai, mãe, telefone..."
+              className="pl-8.5 h-9 text-xs bg-slate-50"
+            />
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-          {/* Stage filter */}
-          <Select value={stageFilter} onValueChange={(val) => updateFilters('stage', val)}>
-            <SelectTrigger className="h-9 text-xs min-w-[150px] bg-white">
-              <SelectValue placeholder="Todas as etapas" />
+          {/* Grade filter */}
+          <Select value={gradeFilter} onValueChange={setGradeFilter}>
+            <SelectTrigger className="h-9 text-xs bg-slate-50">
+              <SelectValue placeholder="Todas as Séries" />
+            </SelectTrigger>
+            <SelectContent className="max-h-56">
+              <SelectItem value="all">Todas as Séries</SelectItem>
+              {SCHOOL_GRADES.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {g}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Shift filter */}
+          <Select value={shiftFilter} onValueChange={setShiftFilter}>
+            <SelectTrigger className="h-9 text-xs bg-slate-50">
+              <SelectValue placeholder="Todos os Turnos" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas as etapas</SelectItem>
+              <SelectItem value="all">Todos os Turnos</SelectItem>
+              <SelectItem value="matutino">Matutino</SelectItem>
+              <SelectItem value="vespertino">Vespertino</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Stage filter */}
+          <Select value={stageFilter} onValueChange={setStageFilter}>
+            <SelectTrigger className="h-9 text-xs bg-slate-50">
+              <SelectValue placeholder="Todas as Etapas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as Etapas</SelectItem>
               {stages.map((s) => (
                 <SelectItem key={s.id} value={s.id}>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} />
-                    <span>{s.name}</span>
-                  </div>
+                  {s.name}
                 </SelectItem>
               ))}
-            </SelectContent>
-          </Select>
-
-          {/* Owner filter */}
-          <Select value={ownerFilter} onValueChange={(val) => updateFilters('owner', val)}>
-            <SelectTrigger className="h-9 text-xs min-w-[150px] bg-white">
-              <SelectValue placeholder="Todos os membros" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos os responsáveis</SelectItem>
-              {members.map((m) => (
-                <SelectItem key={m.user} value={m.user}>
-                  {m.expand?.user?.name || m.expand?.user?.email || 'Membro'}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {/* Sort */}
-          <Select value={sortBy} onValueChange={(val) => updateFilters('sort', val)}>
-            <SelectTrigger className="h-9 text-xs min-w-[140px] bg-white">
-              <ArrowUpDown className="w-3.5 h-3.5 mr-1 text-slate-400" />
-              <SelectValue placeholder="Ordenar por" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="updated">Mais recentes</SelectItem>
-              <SelectItem value="value-desc">Maior valor (R$)</SelectItem>
-              <SelectItem value="value-asc">Menor valor (R$)</SelectItem>
-              <SelectItem value="date-asc">Fechamento próximo</SelectItem>
             </SelectContent>
           </Select>
         </div>
       </div>
 
-      {/* Desktop Table View */}
+      {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        {filteredDeals.length === 0 ? (
-          <div className="p-12 text-center flex flex-col items-center justify-center">
-            <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
-              <Briefcase className="w-6 h-6" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-800">Nenhum negócio encontrado</h3>
-            <p className="text-xs text-slate-400 mt-1 max-w-sm">
-              Não encontramos oportunidades com os filtros selecionados. Tente ajustar a busca ou
-              crie um novo negócio.
-            </p>
-            <Button
-              onClick={() => setCreateModalOpen(true)}
-              className="mt-4 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold h-9 rounded-lg"
-            >
-              Criar negócio
-            </Button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200/80 bg-slate-50/75 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                  <th className="py-3 px-4">Nome & Empresa</th>
-                  <th className="py-3 px-4">Valor</th>
-                  <th className="py-3 px-4">Etapa</th>
-                  <th className="py-3 px-4">Responsável</th>
-                  <th className="py-3 px-4">Fechamento</th>
-                  <th className="py-3 px-4 text-right">Ação</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredDeals.map((deal) => {
-                  const stage = stageMap.get(deal.stage)
-                  const isOverdue =
-                    deal.expected_close_date &&
-                    new Date(deal.expected_close_date) < new Date() &&
-                    !stage?.is_closed
+        <Table>
+          <TableHeader className="bg-slate-50/80">
+            <TableRow>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Criança / Aluno
+              </TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Série & Turno
+              </TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Responsáveis
+              </TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Contato Principal
+              </TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Etapa do Funil
+              </TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">Visita</TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-right">
+                Ações
+              </TableHead>
+            </TableRow>
+          </TableHeader>
 
-                  return (
-                    <tr
-                      key={deal.id}
-                      onClick={() => setSelectedDealId(deal.id)}
-                      className="hover:bg-teal-50/30 transition-colors cursor-pointer group"
-                    >
-                      {/* Name & Company */}
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900 group-hover:text-teal-700 transition-colors">
-                          {deal.title}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-medium mt-0.5">
-                          {deal.company}
-                        </div>
-                      </td>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={7} className="text-center py-10 text-xs text-slate-400">
+                  Carregando famílias…
+                </TableCell>
+              </TableRow>
+            ) : filteredDeals.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={7} className="text-center py-12 text-slate-400">
+                  <Baby className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  <p className="text-xs font-medium">Nenhuma família encontrada</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Tente ajustar os filtros ou cadastre uma nova família.
+                  </p>
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredDeals.map((deal) => {
+                const stage = stages.find((s) => s.id === deal.stage)
 
-                      {/* Value */}
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                        {formatBRL(deal.value)}
-                      </td>
+                return (
+                  <TableRow
+                    key={deal.id}
+                    onClick={() => setSelectedDealId(deal.id)}
+                    className="cursor-pointer hover:bg-slate-50/70 transition-colors"
+                  >
+                    {/* Criança */}
+                    <TableCell className="py-3">
+                      <div>
+                        <span className="text-xs font-bold text-slate-900 block truncate">
+                          {deal.child_name || deal.title}
+                        </span>
+                        {deal.child_name && deal.title !== deal.child_name && (
+                          <span className="text-[11px] text-slate-400 block truncate">
+                            {deal.title}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
 
-                      {/* Stage Badge */}
-                      <td className="py-3 px-4">
-                        {stage ? (
-                          <span
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold"
-                            style={{
-                              backgroundColor: `${stage.color}18`,
-                              color: stage.color,
-                            }}
-                          >
-                            <span
-                              className="w-1.5 h-1.5 rounded-full"
-                              style={{ backgroundColor: stage.color }}
-                            />
-                            {stage.name}
+                    {/* Série & Turno */}
+                    <TableCell className="py-3">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {deal.grade ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                            {deal.grade}
                           </span>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-400 text-xs">-</span>
                         )}
-                      </td>
-
-                      {/* Owner */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-slate-100 text-teal-700 font-bold text-[10px] flex items-center justify-center flex-shrink-0 border border-slate-200">
-                            {getInitials(deal.expand?.owner?.name)}
-                          </div>
-                          <span className="text-slate-700 font-medium truncate max-w-[120px]">
-                            {deal.expand?.owner?.name || 'Não atribuído'}
+                        {deal.shift && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 inline-flex items-center gap-1">
+                            {deal.shift === 'matutino' ? (
+                              <Sun className="w-2.5 h-2.5 text-amber-500" />
+                            ) : (
+                              <Moon className="w-2.5 h-2.5 text-indigo-500" />
+                            )}
+                            <span className="capitalize">{deal.shift}</span>
                           </span>
-                        </div>
-                      </td>
+                        )}
+                      </div>
+                    </TableCell>
 
-                      {/* Close Date */}
-                      <td className="py-3 px-4">
-                        <span
-                          className={`font-medium ${
-                            isOverdue ? 'text-rose-600 font-semibold' : 'text-slate-600'
-                          }`}
-                        >
-                          {formatDateBR(deal.expected_close_date)}
+                    {/* Pais */}
+                    <TableCell className="py-3">
+                      <div className="text-xs text-slate-600 space-y-0.5">
+                        {deal.mother_name && (
+                          <div className="truncate text-[11px]">
+                            <span className="text-slate-400">Mãe:</span> {deal.mother_name}
+                          </div>
+                        )}
+                        {deal.father_name && (
+                          <div className="truncate text-[11px]">
+                            <span className="text-slate-400">Pai:</span> {deal.father_name}
+                          </div>
+                        )}
+                        {!deal.mother_name && !deal.father_name && (
+                          <span className="text-slate-400 text-xs">-</span>
+                        )}
+                      </div>
+                    </TableCell>
+
+                    {/* Contato Principal */}
+                    <TableCell className="py-3">
+                      <div className="text-xs">
+                        <span className="font-medium text-slate-800 block truncate">
+                          {deal.contact_name || '-'}
                         </span>
-                      </td>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                          {deal.contact_phone && <span>{deal.contact_phone}</span>}
+                        </div>
+                      </div>
+                    </TableCell>
 
-                      {/* Chevron */}
-                      <td className="py-3 px-4 text-right">
-                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 inline-block transition-transform group-hover:translate-x-0.5" />
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+                    {/* Etapa */}
+                    <TableCell className="py-3">
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full text-white shadow-2xs"
+                        style={{ backgroundColor: stage?.color || '#3B82F6' }}
+                      >
+                        {stage?.name || 'Contato Inicial'}
+                      </span>
+                    </TableCell>
+
+                    {/* Visita */}
+                    <TableCell className="py-3 text-xs text-slate-600">
+                      {deal.visit_date ? (
+                        <div className="flex items-center gap-1 text-[11px] text-slate-700">
+                          <Calendar className="w-3 h-3 text-teal-600 shrink-0" />
+                          <span>{formatDateBR(deal.visit_date)}</span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">-</span>
+                      )}
+                    </TableCell>
+
+                    {/* Ações */}
+                    <TableCell className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedDealId(deal.id)}
+                        className="h-7 text-xs text-teal-600 hover:text-teal-700 hover:bg-teal-50 px-2.5 font-semibold"
+                      >
+                        Ver Detalhes
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
       </div>
 
-      {/* Detail Drawer */}
-      <DealDetailDrawer
-        dealId={selectedDealId}
-        stages={stages}
-        members={members}
-        onClose={() => setSelectedDealId(null)}
-        onDealUpdated={loadData}
-      />
+      {/* Drawer and Modal */}
+      {selectedDealId && (
+        <DealDetailDrawer
+          dealId={selectedDealId}
+          stages={stages}
+          members={members}
+          onClose={() => setSelectedDealId(null)}
+          onDealUpdated={loadData}
+        />
+      )}
 
-      {/* Create Modal */}
       <CreateDealModal
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
@@ -416,5 +388,3 @@ export const Deals: React.FC = () => {
     </div>
   )
 }
-
-export default Deals

@@ -1,380 +1,390 @@
-import React, { useState, useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import React, { useState, useEffect } from 'react'
 import {
   Plus,
   Filter,
-  DollarSign,
-  Calendar,
-  AlertCircle,
-  Clock,
+  Search,
   Sparkles,
-  ArrowRight,
-  TrendingUp,
+  Calendar,
+  Baby,
+  Phone,
+  Mail,
   User,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { stageService, dealService, teamService, notificationService } from '@/services/crm'
+import { formatDateBR, formatRelativeTimeBR } from '@/lib/formatters'
+import { SCHOOL_GRADES } from '@/types/crm'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
-  dealService,
-  stageService,
-  teamService,
-  activityService,
-  notificationService,
-} from '@/services/crm'
-import { useRealtime } from '@/hooks/use-realtime'
-import { formatBRL, formatDateBR, getInitials } from '@/lib/formatters'
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { DealDetailDrawer } from '@/components/DealDetailDrawer'
 import { CreateDealModal } from '@/components/CreateDealModal'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import type { Deal, PipelineStage, TeamMember } from '@/types/crm'
+import type { PipelineStage, Deal, TeamMember } from '@/types/crm'
 
 export const Pipeline: React.FC = () => {
   const { team, user } = useAuth()
   const { toast } = useToast()
-  const [searchParams, setSearchParams] = useSearchParams()
 
   const [stages, setStages] = useState<PipelineStage[]>([])
   const [deals, setDeals] = useState<Deal[]>([])
   const [members, setMembers] = useState<TeamMember[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Selected deal for drawer (supports ?deal=id query param)
-  const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
+  // Filters & Search
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterOwner, setFilterOwner] = useState<string>('all')
+  const [filterGrade, setFilterGrade] = useState<string>('all')
 
-  // Create modal
+  // Modals & Drawers
+  const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
   const [createModalOpen, setCreateModalOpen] = useState(false)
 
-  // Drag & drop state
+  // Drag state
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null)
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null)
 
-  // Closed stage confirmation modal
-  const [closedConfirmData, setClosedConfirmData] = useState<{
-    deal: Deal
-    targetStage: PipelineStage
-  } | null>(null)
-  const [confirmingClosed, setConfirmingClosed] = useState(false)
-
-  // Load deep linked deal from query params
-  useEffect(() => {
-    const dealParam = searchParams.get('deal')
-    if (dealParam) {
-      setSelectedDealId(dealParam)
-    }
-  }, [searchParams])
-
-  const loadPipelineData = async () => {
+  const loadData = async () => {
     if (!team) return
+    setLoading(true)
     try {
-      const [fetchedStages, fetchedDeals, fetchedMembers] = await Promise.all([
-        stageService.getStages(team.id),
-        dealService.getDeals(team.id),
+      const [stgs, dls, mmbrs] = await Promise.all([
+        stageService.getStagesByTeam(team.id),
+        dealService.getDealsByTeam(team.id),
         teamService.getMembers(team.id),
       ])
-      setStages(fetchedStages)
-      setDeals(fetchedDeals)
-      setMembers(fetchedMembers)
-    } catch (err) {
-      console.error('Error loading pipeline:', err)
+      setStages(stgs)
+      setDeals(dls)
+      setMembers(mmbrs)
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao carregar dados',
+        description: 'Não foi possível buscar as famílias do funil de captação.',
+      })
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    loadPipelineData()
+    loadData()
   }, [team])
 
-  // Realtime subscriptions
-  useRealtime('deals', () => loadPipelineData(), !!team)
-  useRealtime('pipeline_stages', () => loadPipelineData(), !!team)
-
-  // Group deals by stage
-  const dealsByStage = useMemo(() => {
-    const grouped: Record<string, Deal[]> = {}
-    stages.forEach((s) => {
-      grouped[s.id] = []
-    })
-    deals.forEach((d) => {
-      if (grouped[d.stage]) {
-        grouped[d.stage].push(d)
-      }
-    })
-    return grouped
-  }, [stages, deals])
-
-  // Check if a deal has an overdue follow up (based on last_activity_at vs stage.follow_up_after_days)
-  const isDealOverdue = (deal: Deal, stage: PipelineStage) => {
-    if (stage.is_closed || !stage.follow_up_after_days || !deal.last_activity_at) {
-      return false
-    }
-    const lastDate = new Date(deal.last_activity_at).getTime()
-    const now = new Date().getTime()
-    const diffDays = (now - lastDate) / (1000 * 60 * 60 * 24)
-    return diffDays > stage.follow_up_after_days
-  }
-
-  // Drag handlers
+  // Drag and drop handlers
   const handleDragStart = (e: React.DragEvent, dealId: string) => {
-    setDraggedDealId(dealId)
     e.dataTransfer.setData('text/plain', dealId)
-    e.dataTransfer.effectAllowed = 'move'
+    setDraggedDealId(dealId)
   }
 
   const handleDragOver = (e: React.DragEvent, stageId: string) => {
     e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    if (dragOverStageId !== stageId) {
-      setDragOverStageId(stageId)
-    }
+    setDragOverStageId(stageId)
   }
 
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault()
+  const handleDragLeave = () => {
+    setDragOverStageId(null)
   }
 
   const handleDrop = async (e: React.DragEvent, targetStageId: string) => {
     e.preventDefault()
     setDragOverStageId(null)
-    const dealId = draggedDealId || e.dataTransfer.getData('text/plain')
+    const dealId = e.dataTransfer.getData('text/plain') || draggedDealId
     if (!dealId) return
 
-    const deal = deals.find((d) => d.id === dealId)
-    const targetStage = stages.find((s) => s.id === targetStageId)
-    if (!deal || !targetStage || deal.stage === targetStageId) return
+    const targetDeal = deals.find((d) => d.id === dealId)
+    if (!targetDeal || targetDeal.stage === targetStageId) return
 
-    // If target stage is closed (Won or Lost), show confirmation modal
-    if (targetStage.is_closed) {
-      setClosedConfirmData({ deal, targetStage })
-      return
-    }
+    // Optimistic update
+    const prevDeals = [...deals]
+    setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, stage: targetStageId } : d)))
 
-    // Direct update for open stages
     try {
-      // Optimistic update
-      setDeals((prev) => prev.map((d) => (d.id === deal.id ? { ...d, stage: targetStage.id } : d)))
+      const targetStage = stages.find((s) => s.id === targetStageId)
+      const isCompleted =
+        targetStage?.name.toLowerCase().includes('matrícula concluída') ||
+        targetStage?.name.toLowerCase().includes('matricula concluida')
 
-      await dealService.updateDeal(deal.id, {
-        stage: targetStage.id,
-      })
+      await dealService.updateDealStage(dealId, targetStageId, targetStage?.is_closed ?? false)
 
-      toast({
-        title: 'Etapa atualizada!',
-        description: `"${deal.title}" movido para ${targetStage.name}.`,
-      })
-    } catch {
-      toast({
-        variant: 'destructive',
-        title: 'Erro ao mover',
-        description: 'Não foi possível atualizar a etapa.',
-      })
-      loadPipelineData()
-    } finally {
-      setDraggedDealId(null)
-    }
-  }
-
-  // Confirm closed won/lost
-  const handleConfirmClosed = async () => {
-    if (!closedConfirmData || !team) return
-    const { deal, targetStage } = closedConfirmData
-    const isWon =
-      targetStage.name.toLowerCase().includes('ganho') ||
-      targetStage.name.toLowerCase().includes('won')
-
-    setConfirmingClosed(true)
-    try {
-      const nowIso = new Date().toISOString()
-
-      await dealService.updateDeal(deal.id, {
-        stage: targetStage.id,
-        closed_at: nowIso,
-      })
-
-      // Create note activity
-      await activityService.createActivity({
-        deal: deal.id,
-        type: 'note',
-        title: isWon
-          ? `🏆 Negócio marcado como Ganho por ${user?.name || 'Membro'}`
-          : `Negócio marcado como Perdido por ${user?.name || 'Membro'}`,
-        completed: true,
-        completed_at: nowIso,
-        created_by: user?.id,
-      })
-
-      // If won, broadcast notification to the team
-      if (isWon) {
-        await notificationService.broadcastWonDeal(team.id, deal.title, deal.value)
+      if (isCompleted && team) {
+        await notificationService.broadcastWonDeal(team.id, targetDeal.title, targetDeal.child_name)
       }
 
       toast({
-        title: isWon ? '🎉 Parabéns pelo Fechamento!' : 'Negócio finalizado',
-        description: `"${deal.title}" foi marcado como ${targetStage.name}.`,
+        title: 'Etapa atualizada!',
+        description: `Família movida para "${targetStage?.name}".`,
       })
-
-      setClosedConfirmData(null)
-      loadPipelineData()
+      loadData()
     } catch {
+      setDeals(prevDeals)
       toast({
         variant: 'destructive',
-        title: 'Erro ao fechar negócio',
-        description: 'Tente novamente mais tarde.',
+        title: 'Erro ao mover',
+        description: 'Não foi possível atualizar a etapa da família.',
       })
     } finally {
-      setConfirmingClosed(false)
       setDraggedDealId(null)
     }
   }
 
-  const handleOpenDealDrawer = (dealId: string) => {
-    setSelectedDealId(dealId)
-    setSearchParams({ deal: dealId })
-  }
+  // Filter deals: search by child_name, father_name, mother_name, contact_name, title
+  const filteredDeals = deals.filter((deal) => {
+    // Owner filter
+    if (filterOwner !== 'all' && deal.owner !== filterOwner) return false
 
-  const handleCloseDealDrawer = () => {
-    setSelectedDealId(null)
-    setSearchParams({})
-  }
+    // Grade filter
+    if (filterGrade !== 'all' && deal.grade !== filterGrade) return false
+
+    // Search query
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim()
+      const matchTitle = deal.title?.toLowerCase().includes(q)
+      const matchChild = deal.child_name?.toLowerCase().includes(q)
+      const matchFather = deal.father_name?.toLowerCase().includes(q)
+      const matchMother = deal.mother_name?.toLowerCase().includes(q)
+      const matchContact = deal.contact_name?.toLowerCase().includes(q)
+      const matchEmail = deal.contact_email?.toLowerCase().includes(q)
+      const matchPhone = deal.contact_phone?.toLowerCase().includes(q)
+
+      if (
+        !matchTitle &&
+        !matchChild &&
+        !matchFather &&
+        !matchMother &&
+        !matchContact &&
+        !matchEmail &&
+        !matchPhone
+      ) {
+        return false
+      }
+    }
+
+    return true
+  })
+
+  // Group deals by stage
+  const dealsByStage = stages.reduce(
+    (acc, stage) => {
+      acc[stage.id] = filteredDeals.filter((d) => d.stage === stage.id)
+      return acc
+    },
+    {} as Record<string, Deal[]>,
+  )
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      {/* Pipeline Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+    <div className="space-y-4 pb-12">
+      {/* Header & Controls */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">Pipeline Comercial</h2>
-            <span className="px-2 py-0.5 text-xs font-bold bg-teal-50 text-teal-700 rounded-full border border-teal-200/60">
-              {deals.length} oportunidades
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Arraste os cards entre as etapas para atualizar o funil de vendas em tempo real.
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            Funil de Captação Escolar
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Acompanhamento visual de cada família interessada desde o primeiro contato até a
+            matrícula
           </p>
         </div>
 
-        <Button
-          onClick={() => setCreateModalOpen(true)}
-          className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold h-10 px-4 rounded-xl shadow-md shadow-teal-700/20 flex items-center gap-2 flex-shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Novo Negócio</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Search Box */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar criança, pais, contato..."
+              className="pl-8.5 h-9 text-xs w-56 bg-slate-50"
+            />
+          </div>
+
+          {/* Grade Filter */}
+          <Select value={filterGrade} onValueChange={setFilterGrade}>
+            <SelectTrigger className="h-9 text-xs bg-slate-50 w-40">
+              <SelectValue placeholder="Todas as Séries" />
+            </SelectTrigger>
+            <SelectContent className="max-h-56">
+              <SelectItem value="all">Todas as Séries</SelectItem>
+              {SCHOOL_GRADES.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {g}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Owner Filter */}
+          <Select value={filterOwner} onValueChange={setFilterOwner}>
+            <SelectTrigger className="h-9 text-xs bg-slate-50 w-44">
+              <SelectValue placeholder="Todos os Atendentes" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os Atendentes</SelectItem>
+              {members.map((m) => (
+                <SelectItem key={m.user} value={m.user}>
+                  {m.expand?.user?.name || m.expand?.user?.email || 'Membro'}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* New Deal Button */}
+          <Button
+            onClick={() => setCreateModalOpen(true)}
+            className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova Família</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Kanban Board Horizontal Scroll Container */}
-      <div className="overflow-x-auto pb-6 pt-1 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 scrollbar-thin">
-        <div className="flex gap-4 min-w-max items-start">
-          {stages.map((stage, idx) => {
+      {/* Kanban Board */}
+      <div className="overflow-x-auto pb-4 pt-1">
+        <div className="inline-flex gap-3.5 min-w-full items-start px-0.5">
+          {stages.map((stage) => {
             const stageDeals = dealsByStage[stage.id] || []
-            const stageTotal = stageDeals.reduce((sum, d) => sum + (d.value || 0), 0)
-            const isDropTarget = dragOverStageId === stage.id
+            const isDragOver = dragOverStageId === stage.id
 
             return (
               <div
                 key={stage.id}
-                onDragOver={(e) => handleDragOver(e, stage.id)}
+                onDragOver={(e) => handleDragOver(e.target as any, stage.id)}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDrop(e, stage.id)}
-                className={`w-[290px] sm:w-[310px] rounded-2xl flex flex-col flex-shrink-0 transition-all duration-200 border ${
-                  isDropTarget
-                    ? 'ring-2 ring-teal-500 border-teal-400 bg-teal-50/20 scale-[1.01]'
-                    : 'border-slate-200/70 bg-[#EEF1F6]'
+                className={`w-72 shrink-0 flex flex-col rounded-2xl bg-slate-100/70 border transition-all duration-150 ${
+                  isDragOver
+                    ? 'border-teal-500 bg-teal-50/50 shadow-md ring-2 ring-teal-200'
+                    : 'border-slate-200/80 shadow-2xs'
                 }`}
-                style={{
-                  animation: `fade-in-up 0.4s ease-out ${idx * 60}ms forwards`,
-                }}
               >
-                {/* Column Header */}
-                <div className="p-3.5 border-b border-slate-200/60 flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-xs"
-                      style={{ backgroundColor: stage.color }}
-                    />
-                    <span className="font-bold text-xs text-slate-900 truncate">{stage.name}</span>
-                    <span className="text-[11px] font-semibold text-slate-500 bg-white/80 px-1.5 py-0.2 rounded-md shadow-2xs">
+                {/* Stage Header */}
+                <div className="p-3.5 border-b border-slate-200/80 bg-white/70 rounded-t-2xl">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full ring-2 ring-white shadow-2xs"
+                        style={{ backgroundColor: stage.color }}
+                      />
+                      <span className="text-xs font-bold text-slate-800 truncate">
+                        {stage.name}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-bold px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full">
                       {stageDeals.length}
                     </span>
                   </div>
-                  <span className="text-xs font-extrabold text-slate-900 font-mono">
-                    {formatBRL(stageTotal)}
-                  </span>
                 </div>
 
-                {/* Cards Container */}
-                <div className="p-2.5 space-y-2.5 min-h-[480px] max-h-[calc(100vh-280px)] overflow-y-auto">
+                {/* Deal Cards Column */}
+                <div className="p-2.5 flex-1 space-y-2.5 min-h-[500px] max-h-[calc(100vh-280px)] overflow-y-auto">
                   {stageDeals.length === 0 ? (
-                    <div className="h-32 border-2 border-dashed border-slate-300/60 rounded-xl flex items-center justify-center text-slate-400 text-xs font-medium">
-                      Arraste negócios aqui
+                    <div className="h-32 flex items-center justify-center border-2 border-dashed border-slate-200/80 rounded-xl text-slate-400 text-[11px]">
+                      Nenhuma família
                     </div>
                   ) : (
                     stageDeals.map((deal) => {
-                      const overdue = isDealOverdue(deal, stage)
-                      const isDragging = draggedDealId === deal.id
+                      const isOverdue =
+                        deal.visit_date &&
+                        new Date(deal.visit_date) < new Date() &&
+                        stage.name.toLowerCase().includes('visita agendada')
 
                       return (
                         <div
                           key={deal.id}
                           draggable
                           onDragStart={(e) => handleDragStart(e, deal.id)}
-                          onClick={() => handleOpenDealDrawer(deal.id)}
-                          className={`group p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs hover:shadow-md transition-all cursor-pointer relative select-none ${
-                            overdue ? 'border-l-4 border-l-amber-500' : ''
-                          } ${isDragging ? 'opacity-40 scale-95 shadow-none' : ''}`}
+                          onClick={() => setSelectedDealId(deal.id)}
+                          className={`bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-teal-300 transition-all cursor-pointer space-y-2.5 group relative ${
+                            draggedDealId === deal.id ? 'opacity-50 scale-95' : ''
+                          }`}
                         >
-                          {/* Pulsing Dot for Overdue follow-up */}
-                          {overdue && (
+                          {/* Top: Child Name & Grade Badge */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-xs font-bold text-slate-900 group-hover:text-teal-700 transition-colors truncate">
+                                {deal.child_name || deal.title}
+                              </h3>
+                              {deal.child_name && deal.title !== deal.child_name && (
+                                <p className="text-[11px] text-slate-400 truncate">{deal.title}</p>
+                              )}
+                            </div>
+                            {deal.grade && (
+                              <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 bg-teal-50 text-teal-700 border border-teal-200/60 rounded-md">
+                                {deal.grade}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Shift badge & Contact */}
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            {deal.shift && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 text-[10px] font-medium">
+                                {deal.shift === 'matutino' ? (
+                                  <Sun className="w-2.5 h-2.5 text-amber-500" />
+                                ) : (
+                                  <Moon className="w-2.5 h-2.5 text-indigo-500" />
+                                )}
+                                <span className="capitalize">{deal.shift}</span>
+                              </span>
+                            )}
+                            {deal.contact_name && (
+                              <span className="truncate max-w-[150px]">
+                                Resp: {deal.contact_name}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Specific flow clues */}
+                          {deal.visit_date && (
                             <div
-                              title="Follow-up atrasado!"
-                              className="absolute top-3 right-3 w-2.5 h-2.5 rounded-full bg-amber-500 ring-4 ring-amber-100 animate-pulse-soft"
-                            />
-                          )}
-
-                          {/* Title & Company */}
-                          <div className="pr-4">
-                            <h4 className="text-xs font-bold text-slate-900 group-hover:text-teal-700 transition-colors line-clamp-1">
-                              {deal.title}
-                            </h4>
-                            <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                              {deal.company}
-                            </p>
-                          </div>
-
-                          {/* Value */}
-                          <div className="mt-2.5">
-                            <span className="text-sm font-extrabold text-slate-900 font-mono tracking-tight">
-                              {formatBRL(deal.value)}
-                            </span>
-                          </div>
-
-                          {/* Card Footer: Owner & Close Date */}
-                          <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-                            <div className="flex items-center gap-1.5">
-                              <div className="w-5 h-5 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold text-[9px] flex items-center justify-center flex-shrink-0">
-                                {getInitials(deal.expand?.owner?.name)}
-                              </div>
-                              <span className="truncate max-w-[90px] font-medium text-slate-600">
-                                {deal.expand?.owner?.name
-                                  ? deal.expand.owner.name.split(' ')[0]
-                                  : 'Livre'}
+                              className={`flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-lg ${
+                                isOverdue
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : 'bg-violet-50 text-violet-700 border border-violet-100'
+                              }`}
+                            >
+                              <Calendar className="w-3 h-3 shrink-0" />
+                              <span className="truncate">
+                                Visita: {formatDateBR(deal.visit_date)}
                               </span>
                             </div>
+                          )}
 
-                            {deal.expected_close_date && (
-                              <div className="flex items-center gap-1">
-                                <Calendar className="w-3 h-3" />
-                                <span>{formatDateBR(deal.expected_close_date)}</span>
-                              </div>
-                            )}
+                          {deal.post_visit_status && deal.post_visit_status !== 'pendente' && (
+                            <div className="flex items-center gap-1 text-[10px] text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-100">
+                              <span className="font-semibold">Pós-visita:</span>
+                              <span className="capitalize">{deal.post_visit_status}</span>
+                            </div>
+                          )}
+
+                          {deal.negotiation_status && deal.negotiation_status !== 'pendente' && (
+                            <div className="flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              <span className="font-semibold">Negociação:</span>
+                              <span className="capitalize">
+                                {deal.negotiation_status.replace('_', ' ')}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Footer: Owner & Activity */}
+                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                            <span className="truncate max-w-[120px]">
+                              {deal.expand?.owner?.name || 'Sem atendente'}
+                            </span>
+                            <span>{formatRelativeTimeBR(deal.updated)}</span>
                           </div>
                         </div>
                       )
@@ -387,69 +397,24 @@ export const Pipeline: React.FC = () => {
         </div>
       </div>
 
-      {/* Deal Detail Drawer */}
-      <DealDetailDrawer
-        dealId={selectedDealId}
-        stages={stages}
-        members={members}
-        onClose={handleCloseDealDrawer}
-        onDealUpdated={loadPipelineData}
-      />
+      {/* Drawer and Modal */}
+      {selectedDealId && (
+        <DealDetailDrawer
+          dealId={selectedDealId}
+          stages={stages}
+          members={members}
+          onClose={() => setSelectedDealId(null)}
+          onDealUpdated={loadData}
+        />
+      )}
 
-      {/* Create Deal Modal */}
       <CreateDealModal
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
         stages={stages}
         members={members}
-        onDealCreated={loadPipelineData}
+        onDealCreated={loadData}
       />
-
-      {/* Closed Stage Confirmation Dialog */}
-      <Dialog
-        open={!!closedConfirmData}
-        onOpenChange={(open) => !open && setClosedConfirmData(null)}
-      >
-        <DialogContent className="max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Confirmar Fechamento do Negócio
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Você está movendo a oportunidade{' '}
-              <strong className="text-slate-900">"{closedConfirmData?.deal.title}"</strong> (
-              {formatBRL(closedConfirmData?.deal.value || 0)}) para a etapa{' '}
-              <strong className="text-slate-900">"{closedConfirmData?.targetStage.name}"</strong>.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter className="gap-2 sm:gap-0 mt-4">
-            <Button
-              variant="outline"
-              onClick={() => setClosedConfirmData(null)}
-              className="text-xs h-9"
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleConfirmClosed}
-              disabled={confirmingClosed}
-              className={`text-xs h-9 text-white font-semibold ${
-                closedConfirmData?.targetStage.name.toLowerCase().includes('ganho') ||
-                closedConfirmData?.targetStage.name.toLowerCase().includes('won')
-                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                  : 'bg-rose-600 hover:bg-rose-700'
-              }`}
-            >
-              {confirmingClosed
-                ? 'Confirmando…'
-                : `Confirmar como ${closedConfirmData?.targetStage.name}`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
-
-export default Pipeline

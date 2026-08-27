@@ -32,14 +32,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input'
 
 const PAGE_TITLES: Record<string, string> = {
-  '/painel': 'Painel de Controle',
-  '/pipeline': 'Pipeline de Vendas',
-  '/negocios': 'Todos os Negócios',
+  '/painel': 'Painel de Captação Escolar',
+  '/pipeline': 'Funil de Captação Escolar',
+  '/negocios': 'Famílias & Alunos',
   '/followups': 'Follow-ups & Atividades',
   '/equipe': 'Gestão de Equipe',
-  '/configuracoes': 'Configurações do CRM',
+  '/configuracoes': 'Configurações',
 }
-
 export const Layout: React.FC = () => {
   const { user, team, role, pendingFollowupCount, logout, refreshFollowupsCount } = useAuth()
   const navigate = useNavigate()
@@ -148,15 +147,18 @@ export const Layout: React.FC = () => {
   }
 
   const filteredSearchDeals = allDeals.filter((d) => {
-    if (!searchQuery.trim()) return true
+    if (!searchQuery.trim()) return false
     const q = searchQuery.toLowerCase()
     return (
       d.title.toLowerCase().includes(q) ||
-      d.company.toLowerCase().includes(q) ||
-      (d.contact_name && d.contact_name.toLowerCase().includes(q))
+      d.child_name?.toLowerCase().includes(q) ||
+      d.father_name?.toLowerCase().includes(q) ||
+      d.mother_name?.toLowerCase().includes(q) ||
+      d.contact_name?.toLowerCase().includes(q) ||
+      d.contact_phone?.toLowerCase().includes(q) ||
+      d.grade?.toLowerCase().includes(q)
     )
   })
-
   const currentPageTitle = PAGE_TITLES[location.pathname] || 'Nexo CRM'
 
   const navItems = [
@@ -190,10 +192,10 @@ export const Layout: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="text-white font-bold text-lg tracking-tight">Nexo CRM</span>
               <span className="text-[10px] font-semibold bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded border border-teal-500/30">
-                PRO
+                Escola
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 tracking-wide font-medium">Gestão comercial</p>
+            <p className="text-[11px] text-slate-400 tracking-wide font-medium">Captação Escolar</p>
           </div>
         </div>
 
@@ -412,7 +414,7 @@ export const Layout: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por negócio, empresa ou contato..."
+              placeholder="Buscar por criança, pai, mãe, responsável ou série..."
               className="w-full bg-transparent border-none text-sm focus:outline-hidden text-slate-900 placeholder:text-slate-400"
               autoFocus
             />
@@ -420,13 +422,15 @@ export const Layout: React.FC = () => {
 
           <div className="max-h-72 overflow-y-auto p-2">
             {isSearching ? (
-              <div className="p-4 text-center text-xs text-slate-400">Carregando negócios…</div>
+              <div className="p-8 text-center text-sm text-slate-400">Buscando...</div>
             ) : filteredSearchDeals.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400">
-                Nenhum negócio encontrado para "{searchQuery}".
+              <div className="p-8 text-center text-sm text-slate-400">
+                {searchQuery
+                  ? 'Nenhuma família encontrada.'
+                  : 'Digite o nome da criança ou dos pais para buscar.'}
               </div>
             ) : (
-              <div className="space-y-1">
+              <div className="p-2 space-y-1">
                 {filteredSearchDeals.map((deal) => (
                   <div
                     key={deal.id}
@@ -437,20 +441,29 @@ export const Layout: React.FC = () => {
                     className="p-2.5 rounded-lg hover:bg-slate-100 cursor-pointer flex items-center justify-between gap-3 transition-colors group"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 group-hover:text-teal-700 truncate">
-                        {deal.title}
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900 group-hover:text-teal-700 truncate">
+                          {deal.child_name || deal.title}
+                        </p>
+                        {deal.grade && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 bg-teal-100 text-teal-800 rounded">
+                            {deal.grade}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">
+                        {deal.contact_name ? `Resp: ${deal.contact_name}` : deal.title}
                       </p>
-                      <p className="text-xs text-slate-500 truncate">{deal.company}</p>
                     </div>
-                    <div className="text-right flex-shrink-0">
-                      <span className="text-xs font-bold text-slate-900">
-                        {formatBRL(deal.value)}
+                    {deal.shift && (
+                      <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded capitalize shrink-0">
+                        {deal.shift}
                       </span>
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>
-            )}
+            )}{' '}
           </div>
         </DialogContent>
       </Dialog>

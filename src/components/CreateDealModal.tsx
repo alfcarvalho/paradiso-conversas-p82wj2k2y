@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
-import { Plus, DollarSign, Building, User, Mail, Phone, Calendar } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { UserPlus, Baby, Users, Calendar, Sparkles, Info } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { dealService } from '@/services/crm'
+import { calculateGradeFromDob, SCHOOL_GRADES } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -20,8 +21,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useToast } from '@/hooks/use-toast'
-import type { PipelineStage, TeamMember } from '@/types/crm'
+import type { PipelineStage, TeamMember, SchoolShift } from '@/types/crm'
 
 interface CreateDealModalProps {
   open: boolean
@@ -41,20 +43,30 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
   const { user, team } = useAuth()
   const { toast } = useToast()
 
-  const [title, setTitle] = useState('')
-  const [company, setCompany] = useState('')
+  // Seção 1: Criança
+  const [childName, setChildName] = useState('')
+  const [childDob, setChildDob] = useState('')
+  const [grade, setGrade] = useState('')
+  const [shift, setShift] = useState<SchoolShift>('matutino')
+  const [isGradeAutoCalculated, setIsGradeAutoCalculated] = useState(false)
+
+  // Seção 2: Responsáveis
+  const [fatherName, setFatherName] = useState('')
+  const [motherName, setMotherName] = useState('')
   const [contactName, setContactName] = useState('')
-  const [contactEmail, setContactEmail] = useState('')
   const [contactPhone, setContactPhone] = useState('')
-  const [value, setValue] = useState<number | ''>('')
+  const [contactEmail, setContactEmail] = useState('')
+
+  // Seção 3: Pipeline e Visita
   const [stageId, setStageId] = useState<string>('')
   const [ownerId, setOwnerId] = useState<string>('')
-  const [closeDate, setCloseDate] = useState('')
+  const [visitDate, setVisitDate] = useState('')
   const [notes, setNotes] = useState('')
+
   const [loading, setLoading] = useState(false)
 
-  // Set default stage and owner on open
-  React.useEffect(() => {
+  // Auto-fill defaults
+  useEffect(() => {
     if (open) {
       if (stages.length > 0 && !stageId) {
         setStageId(stages[0].id)
@@ -65,206 +77,356 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
     }
   }, [open, stages, user])
 
+  // Handle auto-grade calculation on DOB change
+  const handleDobChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value
+    setChildDob(val)
+    if (val) {
+      const calculated = calculateGradeFromDob(val)
+      if (calculated) {
+        setGrade(calculated)
+        setIsGradeAutoCalculated(true)
+      }
+    }
+  }
+
+  // Auto-fill Responsável Principal suggestion
+  const handleMotherNameChange = (val: string) => {
+    setMotherName(val)
+    if (!contactName && val) {
+      setContactName(val)
+    }
+  }
+
+  const handleFatherNameChange = (val: string) => {
+    setFatherName(val)
+    if (!contactName && !motherName && val) {
+      setContactName(val)
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!team) return
-    if (!title.trim() || !company.trim()) {
+    if (!childName.trim() && !contactName.trim()) {
       toast({
         variant: 'destructive',
         title: 'Campos obrigatórios',
-        description: 'Informe o título do negócio e o nome da empresa.',
+        description: 'Informe o nome da criança ou do responsável principal.',
       })
       return
     }
+
+    // Auto title: Família <Sobrenome/Nome> (<Nome da Criança>)
+    const mainName = childName.trim() || contactName.trim()
+    const familyTitle = `Família ${contactName.trim().split(' ').slice(-1)[0] || mainName.split(' ')[0]} (${mainName})`
 
     setLoading(true)
     try {
       await dealService.createDeal({
         team: team.id,
-        title: title.trim(),
-        company: company.trim(),
+        title: familyTitle,
+        company: '', // Hidden/empty for school context
+        value: 0,
+        child_name: childName.trim() || undefined,
+        child_dob: childDob ? new Date(childDob).toISOString() : undefined,
+        grade: grade || undefined,
+        shift: shift || 'matutino',
+        father_name: fatherName.trim() || undefined,
+        mother_name: motherName.trim() || undefined,
         contact_name: contactName.trim() || undefined,
-        contact_email: contactEmail.trim() || undefined,
         contact_phone: contactPhone.trim() || undefined,
-        value: Number(value) || 0,
+        contact_email: contactEmail.trim() || undefined,
         stage: stageId || stages[0]?.id,
         owner: ownerId || user?.id,
-        expected_close_date: closeDate ? new Date(closeDate).toISOString() : undefined,
+        visit_date: visitDate ? new Date(visitDate).toISOString() : undefined,
         notes: notes.trim() || undefined,
       })
 
       toast({
-        title: 'Negócio criado!',
-        description: `"${title}" foi adicionado ao pipeline com sucesso.`,
+        title: 'Família cadastrada!',
+        description: `"${familyTitle}" foi adicionada ao funil de captação.`,
       })
 
       // Reset
-      setTitle('')
-      setCompany('')
+      setChildName('')
+      setChildDob('')
+      setGrade('')
+      setShift('matutino')
+      setIsGradeAutoCalculated(false)
+      setFatherName('')
+      setMotherName('')
       setContactName('')
-      setContactEmail('')
       setContactPhone('')
-      setValue('')
+      setContactEmail('')
+      setVisitDate('')
       setNotes('')
-      setCloseDate('')
 
       onDealCreated()
       onOpenChange(false)
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Erro ao criar',
-        description: err.message || 'Não foi possível cadastrar o negócio.',
+        title: 'Erro ao cadastrar',
+        description: err.message || 'Não foi possível cadastrar a família.',
       })
     } finally {
       setLoading(false)
     }
   }
 
+  // Selected stage object
+  const currentStage = stages.find((s) => s.id === stageId)
+  const isVisitRelevant =
+    currentStage && !currentStage.name.toLowerCase().includes('contato inicial')
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-0 overflow-hidden rounded-2xl shadow-2xl border-slate-200">
-        <DialogHeader className="p-5 pb-4 border-b border-slate-100 bg-slate-50/50">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto p-0 rounded-2xl shadow-2xl border-slate-200">
+        <DialogHeader className="p-5 pb-4 border-b border-slate-100 bg-slate-50/70 sticky top-0 z-10">
           <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Plus className="w-4 h-4 text-teal-600" />
-            Novo Negócio no Pipeline
+            <Baby className="w-5 h-5 text-teal-600" />
+            Cadastrar Nova Família Interessada
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold text-slate-700">
-              Título da Oportunidade <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ex: Expansão de Licenças Q3"
-              required
-              className="h-9 text-sm"
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {/* SEÇÃO 1: DADOS DA CRIANÇA */}
+          <div className="space-y-3.5 bg-slate-50/50 p-4 rounded-xl border border-slate-200/80">
+            <div className="flex items-center gap-2 pb-1 border-b border-slate-200">
+              <Baby className="w-4 h-4 text-teal-600" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Seção 1: Dados da Criança
+              </h3>
+            </div>
 
-          <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">
-                Empresa <span className="text-rose-500">*</span>
+                Nome completo da criança <span className="text-rose-500">*</span>
               </Label>
               <Input
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                placeholder="Nome da empresa"
+                value={childName}
+                onChange={(e) => setChildName(e.target.value)}
+                placeholder="Ex: Lucas Silva Santos"
                 required
-                className="h-9 text-sm"
+                className="h-9 text-sm bg-white"
               />
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Valor Previsto (R$)</Label>
-              <Input
-                type="number"
-                min="0"
-                step="100"
-                value={value}
-                onChange={(e) => setValue(e.target.value === '' ? '' : Number(e.target.value))}
-                placeholder="0,00"
-                className="h-9 text-sm font-mono"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Data de Nascimento</Label>
+                <Input
+                  type="date"
+                  value={childDob}
+                  onChange={handleDobChange}
+                  className="h-9 text-sm bg-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Série</Label>
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-teal-600 font-medium cursor-help">
+                          <Info className="w-3 h-3" />
+                          Auto (31/03)
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-xs text-xs">
+                        Calculado automaticamente pela data de nascimento (data de corte 31 de
+                        março). Você pode alterar se necessário.
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                </div>
+                <Select
+                  value={grade}
+                  onValueChange={(val) => {
+                    setGrade(val)
+                    setIsGradeAutoCalculated(false)
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione a série" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-56">
+                    {SCHOOL_GRADES.map((g) => (
+                      <SelectItem key={g} value={g}>
+                        {g}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Turno</Label>
+                <Select value={shift} onValueChange={(v: SchoolShift) => setShift(v)}>
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="matutino">Matutino</SelectItem>
+                    <SelectItem value="vespertino">Vespertino</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
 
-          {/* Contact Details */}
-          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-              Contato Principal (opcional)
-            </span>
+          {/* SEÇÃO 2: DADOS DOS RESPONSÁVEIS */}
+          <div className="space-y-3.5 bg-slate-50/50 p-4 rounded-xl border border-slate-200/80">
+            <div className="flex items-center gap-2 pb-1 border-b border-slate-200">
+              <Users className="w-4 h-4 text-teal-600" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Seção 2: Dados dos Responsáveis
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Nome do Pai</Label>
+                <Input
+                  value={fatherName}
+                  onChange={(e) => handleFatherNameChange(e.target.value)}
+                  placeholder="Nome completo do pai"
+                  className="h-9 text-sm bg-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Nome da Mãe</Label>
+                <Input
+                  value={motherName}
+                  onChange={(e) => handleMotherNameChange(e.target.value)}
+                  placeholder="Nome completo da mãe"
+                  className="h-9 text-sm bg-white"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Responsável Principal (para contato) <span className="text-rose-500">*</span>
+              </Label>
               <Input
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
-                placeholder="Nome do contato (Ex: Mariana Costa)"
-                className="h-8 text-xs bg-white"
+                placeholder="Ex: Mariana Silva"
+                required
+                className="h-9 text-sm bg-white"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
-                placeholder="E-mail"
-                className="h-8 text-xs bg-white"
-              />
-              <Input
-                type="tel"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                placeholder="Telefone / WhatsApp"
-                className="h-8 text-xs bg-white"
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Telefone / WhatsApp</Label>
+                <Input
+                  type="tel"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="(11) 98765-4321"
+                  className="h-9 text-sm bg-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">E-mail</Label>
+                <Input
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder="email@exemplo.com.br"
+                  className="h-9 text-sm bg-white"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            {/* Stage */}
+          {/* SEÇÃO 3: PIPELINE E VISITA */}
+          <div className="space-y-3.5 bg-slate-50/50 p-4 rounded-xl border border-slate-200/80">
+            <div className="flex items-center gap-2 pb-1 border-b border-slate-200">
+              <Calendar className="w-4 h-4 text-teal-600" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Seção 3: Pipeline e Visita
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Etapa atual */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Etapa Atual</Label>
+                <Select value={stageId} onValueChange={setStageId}>
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione a etapa" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {stages.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: s.color }}
+                          />
+                          <span>{s.name}</span>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Responsável pelo atendimento */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Responsável pelo Atendimento
+                </Label>
+                <Select value={ownerId} onValueChange={setOwnerId}>
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione o responsável" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {members.map((m) => (
+                      <SelectItem key={m.user} value={m.user}>
+                        {m.expand?.user?.name || m.expand?.user?.email || 'Membro'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Data da visita (quando for Visita Agendada ou posterior) */}
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Etapa Inicial</Label>
-              <Select value={stageId} onValueChange={setStageId}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione a etapa" />
-                </SelectTrigger>
-                <SelectContent>
-                  {stages.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: s.color }}
-                        />
-                        <span>{s.name}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span>Data e Horário da Visita</span>
+                {isVisitRelevant && (
+                  <span className="text-[11px] text-teal-600 font-medium">
+                    Importante para acompanhamento
+                  </span>
+                )}
+              </Label>
+              <Input
+                type="datetime-local"
+                value={visitDate}
+                onChange={(e) => setVisitDate(e.target.value)}
+                className="h-9 text-sm bg-white"
+              />
             </div>
 
-            {/* Owner */}
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Responsável</Label>
-              <Select value={ownerId} onValueChange={setOwnerId}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Responsável" />
-                </SelectTrigger>
-                <SelectContent>
-                  {members.map((m) => (
-                    <SelectItem key={m.user} value={m.user}>
-                      {m.expand?.user?.name || m.expand?.user?.email || 'Membro'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label className="text-xs font-semibold text-slate-700">Observações Iniciais</Label>
+              <Textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+                placeholder="Como a família conheceu a escola, interesses específicos, dúvidas..."
+                className="text-xs resize-none bg-white"
+              />
             </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold text-slate-700">Previsão de Fechamento</Label>
-            <Input
-              type="date"
-              value={closeDate}
-              onChange={(e) => setCloseDate(e.target.value)}
-              className="h-9 text-sm"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold text-slate-700">Observações Iniciais</Label>
-            <Textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              placeholder="Necessidades, dores do cliente, contexto..."
-              className="text-xs resize-none"
-            />
           </div>
 
           <DialogFooter className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
@@ -281,7 +443,7 @@ export const CreateDealModal: React.FC<CreateDealModalProps> = ({
               disabled={loading}
               className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold shadow-xs"
             >
-              {loading ? 'Criando…' : 'Criar Negócio'}
+              {loading ? 'Cadastrando…' : 'Cadastrar Família'}
             </Button>
           </DialogFooter>
         </form>

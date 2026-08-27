@@ -65,47 +65,68 @@ export const teamService = {
       status: 'active',
     })
 
-    // 3. Create default pipeline stages
+    // 3. Create default school pipeline stages
     const defaultStages = [
       {
-        name: 'Prospecção',
+        name: 'Contato Inicial',
         position: 1,
         color: '#3B82F6',
         is_closed: false,
-        follow_up_after_days: 7,
+        follow_up_after_days: 2,
       },
       {
-        name: 'Qualificação',
+        name: 'Visita Agendada',
         position: 2,
         color: '#8B5CF6',
         is_closed: false,
-        follow_up_after_days: 5,
+        follow_up_after_days: 1,
       },
       {
-        name: 'Proposta',
+        name: 'Visita Realizada',
         position: 3,
+        color: '#6366F1',
+        is_closed: false,
+        follow_up_after_days: 2,
+      },
+      {
+        name: 'Pós-Visita',
+        position: 4,
+        color: '#06B6D4',
+        is_closed: false,
+        follow_up_after_days: 2,
+      },
+      {
+        name: 'Em Negociação',
+        position: 5,
         color: '#F59E0B',
         is_closed: false,
         follow_up_after_days: 3,
       },
       {
-        name: 'Negociação',
-        position: 4,
-        color: '#EF4444',
+        name: 'Contrato Fechado',
+        position: 6,
+        color: '#10B981',
         is_closed: false,
         follow_up_after_days: 2,
       },
       {
-        name: 'Fechado (Ganho)',
-        position: 5,
-        color: '#10B981',
+        name: 'Cadastro Enviado',
+        position: 7,
+        color: '#14B8A6',
+        is_closed: false,
+        follow_up_after_days: 2,
+      },
+      {
+        name: 'Matrícula Concluída',
+        position: 8,
+        color: '#059669',
         is_closed: true,
         follow_up_after_days: null,
       },
       {
-        name: 'Fechado (Perdido)',
-        position: 6,
-        color: '#6B7280',
+        name: 'Perdido',
+        position: 9,
+        color: '#EF4444',
         is_closed: true,
         follow_up_after_days: null,
       },
@@ -370,20 +391,16 @@ export const notificationService = {
       await pb.collection('notifications').update(notif.id, { read: true })
     }
   },
-  async broadcastWonDeal(teamId: string, dealTitle: string, dealValue: number): Promise<void> {
+  async broadcastWonDeal(teamId: string, familyTitle: string, childName?: string): Promise<void> {
     const members = await teamService.getMembers(teamId)
-    const formattedVal = new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL',
-    }).format(dealValue)
     for (const m of members) {
       if (m.user) {
         await pb
           .collection('notifications')
           .create({
             user: m.user,
-            title: '🎉 Negócio Ganho!',
-            message: `${dealTitle} foi fechado com sucesso por ${formattedVal}!`,
+            title: '🎓 Nova Matrícula Concluída!',
+            message: `${familyTitle}${childName ? ` (${childName})` : ''} concluiu a matrícula com sucesso!`,
             link: '/pipeline',
             read: false,
           })
