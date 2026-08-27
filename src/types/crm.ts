@@ -50,6 +50,7 @@ export interface PipelineStage extends RecordModel {
 export type SchoolShift = 'matutino' | 'vespertino'
 export type PostVisitStatus = 'pendente' | 'enviado' | 'respondido'
 export type NegotiationStatus = 'pendente' | 'em_andamento' | 'concluido'
+export type LeadOrigin = 'site' | 'indicacao' | 'redes_sociais' | 'evento' | 'outdoor' | 'outro'
 
 export interface Deal extends RecordModel {
   team: string
@@ -86,10 +87,17 @@ export interface Deal extends RecordModel {
   registration_link_sent_at?: string
   registration_completed_at?: string
 
+  // Pilar 1 & Integrações
+  visit_conductor?: string
+  visit_notes?: string
+  origin?: LeadOrigin
+  referred_by?: string
+
   expand?: {
     stage?: PipelineStage
     owner?: User
     team?: Team
+    referred_by?: Deal
   }
 }
 
@@ -115,6 +123,146 @@ export interface Notification extends RecordModel {
   read: boolean
 }
 
+// --- PILAR 2: MATRÍCULA / REMATRÍCULA ---
+export type EnrollmentType = 'nova_matricula' | 'rematricula'
+export type EnrollmentStatus = 'pendente_documentos' | 'confirmada' | 'cancelada'
+export type CancellationReason = 'mudanca' | 'valor' | 'metodologia' | 'outro'
+export type RematriculaIntention = 'sim' | 'nao' | 'indeciso'
+
+export interface EnrollmentDocumentStatus {
+  rg_cpf_aluno?: 'pendente' | 'entregue'
+  rg_cpf_responsaveis?: 'pendente' | 'entregue'
+  comprovante_residencia?: 'pendente' | 'entregue'
+  declaracao_transferencia?: 'pendente' | 'entregue'
+  carteira_vacinacao?: 'pendente' | 'entregue'
+  foto_3x4?: 'pendente' | 'entregue'
+  [key: string]: 'pendente' | 'entregue' | undefined
+}
+
+export interface EnrollmentRiskFlags {
+  inadimplencia?: boolean
+  faltas_frequentes?: boolean
+  reclamacoes?: boolean
+}
+
+export interface Enrollment extends RecordModel {
+  team: string
+  deal?: string
+  student_name: string
+  student_dob?: string
+  grade?: string
+  shift?: SchoolShift
+  father_name?: string
+  mother_name?: string
+  contact_phone?: string
+  contact_email?: string
+  enrollment_type: EnrollmentType
+  status: EnrollmentStatus
+  documents_status?: EnrollmentDocumentStatus
+  cancellation_reason?: CancellationReason
+  cancellation_notes?: string
+  risk_flags?: EnrollmentRiskFlags
+  intention?: RematriculaIntention
+  expand?: {
+    deal?: Deal
+    team?: Team
+  }
+}
+
+// --- PILAR 3: FIDELIZAÇÃO (RELACIONAMENTO) ---
+export type InteractionType =
+  | 'ligacao'
+  | 'whatsapp'
+  | 'email'
+  | 'reuniao_presencial'
+  | 'evento'
+  | 'outro'
+
+export interface FamilyInteraction extends RecordModel {
+  team: string
+  deal?: string
+  type: InteractionType
+  interaction_date?: string
+  description: string
+  responsible?: string
+  expand?: {
+    deal?: Deal
+    responsible?: User
+  }
+}
+
+export type OccurrenceType = 'elogio' | 'ocorrencia_leve' | 'ocorrencia_grave'
+
+export interface Occurrence extends RecordModel {
+  team: string
+  deal?: string
+  student_name?: string
+  type: OccurrenceType
+  date?: string
+  description: string
+  action_taken?: string
+  author?: string
+  expand?: {
+    deal?: Deal
+    author?: User
+  }
+}
+
+export type SchoolEventType = 'missa' | 'adoracao' | 'festa' | 'reuniao_pais' | 'palestra' | 'outro'
+
+export interface SchoolEvent extends RecordModel {
+  team: string
+  name: string
+  type: SchoolEventType
+  event_date: string
+  description?: string
+  location?: string
+}
+
+export interface EventAttendance extends RecordModel {
+  team: string
+  event: string
+  deal?: string
+  attendees_count?: number
+  notes?: string
+  confirmed?: boolean
+  expand?: {
+    event?: SchoolEvent
+    deal?: Deal
+  }
+}
+
+export interface SatisfactionSurvey extends RecordModel {
+  team: string
+  deal?: string
+  survey_date: string
+  score: number // 0-10
+  comments?: string
+  categories?: Record<string, number>
+  followup_status?: 'pendente' | 'contatado' | 'resolvido'
+  expand?: {
+    deal?: Deal
+  }
+}
+
+export type ReferralStatus = 'aguardando' | 'matriculada' | 'perdida'
+
+export interface Referral extends RecordModel {
+  team: string
+  referrer_deal: string
+  referred_deal?: string
+  referred_name?: string
+  referred_phone?: string
+  status: ReferralStatus
+  referral_date?: string
+  reward_notes?: string
+  thanked?: boolean
+  expand?: {
+    referrer_deal?: Deal
+    referred_deal?: Deal
+  }
+}
+
 // Available school grades list for reference/dropdowns
 export const SCHOOL_GRADES = [
   'Infantil 1',
@@ -134,6 +282,24 @@ export const SCHOOL_GRADES = [
   '1ª Série EM',
   '2ª Série EM',
   '3ª Série EM',
+] as const
+
+export const LEAD_ORIGIN_LABELS: Record<LeadOrigin, string> = {
+  site: 'Site / Portal',
+  indicacao: 'Indicação de Família',
+  redes_sociais: 'Redes Sociais (Instagram/Facebook)',
+  evento: 'Evento / Feira Escolar',
+  outdoor: 'Outdoor / Fachada',
+  outro: 'Outro',
+}
+
+export const REQUIRED_ENROLLMENT_DOCS = [
+  { key: 'rg_cpf_aluno', label: 'RG / CPF do Aluno' },
+  { key: 'rg_cpf_responsaveis', label: 'RG / CPF dos Responsáveis' },
+  { key: 'comprovante_residencia', label: 'Comprovante de Residência' },
+  { key: 'carteira_vacinacao', label: 'Carteira de Vacinação Atualizada' },
+  { key: 'declaracao_transferencia', label: 'Declaração de Transferência / Histórico' },
+  { key: 'foto_3x4', label: 'Foto 3x4' },
 ] as const
 
 /**

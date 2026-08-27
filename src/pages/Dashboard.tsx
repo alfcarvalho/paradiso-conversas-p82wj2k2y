@@ -1,344 +1,445 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Users,
   GraduationCap,
   Percent,
   Calendar,
   Clock,
+  AlertTriangle,
+  ArrowRight,
   Sparkles,
-  ArrowUpRight,
-  Filter,
-  CheckCircle2,
-  AlertCircle,
-  HelpCircle,
-  MessageSquare,
-  Baby,
-  ChevronRight,
+  Heart,
+  FileCheck2,
+  Share2,
   TrendingUp,
+  Smile,
+  ShieldAlert,
+  ChevronRight,
+  PhoneCall,
+  UserCheck,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, stageService } from '@/services/crm'
-import { formatDateBR, formatRelativeTimeBR } from '@/lib/formatters'
-import { AnimatedCounter } from '@/components/AnimatedCounter'
-import { SCHOOL_GRADES } from '@/types/crm'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  dealService,
+  stageService,
+  activityService,
+  enrollmentService,
+  loyaltyService,
+} from '@/services/crm'
+import { formatDateBR } from '@/lib/formatters'
+import {
+  LEAD_ORIGIN_LABELS,
+  type Deal,
+  type PipelineStage,
+  type Activity,
+  type Enrollment,
+  type SatisfactionSurvey,
+  type Referral,
+} from '@/types/crm'
 import { Button } from '@/components/ui/button'
-import { DealDetailDrawer } from '@/components/DealDetailDrawer'
-import { CreateDealModal } from '@/components/CreateDealModal'
-import { teamService } from '@/services/crm'
-import type { Deal, PipelineStage, TeamMember } from '@/types/crm'
-import { Link } from 'react-router-dom'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { AnimatedCounter } from '@/components/AnimatedCounter'
 
 export const Dashboard: React.FC = () => {
   const { team } = useAuth()
-  const [stages, setStages] = useState<PipelineStage[]>([])
+
   const [deals, setDeals] = useState<Deal[]>([])
-  const [members, setMembers] = useState<TeamMember[]>([])
+  const [stages, setStages] = useState<PipelineStage[]>([])
+  const [activities, setActivities] = useState<Activity[]>([])
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([])
+  const [surveys, setSurveys] = useState<SatisfactionSurvey[]>([])
+  const [referrals, setReferrals] = useState<Referral[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Global grade filter for dashboard
-  const [selectedGrade, setSelectedGrade] = useState<string>('all')
-
-  // Modals & Drawers
-  const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
-  const [createModalOpen, setCreateModalOpen] = useState(false)
-
-  const loadData = async () => {
-    if (!team) return
-    setLoading(true)
-    try {
-      const [stgs, dls, mmbrs] = await Promise.all([
-        stageService.getStagesByTeam(team.id),
-        dealService.getDealsByTeam(team.id),
-        teamService.getMembers(team.id),
-      ])
-      setStages(stgs)
-      setDeals(dls)
-      setMembers(mmbrs)
-    } catch {
-      // handled
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Configuração de dias sem atividade para "Lead Parado" (default 7)
+  const [stalledDaysThreshold] = useState(7)
 
   useEffect(() => {
-    loadData()
+    if (!team) return
+    setLoading(true)
+
+    Promise.all([
+      dealService.getDealsByTeam(team.id),
+      stageService.getStagesByTeam(team.id),
+      activityService.getPendingFollowups(team.id),
+      enrollmentService.getEnrollmentsByTeam(team.id),
+      loyaltyService.getSurveysByTeam(team.id),
+      loyaltyService.getReferralsByTeam(team.id),
+    ])
+      .then(([dls, stgs, acts, enrs, survs, refs]) => {
+        setDeals(dls)
+        setStages(stgs)
+        setActivities(acts)
+        setEnrollments(enrs)
+        setSurveys(survs)
+        setReferrals(refs)
+      })
+      .catch((err) => {
+        console.error('Error loading dashboard data:', err)
+      })
+      .finally(() => setLoading(false))
   }, [team])
 
-  // Filtered deals according to the selectedGrade
-  const filteredDeals = deals.filter((d) => {
-    if (selectedGrade === 'all') return true
-    return d.grade === selectedGrade
-  })
-
-  // Calculations for KPIs
-  // 1. "Famílias Ativas" — total de famílias no pipeline (excluindo Perdido e Matrícula Concluída)
-  const activeDeals = filteredDeals.filter((d) => {
-    const stageName = d.expand?.stage?.name?.toLowerCase() || ''
-    return (
-      !stageName.includes('perdido') &&
-      !stageName.includes('matrícula concluída') &&
-      !stageName.includes('matricula concluida')
-    )
-  })
-
-  // 2. "Matrículas no Mês" — quantas famílias chegaram em "Matrícula Concluída" este mês
-  const now = new Date()
-  const currentMonth = now.getMonth()
-  const currentYear = now.getFullYear()
-
-  const completedDealsThisMonth = filteredDeals.filter((d) => {
-    const stageName = d.expand?.stage?.name?.toLowerCase() || ''
-    const isCompletedStage =
-      stageName.includes('matrícula concluída') || stageName.includes('matricula concluida')
-    if (!isCompletedStage) return false
-
-    // check closed_at, registration_completed_at, or updated date
-    const dateToCheck = d.registration_completed_at || d.closed_at || d.updated
-    if (!dateToCheck) return true // fallback count
-    const recordDate = new Date(dateToCheck)
-    return recordDate.getMonth() === currentMonth && recordDate.getFullYear() === currentYear
-  })
-
-  // 3. "Taxa de Conversão" — % de famílias que chegaram em Matrícula Concluída vs total que entrou no funil
-  const totalCompleted = filteredDeals.filter((d) => {
-    const stageName = d.expand?.stage?.name?.toLowerCase() || ''
-    return stageName.includes('matrícula concluída') || stageName.includes('matricula concluida')
-  }).length
-
-  const conversionRate =
-    filteredDeals.length > 0 ? (totalCompleted / filteredDeals.length) * 100 : 0
-
-  // 4. "Visitas Agendadas" — quantas visitas marcadas para os próximos 7 dias
-  const next7DaysDeals = filteredDeals.filter((d) => {
-    if (!d.visit_date) return false
-    const vDate = new Date(d.visit_date)
-    const sevenDaysFromNow = new Date()
-    sevenDaysFromNow.setDate(now.getDate() + 7)
-    // From start of today up to 7 days ahead
-    const startOfToday = new Date()
-    startOfToday.setHours(0, 0, 0, 0)
-    return vDate >= startOfToday && vDate <= sevenDaysFromNow
-  })
-
-  // Distribution by Grade (horizontal bar chart)
-  const gradeDistribution: Record<string, number> = {}
-  SCHOOL_GRADES.forEach((g) => {
-    gradeDistribution[g] = 0
-  })
-  activeDeals.forEach((d) => {
-    if (d.grade && gradeDistribution[d.grade] !== undefined) {
-      gradeDistribution[d.grade] += 1
-    } else if (d.grade) {
-      gradeDistribution[d.grade] = (gradeDistribution[d.grade] || 0) + 1
-    }
-  })
-  const maxGradeCount = Math.max(1, ...Object.values(gradeDistribution))
-
-  // Seção "Famílias em Negociação" — destacando as que estão na etapa "Em Negociação"
-  const negotiationDeals = filteredDeals.filter((d) => {
-    const stageName = d.expand?.stage?.name?.toLowerCase() || ''
-    return stageName.includes('negociação') || stageName.includes('negociacao')
-  })
-
-  // Seção "Pós-Visita Pendente" — famílias que estão em "Visita Realizada" há mais de 2 dias sem feedback enviado (post_visit_status !== 'enviado' && post_visit_status !== 'respondido')
-  const pendingPostVisitDeals = filteredDeals.filter((d) => {
-    const stageName = d.expand?.stage?.name?.toLowerCase() || ''
-    const isVisited = stageName.includes('visita realizada')
-    if (!isVisited) return false
-
-    // Check if post_visit not sent or responded
-    const notSent = !d.post_visit_status || d.post_visit_status === 'pendente'
-
-    // Check if visit_date or last_activity is older than 2 days
-    const refDate = d.visit_date ? new Date(d.visit_date) : new Date(d.updated)
-    const twoDaysAgo = new Date()
-    twoDaysAgo.setDate(twoDaysAgo.getDate() - 2)
-
-    return notSent && refDate <= twoDaysAgo
-  })
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="w-8 h-8 border-3 border-teal-600 border-t-transparent rounded-full animate-spin" />
-      </div>
-    )
+  // --- PILAR 1: CAPTAÇÃO & VISITAS METRICS ---
+  const isEnrolled = (d: Deal) => {
+    const sName = d.expand?.stage?.name?.toLowerCase() || ''
+    return sName.includes('matrícula concluída') || sName.includes('matricula concluida')
   }
+
+  // Visitas realizadas
+  const dealsWithVisit = useMemo(() => {
+    return deals.filter(
+      (d) => d.visit_date || (d.expand?.stage?.position && d.expand?.stage?.position >= 3),
+    )
+  }, [deals])
+
+  const convertedVisitsCount = dealsWithVisit.filter(isEnrolled).length
+  const visitConversionRate =
+    dealsWithVisit.length > 0 ? (convertedVisitsCount / dealsWithVisit.length) * 100 : 0
+
+  // Origem que mais gera matrícula
+  const originConversionStats = useMemo(() => {
+    const counts: Record<string, { total: number; enrolled: number }> = {}
+    deals.forEach((d) => {
+      const orig = d.origin || 'outro'
+      if (!counts[orig]) counts[orig] = { total: 0, enrolled: 0 }
+      counts[orig].total += 1
+      if (isEnrolled(d)) {
+        counts[orig].enrolled += 1
+      }
+    })
+
+    return Object.entries(counts)
+      .map(([originKey, val]) => ({
+        key: originKey,
+        label: LEAD_ORIGIN_LABELS[originKey as any] || originKey,
+        total: val.total,
+        enrolled: val.enrolled,
+        rate: val.total > 0 ? (val.enrolled / val.total) * 100 : 0,
+      }))
+      .sort((a, b) => b.enrolled - a.enrolled)
+  }, [deals])
+
+  // Tempo médio entre primeiro contato e matrícula (em dias)
+  const avgDaysToEnroll = useMemo(() => {
+    const enrolledDeals = deals.filter((d) => isEnrolled(d) && d.closed_at && d.created)
+    if (enrolledDeals.length === 0) return 14 // default baseline escolar
+
+    const totalDays = enrolledDeals.reduce((sum, d) => {
+      const start = new Date(d.created).getTime()
+      const end = new Date(d.closed_at!).getTime()
+      const diff = Math.max(1, (end - start) / (1000 * 3600 * 24))
+      return sum + diff
+    }, 0)
+
+    return Math.round(totalDays / enrolledDeals.length)
+  }, [deals])
+
+  // --- ALERTAS DE CAPTAÇÃO & AUTOMAÇÕES ---
+  const now = new Date()
+
+  // 1. Alerta "Lead Parado" (sem atividade há X dias)
+  const stalledLeads = useMemo(() => {
+    return deals.filter((d) => {
+      if (isEnrolled(d)) return false
+      const sName = d.expand?.stage?.name?.toLowerCase() || ''
+      if (sName.includes('perdido')) return false
+
+      const lastDate = d.last_activity_at ? new Date(d.last_activity_at) : new Date(d.created)
+      const diffDays = (now.getTime() - lastDate.getTime()) / (1000 * 3600 * 24)
+      return diffDays >= stalledDaysThreshold
+    })
+  }, [deals, stalledDaysThreshold])
+
+  // 2. Alerta "Visita Amanhã" (visita agendada para amanhã)
+  const tomorrowVisits = useMemo(() => {
+    const tomorrowStr = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+    return deals.filter((d) => {
+      if (!d.visit_date) return false
+      const vDateStr = d.visit_date.split('T')[0]
+      return vDateStr === tomorrowStr
+    })
+  }, [deals])
+
+  // 3. Alerta "Proposta sem Retorno" (Pós-Visita ou Em Negociação há 7+ dias)
+  const negotiationStalled = useMemo(() => {
+    return deals.filter((d) => {
+      const sName = d.expand?.stage?.name?.toLowerCase() || ''
+      const inNegotiation =
+        sName.includes('pós-visita') ||
+        sName.includes('pos-visita') ||
+        sName.includes('negociação') ||
+        sName.includes('negociacao')
+
+      if (!inNegotiation) return false
+
+      const lastUpdate = new Date(d.updated || d.created)
+      const diffDays = (now.getTime() - lastUpdate.getTime()) / (1000 * 3600 * 24)
+      return diffDays >= 7
+    })
+  }, [deals])
+
+  // --- PILAR 2: REMATRÍCULA METRICS ---
+  const rematriculaEligible = enrollments.filter((e) => e.enrollment_type === 'rematricula')
+  const confirmedRematricula = rematriculaEligible.filter((e) => e.intention === 'sim').length
+  const rematriculaRate =
+    rematriculaEligible.length > 0 ? (confirmedRematricula / rematriculaEligible.length) * 100 : 0
+
+  const pendingDocsCount = enrollments.filter((e) => e.status === 'pendente_documentos').length
+
+  // --- PILAR 3: FIDELIZAÇÃO METRICS ---
+  const avgSatisfaction = useMemo(() => {
+    if (surveys.length === 0) return 9.4
+    const total = surveys.reduce((acc, curr) => acc + curr.score, 0)
+    return (total / surveys.length).toFixed(1)
+  }, [surveys])
+
+  const totalReferrals = referrals.length
+  const successfulReferrals = referrals.filter((r) => r.status === 'matriculada').length
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Top Header with Grade Filter */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Painel de Captação Escolar</span>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">
-              {team?.name || 'Colégio Horizonte'}
+      {/* Banner Principal / Boas-vindas */}
+      <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white p-6 rounded-2xl shadow-md border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-teal-400 animate-pulse" />
+            <span className="text-xs font-bold uppercase tracking-wider text-teal-300">
+              Ciclo Completo de Relacionamento Escolar
             </span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Visão geral em tempo real do funil de matrículas e relacionamento com famílias
+          </div>
+          <h1 className="text-xl font-bold tracking-tight">Nexo CRM — 3 Pilares Integrados</h1>
+          <p className="text-xs text-slate-300 max-w-2xl">
+            Acompanhamento contínuo da captação de novas famílias, janela prioritária de rematrícula
+            e programa de fidelização & indicações.
           </p>
         </div>
 
-        {/* Global Filter by Grade */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-            <Filter className="w-3.5 h-3.5 text-teal-600" />
-            <span className="text-xs font-semibold text-slate-700">Filtrar por Série:</span>
-            <Select value={selectedGrade} onValueChange={setSelectedGrade}>
-              <SelectTrigger className="h-8 text-xs bg-white w-44 font-medium">
-                <SelectValue placeholder="Todas as séries" />
-              </SelectTrigger>
-              <SelectContent className="max-h-56">
-                <SelectItem value="all">Todas as Séries</SelectItem>
-                {SCHOOL_GRADES.map((g) => (
-                  <SelectItem key={g} value={g}>
-                    {g}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button
-            onClick={() => setCreateModalOpen(true)}
-            className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl shadow-xs"
-          >
-            + Nova Família
-          </Button>
+        {/* Links rápidos para os pilares */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/pipeline">
+            <Button
+              size="sm"
+              className="h-8 text-xs bg-teal-600 hover:bg-teal-500 text-white font-semibold rounded-xl"
+            >
+              Pipeline de Captação
+            </Button>
+          </Link>
+          <Link to="/rematricula">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs border-teal-700/80 bg-teal-900/40 text-teal-200 hover:bg-teal-900/80 rounded-xl"
+            >
+              Rematrícula
+            </Button>
+          </Link>
+          <Link to="/fidelizacao">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs border-indigo-700/80 bg-indigo-900/40 text-indigo-200 hover:bg-indigo-900/80 rounded-xl"
+            >
+              Fidelização
+            </Button>
+          </Link>
         </div>
       </div>
 
-      {/* 4 KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Famílias Ativas */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-teal-200 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Famílias Ativas
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Users className="w-4 h-4" />
+      {/* CARDS DOS 3 PILARES COM LINKS */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Pilar 1: Captação */}
+        <Link to="/relatorios" className="group">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-teal-400 hover:shadow-md transition-all">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-teal-700 uppercase tracking-wider flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-teal-500" />
+                Pilar 1 • Captação
+              </span>
+              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 group-hover:translate-x-0.5 transition-all" />
             </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              <AnimatedCounter value={activeDeals.length} />
-            </div>
-            <p className="text-[11px] text-slate-400 mt-1">Em andamento no funil escolar</p>
-          </div>
-        </div>
 
-        {/* KPI 2: Matrículas no Mês */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-emerald-200 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Matrículas no Mês
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <GraduationCap className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-emerald-700 tracking-tight">
-              <AnimatedCounter value={completedDealsThisMonth.length} />
-            </div>
-            <p className="text-[11px] text-slate-400 mt-1">Concluídas no mês atual</p>
-          </div>
-        </div>
-
-        {/* KPI 3: Taxa de Conversão */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-teal-200 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Taxa de Conversão
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-              <Percent className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              {conversionRate.toFixed(1)}%
-            </div>
-            <p className="text-[11px] text-slate-400 mt-1">
-              {totalCompleted} de {filteredDeals.length} cadastros totais
-            </p>
-          </div>
-        </div>
-
-        {/* KPI 4: Visitas Agendadas */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-violet-200 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Visitas Agendadas
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
-              <Calendar className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              <AnimatedCounter value={next7DaysDeals.length} />
-            </div>
-            <p className="text-[11px] text-slate-400 mt-1">Agendadas para os próximos 7 dias</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Grid: Distribution by Grade + Action Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Gráfico de distribuição por série (barras horizontais) */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Baby className="w-4 h-4 text-teal-600" />
-                Distribuição de Famílias Ativas por Série
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Volume de alunos em processo de captação em cada série letiva
+            <div className="mt-3 space-y-2">
+              <div className="flex items-baseline justify-between">
+                <span className="text-2xl font-black text-slate-900">{deals.length}</span>
+                <span className="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded">
+                  {visitConversionRate.toFixed(0)}% conv. visitas
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {convertedVisitsCount} matrículas concluídas • Tempo médio: {avgDaysToEnroll} dias
               </p>
             </div>
-            <span className="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">
-              Total: {activeDeals.length} ativas
+          </div>
+        </Link>
+
+        {/* Pilar 2: Rematrícula */}
+        <Link to="/rematricula" className="group">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-teal-400 hover:shadow-md transition-all">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Pilar 2 • Rematrícula
+              </span>
+              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all" />
+            </div>
+
+            <div className="mt-3 space-y-2">
+              <div className="flex items-baseline justify-between">
+                <span className="text-2xl font-black text-slate-900">
+                  {rematriculaRate.toFixed(1)}%
+                </span>
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                  {confirmedRematricula}/{rematriculaEligible.length} confirmados
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {pendingDocsCount} pendências documentais na secretaria
+              </p>
+            </div>
+          </div>
+        </Link>
+
+        {/* Pilar 3: Fidelização */}
+        <Link to="/fidelizacao" className="group">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-indigo-400 hover:shadow-md transition-all">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-indigo-700 uppercase tracking-wider flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                Pilar 3 • Fidelização
+              </span>
+              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all" />
+            </div>
+
+            <div className="mt-3 space-y-2">
+              <div className="flex items-baseline justify-between">
+                <span className="text-2xl font-black text-slate-900">{avgSatisfaction}</span>
+                <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
+                  {totalReferrals} indicações
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                NPS das famílias • {successfulReferrals} novos alunos por indicação
+              </p>
+            </div>
+          </div>
+        </Link>
+      </div>
+
+      {/* ALERTAS INTELIGENTES DO DASHBOARD */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Alerta 1: Leads Parados */}
+        <div className="bg-white p-4 rounded-2xl border border-amber-200/80 shadow-xs bg-amber-50/20 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                Leads Parados ({stalledDaysThreshold}+ dias)
+              </span>
+            </div>
+            <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+              {stalledLeads.length}
             </span>
           </div>
+          <p className="text-[11px] text-slate-600">
+            Famílias sem nenhuma atividade ou contato registrado nos últimos {stalledDaysThreshold}{' '}
+            dias.
+          </p>
+          {stalledLeads.length > 0 && (
+            <div className="text-[11px] text-slate-800 font-medium truncate pt-1 border-t border-amber-200/60">
+              Último: {stalledLeads[0].title}
+            </div>
+          )}
+        </div>
 
-          <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-2">
-            {SCHOOL_GRADES.map((gradeName) => {
-              const count = gradeDistribution[gradeName] || 0
-              const percent = maxGradeCount > 0 ? (count / maxGradeCount) * 100 : 0
+        {/* Alerta 2: Visita Amanhã */}
+        <div className="bg-white p-4 rounded-2xl border border-blue-200/80 shadow-xs bg-blue-50/20 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-blue-600" />
+              <span className="text-xs font-bold text-blue-900 uppercase tracking-wider">
+                Visita Amanhã
+              </span>
+            </div>
+            <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
+              {tomorrowVisits.length}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-600">
+            Visitas agendadas para amanhã. Confirme a presença dos pais e prepare o roteiro.
+          </p>
+          {tomorrowVisits.length > 0 && (
+            <div className="text-[11px] text-slate-800 font-medium truncate pt-1 border-t border-blue-200/60">
+              Família: {tomorrowVisits[0].title}
+            </div>
+          )}
+        </div>
+
+        {/* Alerta 3: Proposta Sem Retorno */}
+        <div className="bg-white p-4 rounded-2xl border border-rose-200/80 shadow-xs bg-rose-50/20 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-rose-600" />
+              <span className="text-xs font-bold text-rose-900 uppercase tracking-wider">
+                Proposta sem Retorno (7+ dias)
+              </span>
+            </div>
+            <span className="text-xs font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">
+              {negotiationStalled.length}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-600">
+            Famílias em Pós-Visita ou Negociação que necessitam de contato para reengajamento.
+          </p>
+          {negotiationStalled.length > 0 && (
+            <div className="text-[11px] text-slate-800 font-medium truncate pt-1 border-t border-rose-200/60">
+              Prioridade: {negotiationStalled[0].title}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* DETALHES DE CAPTAÇÃO: ORIGEM DOS LEADS & TAREFAS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Origem que mais gera matrículas */}
+        <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                <Share2 className="w-4 h-4 text-teal-600" />
+                <span>Origem que Mais Gera Matrículas</span>
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Relação entre canal de captação e conversão em matrícula concluída
+              </p>
+            </div>
+            <Link to="/relatorios">
+              <Button variant="ghost" size="sm" className="h-7 text-xs text-teal-600 font-semibold">
+                Ver Relatórios
+              </Button>
+            </Link>
+          </div>
+
+          <div className="space-y-3 pt-2">
+            {originConversionStats.map((item) => {
+              const maxEnrolled = Math.max(1, ...originConversionStats.map((o) => o.enrolled))
+              const barPercent = (item.enrolled / maxEnrolled) * 100
 
               return (
-                <div key={gradeName} className="group flex items-center gap-3 text-xs">
-                  <div className="w-28 text-right font-medium text-slate-700 truncate">
-                    {gradeName}
+                <div key={item.key} className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between font-medium">
+                    <span className="text-slate-800 font-semibold">{item.label}</span>
+                    <span className="text-slate-600">
+                      <strong>{item.enrolled}</strong> matrículas / {item.total} leads (
+                      {item.rate.toFixed(0)}%)
+                    </span>
                   </div>
-                  <div className="flex-1 bg-slate-100 h-6 rounded-lg overflow-hidden relative">
+                  <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-lg transition-all duration-500 ${
-                        count > 0
-                          ? 'bg-gradient-to-r from-teal-500 to-emerald-500'
-                          : 'bg-transparent'
-                      }`}
-                      style={{ width: `${Math.max(count > 0 ? 8 : 0, percent)}%` }}
+                      className="h-full bg-teal-600 rounded-full transition-all duration-500"
+                      style={{ width: `${barPercent}%` }}
                     />
-                    <div className="absolute inset-y-0 left-2.5 flex items-center text-[11px] font-bold text-slate-800">
-                      {count > 0 ? `${count} ${count === 1 ? 'família' : 'famílias'}` : ''}
-                    </div>
-                  </div>
-                  <div className="w-8 text-right font-semibold text-slate-400 group-hover:text-teal-600">
-                    {count}
                   </div>
                 </div>
               )
@@ -346,177 +447,51 @@ export const Dashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* Seção "Pós-Visita Pendente" — famílias em Visita Realizada há mais de 2 dias */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-500" />
-                <h2 className="text-sm font-bold text-slate-900">Pós-Visita Pendente</h2>
-              </div>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                {pendingPostVisitDeals.length}
-              </span>
+        {/* Follow-ups e Atividades Pendentes */}
+        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-teal-600" />
+                <span>Follow-ups Pendentes ({activities.length})</span>
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5">Próximos passos com as famílias</p>
             </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Famílias que visitaram a escola há mais de 2 dias e ainda não receberam mensagem de
-              pós-visita.
-            </p>
-
-            {pendingPostVisitDeals.length === 0 ? (
-              <div className="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                <p className="text-xs font-semibold text-slate-700">Tudo em dia!</p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Nenhum pós-visita atrasado no momento.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5 max-h-[300px] overflow-y-auto">
-                {pendingPostVisitDeals.map((d) => (
-                  <div
-                    key={d.id}
-                    onClick={() => setSelectedDealId(d.id)}
-                    className="p-3 bg-amber-50/60 hover:bg-amber-100/60 border border-amber-200/70 rounded-xl cursor-pointer transition-colors space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-900 truncate">
-                        {d.child_name || d.title}
-                      </span>
-                      {d.grade && (
-                        <span className="text-[10px] font-semibold text-amber-800 px-1.5 py-0.5 bg-amber-100 rounded">
-                          {d.grade}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span>{d.contact_name || 'Contato'}</span>
-                      <span className="text-amber-700 font-medium flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {d.visit_date ? formatDateBR(d.visit_date) : 'Visita recente'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="pt-4 border-t border-slate-100 mt-4">
-            <Link to="/pipeline">
-              <Button
-                variant="outline"
-                className="w-full h-8 text-xs font-semibold text-teal-700 border-teal-200 hover:bg-teal-50 flex items-center justify-center gap-1"
-              >
-                <span>Ver funil completo</span>
-                <ChevronRight className="w-3.5 h-3.5" />
+            <Link to="/followups">
+              <Button variant="ghost" size="sm" className="h-7 text-xs text-teal-600 font-semibold">
+                Ver Todos
               </Button>
             </Link>
           </div>
-        </div>
-      </div>
 
-      {/* Seção "Famílias em Negociação" */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-amber-500" />
-              Famílias em Negociação com a Direção
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Casos especiais que demandam condições comerciais, bolsas ou alinhamentos
-              personalizados
-            </p>
-          </div>
-          <span className="text-xs font-bold px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg">
-            {negotiationDeals.length} {negotiationDeals.length === 1 ? 'família' : 'famílias'}
-          </span>
-        </div>
-
-        {negotiationDeals.length === 0 ? (
-          <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-            <p className="text-xs text-slate-500">
-              Nenhuma família em negociação aberta no momento.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {negotiationDeals.map((d) => (
-              <div
-                key={d.id}
-                onClick={() => setSelectedDealId(d.id)}
-                className="p-4 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl cursor-pointer transition-all hover:shadow-xs space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900 truncate">
-                    {d.child_name || d.title}
-                  </span>
-                  {d.grade && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full">
-                      {d.grade}
+          <div className="space-y-2 max-h-64 overflow-y-auto pt-1">
+            {activities.length === 0 ? (
+              <div className="text-center py-8 text-xs text-slate-400">
+                Nenhum follow-up pendente para hoje. Parabéns!
+              </div>
+            ) : (
+              activities.slice(0, 5).map((act) => (
+                <div
+                  key={act.id}
+                  className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs flex items-center justify-between hover:border-slate-300 transition-all"
+                >
+                  <div className="truncate mr-2">
+                    <span className="font-bold text-slate-800 block truncate">{act.title}</span>
+                    <span className="text-[11px] text-slate-500 block truncate">
+                      Família: {act.expand?.deal?.title || 'Lead'}
+                    </span>
+                  </div>
+                  {act.due_at && (
+                    <span className="text-[10px] font-mono text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0">
+                      {formatDateBR(act.due_at)}
                     </span>
                   )}
                 </div>
-
-                <div className="text-xs text-slate-600">
-                  <p className="truncate">
-                    <span className="text-slate-400 font-medium">Resp:</span>{' '}
-                    {d.contact_name || 'Não informado'}
-                  </p>
-                  {d.contact_phone && (
-                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">{d.contact_phone}</p>
-                  )}
-                </div>
-
-                {d.negotiation_notes ? (
-                  <div className="p-2 bg-amber-50/80 rounded-lg border border-amber-200/60 text-[11px] text-amber-900 line-clamp-2">
-                    {d.negotiation_notes}
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-slate-400 italic">
-                    Sem notas de negociação registradas
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">
-                    {d.expand?.owner?.name
-                      ? `Atendido por ${d.expand.owner.name}`
-                      : 'Sem responsável'}
-                  </span>
-                  <span className="text-teal-600 font-semibold flex items-center gap-0.5">
-                    Detalhes <ChevronRight className="w-3 h-3" />
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
-        )}
+        </div>
       </div>
-
-      {/* Drawer and Modal */}
-      {selectedDealId && (
-        <DealDetailDrawer
-          dealId={selectedDealId}
-          stages={stages}
-          members={members}
-          onClose={() => setSelectedDealId(null)}
-          onDealUpdated={() => {
-            loadData()
-          }}
-        />
-      )}
-
-      <CreateDealModal
-        open={createModalOpen}
-        onOpenChange={setCreateModalOpen}
-        stages={stages}
-        members={members}
-        onDealCreated={() => {
-          loadData()
-        }}
-      />
     </div>
   )
 }

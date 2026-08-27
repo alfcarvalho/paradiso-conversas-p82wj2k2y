@@ -1,78 +1,94 @@
-/* Main App Component - Handles routing, auth provider and global notifications */
 import React from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { Toaster } from '@/components/ui/toaster'
-import { Toaster as Sonner } from '@/components/ui/sonner'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import { AuthProvider, useAuth } from '@/context/AuthContext'
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { Toaster } from './components/ui/toaster'
+import { Layout } from './components/Layout'
+import Dashboard from './pages/Dashboard'
+import Pipeline from './pages/Pipeline'
+import Deals from './pages/Deals'
+import Followups from './pages/Followups'
+import Reports from './pages/Reports'
+import Rematricula from './pages/Rematricula'
+import Loyalty from './pages/Loyalty'
+import Team from './pages/Team'
+import Settings from './pages/Settings'
+import CreateTeam from './pages/CreateTeam'
+import AcceptInvite from './pages/AcceptInvite'
+import Login from './pages/Login'
+import NotFound from './pages/NotFound'
 
-import Layout from '@/components/Layout'
-import Index from '@/pages/Index'
-import Login from '@/pages/Login'
-import AcceptInvite from '@/pages/AcceptInvite'
-import CreateTeam from '@/pages/CreateTeam'
-import Dashboard from '@/pages/Dashboard'
-import Pipeline from '@/pages/Pipeline'
-import Deals from '@/pages/Deals'
-import Followups from '@/pages/Followups'
-import TeamPage from '@/pages/Team'
-import SettingsPage from '@/pages/Settings'
-import NotFound from '@/pages/NotFound'
+// Protected Route Component
+const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated, loading, team, userTeams } = useAuth()
 
-// Protected route guard
-const ProtectedLayout: React.FC = () => {
-  const { user, team, isLoading } = useAuth()
-
-  if (isLoading) {
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B1F33]">
-        <div className="w-10 h-10 rounded-xl bg-teal-500 flex items-center justify-center animate-pulse text-white font-bold text-lg">
-          N
+      <div className="flex items-center justify-center min-h-screen bg-slate-50">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-3 border-teal-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs text-slate-500 font-medium">Carregando Nexo CRM...</p>
         </div>
       </div>
     )
   }
 
-  if (!user) {
-    return <Navigate to="/entrar" replace />
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />
   }
 
-  if (!team) {
-    return <Navigate to="/criar-equipe" replace />
+  // If user has no teams, send to create team page
+  if (userTeams.length === 0 && window.location.pathname !== '/novo-time') {
+    return <Navigate to="/novo-time" replace />
   }
 
-  return <Layout />
+  return <>{children}</>
 }
 
-const App: React.FC = () => (
-  <BrowserRouter>
-    <AuthProvider>
-      <TooltipProvider>
-        <Toaster />
-        <Sonner />
+export function App() {
+  return (
+    <Router>
+      <AuthProvider>
         <Routes>
-          {/* Public / Auth routes */}
-          <Route path="/" element={<Index />} />
-          <Route path="/entrar" element={<Login />} />
+          {/* Public routes */}
+          <Route path="/login" element={<Login />} />
           <Route path="/convite/:token" element={<AcceptInvite />} />
-          <Route path="/criar-equipe" element={<CreateTeam />} />
 
-          {/* Authenticated routes inside Layout */}
-          <Route element={<ProtectedLayout />}>
-            <Route path="/painel" element={<Dashboard />} />
-            <Route path="/pipeline" element={<Pipeline />} />
-            <Route path="/negocios" element={<Deals />} />
-            <Route path="/followups" element={<Followups />} />
-            <Route path="/equipe" element={<TeamPage />} />
-            <Route path="/configuracoes" element={<SettingsPage />} />
+          {/* Protected routes */}
+          <Route
+            path="/novo-time"
+            element={
+              <ProtectedRoute>
+                <CreateTeam />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Dashboard />} />
+            <Route path="pipeline" element={<Pipeline />} />
+            <Route path="negocios" element={<Deals />} />
+            <Route path="followups" element={<Followups />} />
+            <Route path="relatorios" element={<Reports />} />
+            <Route path="rematricula" element={<Rematricula />} />
+            <Route path="fidelizacao" element={<Loyalty />} />
+            <Route path="equipe" element={<Team />} />
+            <Route path="configuracoes" element={<Settings />} />
           </Route>
 
-          {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* 404 */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
-      </TooltipProvider>
-    </AuthProvider>
-  </BrowserRouter>
-)
+        <Toaster />
+      </AuthProvider>
+    </Router>
+  )
+}
 
 export default App

@@ -139,6 +139,13 @@ export const Pipeline: React.FC = () => {
     }
   }
 
+  const isVisitTomorrow = (visitDateStr?: string) => {
+    if (!visitDateStr) return false
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    return visitDateStr.split('T')[0] === tomorrow.toISOString().split('T')[0]
+  }
+
   // Filter deals: search by child_name, father_name, mother_name, contact_name, title
   const filteredDeals = deals.filter((deal) => {
     // Owner filter
@@ -348,11 +355,48 @@ export const Pipeline: React.FC = () => {
                           </div>
 
                           {/* Specific flow clues */}
+                          {/* Pilar 1 & Indicação Badges */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {deal.origin === 'indicacao' && (
+                              <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-1.5 py-0.5 rounded">
+                                ★ Indicação
+                              </span>
+                            )}
+                            {deal.visit_conductor && (
+                              <span
+                                className="text-[9px] text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded truncate max-w-[120px]"
+                                title={`Condutor: ${deal.visit_conductor}`}
+                              >
+                                👤 {deal.visit_conductor.split(' ')[0]}
+                              </span>
+                            )}
+                            {/* Alerta Lead Parado */}
+                            {(() => {
+                              const last = deal.last_activity_at
+                                ? new Date(deal.last_activity_at)
+                                : new Date(deal.created)
+                              const diffDays = Math.floor(
+                                (new Date().getTime() - last.getTime()) / (1000 * 3600 * 24),
+                              )
+                              if (diffDays >= 7 && !stage.is_closed) {
+                                return (
+                                  <span
+                                    className="text-[9px] font-bold text-amber-700 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded flex items-center gap-0.5"
+                                    title={`Sem atividade há ${diffDays} dias`}
+                                  >
+                                    ⚠️ {diffDays}d parado
+                                  </span>
+                                )
+                              }
+                              return null
+                            })()}
+                          </div>
+
                           {deal.visit_date && (
                             <div
-                              className={`flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-lg ${
-                                isOverdue
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              className={`flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg ${
+                                isVisitTomorrow(deal.visit_date)
+                                  ? 'bg-amber-50 text-amber-700 font-semibold border border-amber-200'
                                   : 'bg-violet-50 text-violet-700 border border-violet-100'
                               }`}
                             >
@@ -362,7 +406,6 @@ export const Pipeline: React.FC = () => {
                               </span>
                             </div>
                           )}
-
                           {deal.post_visit_status && deal.post_visit_status !== 'pendente' && (
                             <div className="flex items-center gap-1 text-[10px] text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-100">
                               <span className="font-semibold">Pós-visita:</span>

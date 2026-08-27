@@ -8,6 +8,13 @@ import type {
   Notification,
   Invitation,
   User,
+  Enrollment,
+  FamilyInteraction,
+  Occurrence,
+  SchoolEvent,
+  EventAttendance,
+  SatisfactionSurvey,
+  Referral,
 } from '@/types/crm'
 
 // --- AUTH & USERS ---
@@ -311,34 +318,57 @@ export const dealService = {
   async getDeals(teamId: string): Promise<Deal[]> {
     return await pb.collection('deals').getFullList<Deal>({
       filter: `team = '${teamId}'`,
-      expand: 'stage,owner',
+      expand: 'stage,owner,referred_by',
       sort: '-updated',
     })
   },
   async getDealsByTeam(teamId: string): Promise<Deal[]> {
     return await pb.collection('deals').getFullList<Deal>({
       filter: `team = '${teamId}'`,
-      expand: 'stage,owner',
+      expand: 'stage,owner,referred_by',
       sort: '-updated',
     })
   },
   async getDeal(id: string): Promise<Deal> {
     return await pb.collection('deals').getOne<Deal>(id, {
-      expand: 'stage,owner,team',
+      expand: 'stage,owner,team,referred_by',
     })
   },
   async createDeal(data: Partial<Deal>): Promise<Deal> {
     const now = new Date().toISOString()
-    return await pb.collection('deals').create<Deal>(
+    const deal = await pb.collection('deals').create<Deal>(
       {
         ...data,
         last_activity_at: now,
       },
-      { expand: 'stage,owner' },
+      { expand: 'stage,owner,referred_by' },
     )
+
+    // If deal has referred_by, automatically record referral entry
+    if (data.referred_by && data.team) {
+      try {
+        await pb.collection('referrals').create({
+          team: data.team,
+          referrer_deal: data.referred_by,
+          referred_deal: deal.id,
+          referred_name: `${deal.child_name || deal.title} (${deal.title})`,
+          referred_phone: deal.contact_phone || '',
+          status: 'aguardando',
+          referral_date: now,
+          reward_notes: 'Indicação registrada no cadastro de captação',
+          thanked: false,
+        })
+      } catch {
+        /* intentionally ignored */
+      }
+    }
+
+    return deal
   },
   async updateDeal(id: string, data: Partial<Deal>): Promise<Deal> {
-    return await pb.collection('deals').update<Deal>(id, data, { expand: 'stage,owner' })
+    return await pb.collection('deals').update<Deal>(id, data, {
+      expand: 'stage,owner,referred_by',
+    })
   },
   async updateDealStage(id: string, stageId: string, isClosed: boolean): Promise<Deal> {
     const updateData: Partial<Deal> = {
@@ -348,12 +378,15 @@ export const dealService = {
     if (isClosed) {
       updateData.closed_at = new Date().toISOString()
     }
-    return await pb.collection('deals').update<Deal>(id, updateData, { expand: 'stage,owner' })
+    return await pb
+      .collection('deals')
+      .update<Deal>(id, updateData, { expand: 'stage,owner,referred_by' })
   },
   async deleteDeal(id: string): Promise<boolean> {
     return await pb.collection('deals').delete(id)
   },
 }
+
 // --- ACTIVITIES ---
 export const activityService = {
   async getActivitiesByDeal(dealId: string): Promise<Activity[]> {
@@ -436,7 +469,12 @@ export const notificationService = {
       await pb.collection('notifications').update(notif.id, { read: true })
     }
   },
-  async broadcastWonDeal(teamId: string, familyTitle: string, childName?: string): Promise<void> {
+  async broadcastWonDeal(
+    teamId: string,
+    familyTitle: string,
+    childName?: string,
+    referrerDealId?: string,
+  ): Promise<void> {
     const members = await teamService.getMembers(teamId)
     for (const m of members) {
       if (m.user) {
@@ -452,5 +490,164 @@ export const notificationService = {
           .catch(() => {})
       }
     }
+
+    // Se houve indicação, atualizar referral e alertar sobre agradecimento
+    if (referrerDealId) {
+      try {
+        const referrals = await pb.collection('referrals').getFullList<Referral>({
+          filter: `referrer_deal = '${referrerDealId}'`,
+        })
+        for (const r of referrals) {
+          await pb.collection('referrals').update(r.id, { status: 'matriculada' })
+        }
+      } catch {
+        /* intentionally ignored */
+      }
+    }
+  },
+}
+
+// --- PILAR 2: ENROLLMENTS (MATRÍCULA / REMATRÍCULA) ---
+export const enrollmentService = {
+  async getEnrollmentsByTeam(teamId: string): Promise<Enrollment[]> {
+    return await pb.collection('enrollments').getFullList<Enrollment>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal',
+      sort: 'student_name',
+    })
+  },
+  async getEnrollment(id: string): Promise<Enrollment> {
+    return await pb.collection('enrollments').getOne<Enrollment>(id, { expand: 'deal' })
+  },
+  async createEnrollment(data: Partial<Enrollment>): Promise<Enrollment> {
+    return await pb.collection('enrollments').create<Enrollment>(data, { expand: 'deal' })
+  },
+  async updateEnrollment(id: string, data: Partial<Enrollment>): Promise<Enrollment> {
+    return await pb.collection('enrollments').update<Enrollment>(id, data, { expand: 'deal' })
+  },
+  async deleteEnrollment(id: string): Promise<boolean> {
+    return await pb.collection('enrollments').delete(id)
+  },
+}
+
+// --- PILAR 3: FIDELIZAÇÃO (INTERACTIONS, OCCURRENCES, EVENTS, SURVEYS, REFERRALS) ---
+export const loyaltyService = {
+  // Interactions
+  async getInteractionsByTeam(teamId: string): Promise<FamilyInteraction[]> {
+    return await pb.collection('interactions').getFullList<FamilyInteraction>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal,responsible',
+      sort: '-interaction_date,-created',
+    })
+  },
+  async getInteractionsByDeal(dealId: string): Promise<FamilyInteraction[]> {
+    return await pb.collection('interactions').getFullList<FamilyInteraction>({
+      filter: `deal = '${dealId}'`,
+      expand: 'responsible',
+      sort: '-interaction_date,-created',
+    })
+  },
+  async createInteraction(data: Partial<FamilyInteraction>): Promise<FamilyInteraction> {
+    return await pb
+      .collection('interactions')
+      .create<FamilyInteraction>(data, { expand: 'deal,responsible' })
+  },
+
+  // Occurrences
+  async getOccurrencesByTeam(teamId: string): Promise<Occurrence[]> {
+    return await pb.collection('occurrences').getFullList<Occurrence>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal,author',
+      sort: '-date,-created',
+    })
+  },
+  async getOccurrencesByDeal(dealId: string): Promise<Occurrence[]> {
+    return await pb.collection('occurrences').getFullList<Occurrence>({
+      filter: `deal = '${dealId}'`,
+      expand: 'author',
+      sort: '-date,-created',
+    })
+  },
+  async createOccurrence(data: Partial<Occurrence>): Promise<Occurrence> {
+    return await pb.collection('occurrences').create<Occurrence>(data, { expand: 'deal,author' })
+  },
+
+  // Events & Attendance
+  async getEventsByTeam(teamId: string): Promise<SchoolEvent[]> {
+    return await pb.collection('events').getFullList<SchoolEvent>({
+      filter: `team = '${teamId}'`,
+      sort: '-event_date',
+    })
+  },
+  async createEvent(data: Partial<SchoolEvent>): Promise<SchoolEvent> {
+    return await pb.collection('events').create<SchoolEvent>(data)
+  },
+  async getAttendanceByTeam(teamId: string): Promise<EventAttendance[]> {
+    return await pb.collection('event_attendance').getFullList<EventAttendance>({
+      filter: `team = '${teamId}'`,
+      expand: 'event,deal',
+      sort: '-created',
+    })
+  },
+  async getAttendanceByDeal(dealId: string): Promise<EventAttendance[]> {
+    return await pb.collection('event_attendance').getFullList<EventAttendance>({
+      filter: `deal = '${dealId}'`,
+      expand: 'event',
+      sort: '-created',
+    })
+  },
+  async recordAttendance(data: Partial<EventAttendance>): Promise<EventAttendance> {
+    return await pb
+      .collection('event_attendance')
+      .create<EventAttendance>(data, { expand: 'event,deal' })
+  },
+
+  // Satisfaction Surveys
+  async getSurveysByTeam(teamId: string): Promise<SatisfactionSurvey[]> {
+    return await pb.collection('satisfaction_surveys').getFullList<SatisfactionSurvey>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal',
+      sort: '-survey_date,-created',
+    })
+  },
+  async getSurveysByDeal(dealId: string): Promise<SatisfactionSurvey[]> {
+    return await pb.collection('satisfaction_surveys').getFullList<SatisfactionSurvey>({
+      filter: `deal = '${dealId}'`,
+      sort: '-survey_date,-created',
+    })
+  },
+  async createSurvey(data: Partial<SatisfactionSurvey>): Promise<SatisfactionSurvey> {
+    return await pb
+      .collection('satisfaction_surveys')
+      .create<SatisfactionSurvey>(data, { expand: 'deal' })
+  },
+  async updateSurvey(id: string, data: Partial<SatisfactionSurvey>): Promise<SatisfactionSurvey> {
+    return await pb.collection('satisfaction_surveys').update<SatisfactionSurvey>(id, data)
+  },
+
+  // Referrals
+  async getReferralsByTeam(teamId: string): Promise<Referral[]> {
+    return await pb.collection('referrals').getFullList<Referral>({
+      filter: `team = '${teamId}'`,
+      expand: 'referrer_deal,referred_deal',
+      sort: '-referral_date,-created',
+    })
+  },
+  async getReferralsByReferrer(referrerDealId: string): Promise<Referral[]> {
+    return await pb.collection('referrals').getFullList<Referral>({
+      filter: `referrer_deal = '${referrerDealId}'`,
+      expand: 'referred_deal',
+      sort: '-referral_date,-created',
+    })
+  },
+  async createReferral(data: Partial<Referral>): Promise<Referral> {
+    return await pb
+      .collection('referrals')
+      .create<Referral>(data, { expand: 'referrer_deal,referred_deal' })
+  },
+  async updateReferral(id: string, data: Partial<Referral>): Promise<Referral> {
+    return await pb
+      .collection('referrals')
+      .update<Referral>(id, data, { expand: 'referrer_deal,referred_deal' })
   },
 }
