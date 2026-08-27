@@ -37,7 +37,7 @@ export const Team: React.FC = () => {
 
   const [members, setMembers] = useState<TeamMember[]>([])
   const [invitations, setInvitations] = useState<Invitation[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
 
   // Invite modal
   const [inviteModalOpen, setInviteModalOpen] = useState(false)
@@ -48,16 +48,22 @@ export const Team: React.FC = () => {
   const [copied, setCopied] = useState(false)
 
   const loadData = async () => {
-    if (!team) return
+    if (!team?.id) {
+      setMembers([])
+      setInvitations([])
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       const [mmbrs, invs] = await Promise.all([
-        teamService.getMembers(team.id),
-        invitationService.getPendingByTeam(team.id),
+        teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
+        invitationService.getPendingByTeam(team.id).catch(() => [] as Invitation[]),
       ])
-      setMembers(mmbrs)
-      setInvitations(invs)
-    } catch {
+      setMembers(Array.isArray(mmbrs) ? mmbrs : [])
+      setInvitations(Array.isArray(invs) ? invs : [])
+    } catch (err: any) {
+      console.error('Error loading team data:', err)
       toast({
         variant: 'destructive',
         title: 'Erro ao carregar equipe',
@@ -70,7 +76,7 @@ export const Team: React.FC = () => {
 
   useEffect(() => {
     loadData()
-  }, [team])
+  }, [team?.id])
 
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault()

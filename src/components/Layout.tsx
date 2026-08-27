@@ -17,6 +17,8 @@ import {
   X,
   Plus,
   BookOpen,
+  Zap,
+  MessageSquare,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService } from '@/services/crm'
@@ -31,6 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
+import { NexoAssistant } from '@/components/NexoAssistant'
 
 const NAV_ITEMS = [
   {
@@ -71,6 +74,24 @@ const NAV_ITEMS = [
     label: 'Relacionamento & Fidelização',
     icon: Heart,
     badge: 'Pilar 3',
+  },
+  {
+    to: '/conhecimento',
+    label: 'Base de Conhecimento IA',
+    icon: BookOpen,
+    badge: 'IA',
+  },
+  {
+    to: '/whatsapp',
+    label: 'WhatsApp da Escola',
+    icon: MessageSquare,
+    badge: 'Bot',
+  },
+  {
+    to: '/automacoes',
+    label: 'Gatilhos & Disparos',
+    icon: Zap,
+    badge: 'Auto',
   },
   {
     to: '/equipe',
@@ -411,6 +432,9 @@ export const Layout: React.FC = () => {
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
+
+        {/* Global Floating AI Assistant */}
+        <NexoAssistant />
       </div>
     </div>
   )

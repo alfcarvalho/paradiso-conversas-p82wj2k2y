@@ -37,7 +37,7 @@ export const Index: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <Link to="/login">
+          <Link to="/entrar">
             <Button
               variant="outline"
               className="text-xs h-9 border-slate-700 text-slate-200 hover:bg-slate-800"
@@ -45,7 +45,7 @@ export const Index: React.FC = () => {
               Entrar
             </Button>
           </Link>
-          <Link to="/login">
+          <Link to="/entrar">
             <Button className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-semibold shadow-xs">
               Começar Agora
             </Button>
@@ -73,7 +73,7 @@ export const Index: React.FC = () => {
         </p>
 
         <div className="flex flex-col sm:flex-row items-center gap-3 pt-4">
-          <Link to="/login">
+          <Link to="/entrar">
             <Button className="h-12 px-8 bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm rounded-2xl shadow-xl shadow-teal-900/30 flex items-center gap-2">
               <span>Acessar CRM Escolar</span>
               <ArrowRight className="w-4 h-4" />

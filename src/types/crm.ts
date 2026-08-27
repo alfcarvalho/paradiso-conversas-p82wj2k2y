@@ -263,6 +263,88 @@ export interface Referral extends RecordModel {
   }
 }
 
+// --- MÓDULOS DE IA, WHATSAPP & AUTOMAÇÕES ---
+export type KnowledgeSection =
+  | 'about_school'
+  | 'practical_info'
+  | 'enrollment_process'
+  | 'annual_events'
+  | 'faq'
+  | 'message_templates'
+  | 'handoff_rules'
+
+export interface KnowledgeItem extends RecordModel {
+  team: string
+  section: KnowledgeSection
+  title: string
+  content?: string
+  metadata?: any
+  order?: number
+}
+
+export type WhatsAppConvStatus = 'bot_active' | 'human_takeover' | 'closed' | 'waiting_family'
+
+export interface WhatsAppMessage {
+  sender: 'family' | 'bot' | 'human'
+  text: string
+  timestamp: string
+}
+
+export interface WhatsAppConversation extends RecordModel {
+  team: string
+  deal?: string
+  phone_number: string
+  family_name?: string
+  last_message?: string
+  last_message_at?: string
+  status: WhatsAppConvStatus
+  handoff_reason?: string
+  message_count?: number
+  sentiment?: 'positive' | 'neutral' | 'negative' | 'frustrated'
+  messages_history?: WhatsAppMessage[]
+  expand?: {
+    deal?: Deal
+    team?: Team
+  }
+}
+
+export type TriggerKey =
+  | 'visit_confirmation'
+  | 'visit_reminder'
+  | 'post_visit'
+  | 'student_birthday'
+  | 'pending_document'
+  | 'referral_thanks'
+
+export interface AutomationConfig extends RecordModel {
+  team: string
+  trigger_key: TriggerKey
+  title: string
+  description?: string
+  enabled: boolean
+  channel: 'whatsapp' | 'email' | 'both'
+  template_whatsapp?: string
+  template_email_subject?: string
+  template_email_body?: string
+  delay_rule?: string
+}
+
+export interface AutomationLog extends RecordModel {
+  team: string
+  deal?: string
+  trigger_key: string
+  recipient_name?: string
+  recipient_contact?: string
+  channel: 'whatsapp' | 'email'
+  status: 'enviado' | 'falhou' | 'pendente'
+  message_preview?: string
+  sent_at?: string
+  error_details?: string
+  expand?: {
+    deal?: Deal
+  }
+}
+
 // Available school grades list for reference/dropdowns
 export const SCHOOL_GRADES = [
   'Infantil 1',

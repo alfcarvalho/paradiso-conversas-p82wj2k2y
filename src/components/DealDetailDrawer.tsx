@@ -372,28 +372,45 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
 
             {/* Content Body */}
             <div className="p-5 space-y-6 flex-1">
-              {/* Quick Actions Bar */}
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              {/* Quick Actions Bar & AI Suggestion */}
+              <div className="space-y-3">
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleMarkVisitCompleted}
+                      className="h-8 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border-teal-200 flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
+                      <span>Confirmar Visita Realizada</span>
+                    </Button>
+                  </div>
+
                   <Button
                     size="sm"
-                    variant="outline"
-                    onClick={handleMarkVisitCompleted}
-                    className="h-8 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border-teal-200 flex items-center gap-1"
+                    variant="ghost"
+                    onClick={handleDeleteDeal}
+                    className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-                    <span>Confirmar Visita Realizada</span>
+                    <Trash2 className="w-3.5 h-3.5" />
                   </Button>
                 </div>
 
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={handleDeleteDeal}
-                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
+                {/* AI Proactive Suggestion for Deal */}
+                <div className="p-3 bg-gradient-to-r from-teal-500/10 via-emerald-500/10 to-teal-500/5 rounded-2xl border border-teal-200/70 flex items-start gap-2.5">
+                  <Sparkles className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0 text-xs">
+                    <span className="font-bold text-teal-900 block">
+                      Sugestão Inteligente do Agente Nexo:
+                    </span>
+                    <p className="text-slate-600 text-[11px] mt-0.5">
+                      {deal.visit_date
+                        ? 'Que tal enviar uma mensagem de pós-visita? Famílias que recebem acolhimento nas primeiras 48h têm taxa de conversão 40% superior.'
+                        : 'A família está sem visita agendada. Sugira 2 opções de horários no WhatsApp para conhecerem o espaço Maker!'}
+                    </p>
+                  </div>
+                </div>
               </div>
 
               {/* Seção 1: Dados do Aluno & Responsáveis */}

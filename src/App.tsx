@@ -12,6 +12,9 @@ import Rematricula from './pages/Rematricula'
 import Loyalty from './pages/Loyalty'
 import Team from './pages/Team'
 import Settings from './pages/Settings'
+import KnowledgeBase from './pages/KnowledgeBase'
+import Automations from './pages/Automations'
+import WhatsAppSimulator from './pages/WhatsAppSimulator'
 import CreateTeam from './pages/CreateTeam'
 import AcceptInvite from './pages/AcceptInvite'
 import Login from './pages/Login'
@@ -33,7 +36,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/entrar" replace />
   }
 
   // If user has no teams, send to create team page
@@ -49,8 +52,9 @@ export function App() {
     <Router>
       <AuthProvider>
         <Routes>
-          {/* Public routes */}
-          <Route path="/login" element={<Login />} />
+          {/* Public routes - /entrar is the official auth page, /login redirects to /entrar */}
+          <Route path="/entrar" element={<Login />} />
+          <Route path="/login" element={<Navigate to="/entrar" replace />} />
           <Route path="/convite/:token" element={<AcceptInvite />} />
 
           {/* Protected routes */}
@@ -78,6 +82,9 @@ export function App() {
             <Route path="relatorios" element={<Reports />} />
             <Route path="rematricula" element={<Rematricula />} />
             <Route path="fidelizacao" element={<Loyalty />} />
+            <Route path="conhecimento" element={<KnowledgeBase />} />
+            <Route path="whatsapp" element={<WhatsAppSimulator />} />
+            <Route path="automacoes" element={<Automations />} />
             <Route path="equipe" element={<Team />} />
             <Route path="configuracoes" element={<Settings />} />
           </Route>

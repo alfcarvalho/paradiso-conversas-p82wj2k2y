@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-08-27T01:13:55.716Z",
+  "generatedAt": "2026-08-27T01:43:29.427Z",
   "collections": [
     {
       "name": "users",
@@ -1273,6 +1273,385 @@
         "CREATE INDEX idx_referrals_team ON referrals (team)",
         "CREATE INDEX idx_referrals_referrer ON referrals (referrer_deal)",
         "CREATE INDEX idx_referrals_status ON referrals (status)"
+      ]
+    },
+    {
+      "name": "knowledge_base",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "section",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "about_school",
+            "practical_info",
+            "enrollment_process",
+            "annual_events",
+            "faq",
+            "message_templates",
+            "handoff_rules"
+          ]
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "content",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "metadata",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "order",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_kb_team ON knowledge_base (team)",
+        "CREATE INDEX idx_kb_section ON knowledge_base (section)",
+        "CREATE INDEX idx_kb_order ON knowledge_base (order)"
+      ]
+    },
+    {
+      "name": "whatsapp_conversations",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "deal",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "deals"
+        },
+        {
+          "name": "phone_number",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "family_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "last_message",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "last_message_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["bot_active", "human_takeover", "closed", "waiting_family"]
+        },
+        {
+          "name": "handoff_reason",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "message_count",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sentiment",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["positive", "neutral", "negative", "frustrated"]
+        },
+        {
+          "name": "messages_history",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_wpp_conv_team ON whatsapp_conversations (team)",
+        "CREATE INDEX idx_wpp_conv_deal ON whatsapp_conversations (deal)",
+        "CREATE INDEX idx_wpp_conv_phone ON whatsapp_conversations (phone_number)",
+        "CREATE INDEX idx_wpp_conv_status ON whatsapp_conversations (status)"
+      ]
+    },
+    {
+      "name": "automations_config",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "trigger_key",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "visit_confirmation",
+            "visit_reminder",
+            "post_visit",
+            "student_birthday",
+            "pending_document",
+            "referral_thanks"
+          ]
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "channel",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["whatsapp", "email", "both"]
+        },
+        {
+          "name": "template_whatsapp",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "template_email_subject",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "template_email_body",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "delay_rule",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_auto_config_team ON automations_config (team)",
+        "CREATE INDEX idx_auto_config_trigger ON automations_config (trigger_key)"
+      ]
+    },
+    {
+      "name": "automations_log",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "deal",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "deals"
+        },
+        {
+          "name": "trigger_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "recipient_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "recipient_contact",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "channel",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["whatsapp", "email"]
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["enviado", "falhou", "pendente"]
+        },
+        {
+          "name": "message_preview",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sent_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "error_details",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_auto_log_team ON automations_log (team)",
+        "CREATE INDEX idx_auto_log_deal ON automations_log (deal)",
+        "CREATE INDEX idx_auto_log_status ON automations_log (status)",
+        "CREATE INDEX idx_auto_log_trigger ON automations_log (trigger_key)"
       ]
     }
   ]

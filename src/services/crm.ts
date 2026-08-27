@@ -15,6 +15,10 @@ import type {
   EventAttendance,
   SatisfactionSurvey,
   Referral,
+  KnowledgeItem,
+  WhatsAppConversation,
+  AutomationConfig,
+  AutomationLog,
 } from '@/types/crm'
 
 // --- AUTH & USERS ---
@@ -649,5 +653,136 @@ export const loyaltyService = {
     return await pb
       .collection('referrals')
       .update<Referral>(id, data, { expand: 'referrer_deal,referred_deal' })
+  },
+}
+
+// --- KNOWLEDGE BASE ---
+export const knowledgeService = {
+  async getByTeam(teamId: string): Promise<KnowledgeItem[]> {
+    return await pb.collection('knowledge_base').getFullList<KnowledgeItem>({
+      filter: `team = '${teamId}'`,
+      sort: 'order,created',
+    })
+  },
+  async createItem(data: Partial<KnowledgeItem>): Promise<KnowledgeItem> {
+    return await pb.collection('knowledge_base').create<KnowledgeItem>(data)
+  },
+  async updateItem(id: string, data: Partial<KnowledgeItem>): Promise<KnowledgeItem> {
+    return await pb.collection('knowledge_base').update<KnowledgeItem>(id, data)
+  },
+  async deleteItem(id: string): Promise<boolean> {
+    return await pb.collection('knowledge_base').delete(id)
+  },
+}
+
+// --- WHATSAPP CONVERSATIONS ---
+export const whatsappService = {
+  async getConversationsByTeam(teamId: string): Promise<WhatsAppConversation[]> {
+    return await pb.collection('whatsapp_conversations').getFullList<WhatsAppConversation>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal',
+      sort: '-last_message_at,-updated',
+    })
+  },
+  async getConversation(id: string): Promise<WhatsAppConversation> {
+    return await pb.collection('whatsapp_conversations').getOne<WhatsAppConversation>(id, {
+      expand: 'deal',
+    })
+  },
+  async updateConversation(
+    id: string,
+    data: Partial<WhatsAppConversation>,
+  ): Promise<WhatsAppConversation> {
+    return await pb.collection('whatsapp_conversations').update<WhatsAppConversation>(id, data)
+  },
+  async simulateIncoming(data: {
+    team_id: string
+    phone_number: string
+    family_name?: string
+    message: string
+    conversation_id?: string | null
+  }) {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/simulate-incoming`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(data),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao processar mensagem do WhatsApp')
+    return payload
+  },
+}
+
+// --- AUTOMATIONS CONFIG & LOGS ---
+export const automationsService = {
+  async getConfigsByTeam(teamId: string): Promise<AutomationConfig[]> {
+    return await pb.collection('automations_config').getFullList<AutomationConfig>({
+      filter: `team = '${teamId}'`,
+      sort: 'created',
+    })
+  },
+  async updateConfig(id: string, data: Partial<AutomationConfig>): Promise<AutomationConfig> {
+    return await pb.collection('automations_config').update<AutomationConfig>(id, data)
+  },
+  async getLogsByTeam(teamId: string, limit = 50): Promise<AutomationLog[]> {
+    return await pb.collection('automations_log').getFullList<AutomationLog>({
+      filter: `team = '${teamId}'`,
+      expand: 'deal',
+      sort: '-sent_at,-created',
+      limit,
+    })
+  },
+  async testTrigger(data: {
+    team_id: string
+    trigger_key: string
+    deal_id?: string | null
+    recipient_name: string
+    recipient_contact: string
+    channel: 'whatsapp' | 'email'
+  }) {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/automations/test-trigger`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(data),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao testar automação')
+    return payload
+  },
+}
+
+// --- AGENT INTERNO ---
+export const agentService = {
+  async chat(data: {
+    message: string
+    team_id: string
+    history?: Array<{ role: 'user' | 'assistant'; content: string }>
+  }) {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/agent/internal-chat`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(data),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao falar com o Assistente Nexo')
+    return payload as { reply: string; timestamp: string }
   },
 }
