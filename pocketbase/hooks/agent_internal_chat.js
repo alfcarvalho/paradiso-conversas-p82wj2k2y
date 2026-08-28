@@ -42,10 +42,8 @@ routerAdd(
           const teamRec = $app.findRecordById('teams', teamId)
           teamName = teamRec.getString('name')
 
-          // Check if role has access to deals/pipeline
-          // Admin, Coordenador, Secretaria, Financeiro (leitura agregada)
           accessedCollections.push('deals', 'pipeline_stages', 'enrollments')
-          const deals = $app.findRecordsByFilter('deals', `team = '${teamId}'`, '-updated', 50, 0)
+          const deals = $app.findRecordsByFilter('deals', `team = '${teamId}'`, '-updated', 100, 0)
           const stages = $app.findRecordsByFilter(
             'pipeline_stages',
             `team = '${teamId}'`,
@@ -54,69 +52,53 @@ routerAdd(
             0,
           )
           const stageMap = {}
+          const stageCounts = {}
           for (let s = 0; s < stages.length; s++) {
-            stageMap[stages[s].id] = stages[s].getString('name')
+            const sName = stages[s].getString('name')
+            stageMap[stages[s].id] = sName
+            stageCounts[sName] = 0
           }
 
-          let negotiationCount = 0
-          let pendingVisitCount = 0
-          let completedVisitCount = 0
-          let wonCount = 0
-          const gradeCounts = {}
-          const sampleDeals = []
+          const topPending = []
 
           for (let d = 0; d < deals.length; d++) {
             const dl = deals[d]
-            const stageName = stageMap[dl.getString('stage')] || 'Indefinido'
-            const grade = dl.getString('grade') || 'Sem série'
-            gradeCounts[grade] = (gradeCounts[grade] || 0) + 1
+            const stageName = stageMap[dl.getString('stage')] || 'Sem etapa'
+            stageCounts[stageName] = (stageCounts[stageName] || 0) + 1
 
-            if (stageName.toLowerCase().indexOf('negocia') !== -1) negotiationCount++
-            if (stageName.toLowerCase().indexOf('agendada') !== -1) pendingVisitCount++
-            if (
-              stageName.toLowerCase().indexOf('realizada') !== -1 ||
-              stageName.toLowerCase().indexOf('pós') !== -1
-            )
-              completedVisitCount++
-            if (
-              stageName.toLowerCase().indexOf('concluída') !== -1 ||
-              stageName.toLowerCase().indexOf('fechado') !== -1
-            )
-              wonCount++
-
-            // LGPD: Mask PII - never expose individual raw phone or sensitive names
-            if (d < 15) {
+            // Identify top 5 real pendencies (e.g. negotiation, scheduled visits, waiting docs)
+            if (topPending.length < 5) {
               const rawTitle = dl.getString('title') || 'Família'
               const familyMasked = rawTitle.startsWith('Família')
                 ? rawTitle
                 : 'Família ' + rawTitle.split(' ')[0]
 
-              sampleDeals.push({
-                id: dl.id,
-                title: familyMasked,
-                child_name: dl.getString('child_name') || 'Aluno',
-                grade: dl.getString('grade'),
-                stage: stageName,
-                father: dl.getString('father_name') ? 'Responsável cadastrado' : '',
-                mother: dl.getString('mother_name') ? 'Responsável cadastrada' : '',
-                phone: dl.getString('contact_phone') ? 'Telefone cadastrado no sistema' : '',
-                visit_date: dl.getString('visit_date'),
-                conductor: dl.getString('visit_conductor'),
-              })
+              const stageLower = stageName.toLowerCase()
+              if (
+                stageLower.includes('agendad') ||
+                stageLower.includes('negocia') ||
+                stageLower.includes('contato') ||
+                stageLower.includes('visita')
+              ) {
+                topPending.push({
+                  title: familyMasked,
+                  stage: stageName,
+                  grade: dl.getString('grade') || 'Não informada',
+                  child_name: dl.getString('child_name') || '',
+                  visit_date: dl.getString('visit_date') || '',
+                })
+              }
             }
           }
 
+          // Compact lean summary instead of 50 full records
           dealsSummary = JSON.stringify({
             total_deals: deals.length,
-            negotiation_deals: negotiationCount,
-            pending_visits: pendingVisitCount,
-            completed_visits: completedVisitCount,
-            won_deals: wonCount,
-            grade_distribution: gradeCounts,
-            recent_families: sampleDeals,
+            totais_por_etapa: stageCounts,
+            top_5_pendencias_reais: topPending,
           })
 
-          // Knowledge Base context
+          // Knowledge Base context - truncated per section (max 600 chars each)
           const kbItems = $app.findRecordsByFilter(
             'knowledge_base',
             `team = '${teamId}'`,
@@ -127,11 +109,27 @@ routerAdd(
           const kbTexts = []
           for (let k = 0; k < kbItems.length; k++) {
             const title = kbItems[k].getString('title') || 'Seção'
-            let content = kbItems[k].getString('content') || ''
-            if (content.length > 2000) {
-              content = content.substring(0, 2000) + '... [truncado]'
+            let content = (kbItems[k].getString('content') || '').trim()
+            if (content.length > 600) {
+              content = content.substring(0, 600) + '... [resumo]'
             }
-            kbTexts.push(`## ${title}\n${content}`)
+            // Check for metadata FAQs or links
+            const metadataStr = kbItems[k].getString('metadata')
+            if (metadataStr && metadataStr.length > 5) {
+              try {
+                const parsed = JSON.parse(metadataStr)
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  const faqSummary = parsed
+                    .slice(0, 3)
+                    .map((f) => `P: ${f.question} -> R: ${f.answer}`)
+                    .join('\n')
+                  content += '\n' + faqSummary
+                }
+              } catch (_) {}
+            }
+            if (content) {
+              kbTexts.push(`[${title}]: ${content}`)
+            }
           }
           kbSummary = kbTexts.join('\n\n')
         }
@@ -156,23 +154,29 @@ routerAdd(
         console.log('Error logging audit for agent:', auditErr.message)
       }
 
-      const systemPrompt = `Você é o "Assistente Nexo", o co-piloto de inteligência artificial do CRM da escola ${teamName}.
-Seu papel é apoiar a equipe comercial, secretaria e coordenação de captação de matrículas com respostas rápidas sobre métricas do funil, sugestões de próximas ações comerciais, consulta à base de conhecimento da escola e informações agregadas sobre famílias.
+      const systemPrompt = `Você é o "Assistente Nexo", co-piloto de IA do CRM da escola ${teamName}.
+Seu papel é apoiar a equipe comercial e pedagógica com respostas ágeis, precisas e objetivas.
 
-DIRETRIZES DE PRIVACIDADE E SEGURANÇA (LGPD MANDATÓRIO):
-- NUNCA exponha PII (dados pessoais sensíveis como números de telefone completos, CPF, e-mails pessoais ou endereços).
-- Se questionado sobre nomes e contatos de responsáveis, use formatos como "Família Silva, telefone cadastrado no sistema".
-- Retorne SEMPRE dados agregados e métricas por série para consultas de status, inadimplência ou contratos pendentes (ex: "3 famílias no 5º ano", nunca uma lista nominal com dados sensíveis).
-- Perfil atual do usuário logado: ${userRole.toUpperCase()}. Respeite a segregação de informações de acordo com esta role.
+DIRETRIZES DE RESPOSTA E QUALIDADE:
+- Responda em no MÁXIMO 3 parágrafos curtos.
+- Use bullets APENAS quando estritamente necessário (máximo 3 a 4 itens).
+- NUNCA faça dump de informações ou despeje tudo de uma vez.
+- Faça apenas UMA pergunta de follow-up por vez ao final, direcionada à próxima ação.
+- Se houver links úteis (como tours virtuais, apresentações, vídeos ou links de agendamento) na Base de Conhecimento relevantes à pergunta, compartilhe-os como links/URLs clicáveis.
+- Se o usuário pedir para cadastrar uma nova família ou se a mensagem contiver dados explícitos de uma nova família (pai/mãe/aluno/telefone), responda confirmando os dados e anexe ao final um bloco json no formato:
+\`\`\`deal_form
+{"title": "Família Silva", "child_name": "...", "child_dob": "...", "grade": "...", "shift": "matutino", "father_name": "...", "mother_name": "...", "contact_phone": "...", "origin": "indicacao", "notes": "..."}
+\`\`\`
 
-CONTEXTO REAL ATUAL DO CRM (DADOS SANITIZADOS):
+DIRETRIZES DE PRIVACIDADE E SEGURANÇA (LGPD):
+- NUNCA exponha telefones completos, CPFs ou e-mails em listagens.
+- Sempre use métricas agregadas por série/etapa. Perfil do usuário: ${userRole.toUpperCase()}.
+
+RESUMO ENXUTO DO CRM:
 ${dealsSummary}
 
-BASE DE CONHECIMENTO DA ESCOLA:
-${kbSummary}
-
-TOM DE VOZ E FORMATAÇÃO:
-Responda em português do Brasil (pt-BR) com tom profissional, ágil e acolhedor. Use linguagem natural clara, com quebras de parágrafo e bullets simples quando necessário, sem forçar estruturas complexas.`
+BASE DE CONHECIMENTO (RESUMIDA):
+${kbSummary}`
 
       const conversationHistory = Array.isArray(body.history) ? body.history : []
       const messages = [{ role: 'system', content: systemPrompt }]
@@ -190,7 +194,7 @@ Responda em português do Brasil (pt-BR) com tom profissional, ágil e acolhedor
       messages.push({ role: 'user', content: message })
 
       const aiReply = $ai.chat({
-        model: 'smart',
+        model: 'fast',
         messages: messages,
       })
 

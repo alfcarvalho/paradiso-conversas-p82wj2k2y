@@ -51,7 +51,8 @@ const SECTIONS: SectionTab[] = [
     id: 'about_school',
     label: 'Sobre a Escola',
     icon: School,
-    description: 'Missão, valores, proposta pedagógica, diferenciais e estrutura física.',
+    description:
+      'Missão, valores, proposta pedagógica, diferenciais, estrutura física e vídeos/tours.',
   },
   {
     id: 'practical_info',
@@ -564,12 +565,19 @@ export const KnowledgeBase: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Conteúdo em Markdown</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Conteúdo em Markdown
+                  </Label>
+                  <span className="text-[10px] text-slate-500">
+                    Dica: inclua links de vídeos e tours virtuais (ex: [Tour Virtual](https://...))
+                  </span>
+                </div>
                 <Textarea
                   value={currentContent}
                   onChange={(e) => setCurrentContent(e.target.value)}
                   rows={14}
-                  placeholder="Escreva as diretrizes, valores, horários e tabelas em Markdown..."
+                  placeholder="Escreva as diretrizes, valores, horários, tabelas e links de vídeos/tours em Markdown..."
                   className="text-xs font-mono bg-slate-50 rounded-xl resize-none leading-relaxed"
                 />
               </div>

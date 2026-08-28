@@ -64,15 +64,9 @@ export const NexoAssistant: React.FC = () => {
       const initialGreeting: MessageItem = {
         id: 'welcome-init',
         role: 'assistant',
-        content: `**Bom dia, ${user?.name?.split(' ')[0] || 'Coordenador(a)'}! 💛**
-Sou o **Assistente Nexo**, seu co-piloto de inteligência artificial.
+        content: `Olá, ${user?.name?.split(' ')[0] || 'Coordenador(a)'}! 💛 Sou o **Assistente Nexo**, seu co-piloto de inteligência artificial.
 
-🔔 **Alertas Proativos da Escola Hoje:**
-- 📌 Você tem famílias em negociação aguardando contato de fechamento.
-- 📅 Visitas agendadas esta semana para Educação Infantil e Ensino Fundamental.
-- ⚡ 1 contrato pronto aguardando preenchimento da ficha de cadastro.
-
-Como posso te apoiar agora? Você pode clicar nas sugestões abaixo ou me pedir para cadastrar uma nova família por texto/voz!`,
+Como posso te apoiar agora? Você pode consultar métricas do funil, tirar dúvidas sobre a escola ou me pedir para cadastrar uma nova família por texto.`,
         created_at: new Date().toISOString(),
       }
       setMessages([initialGreeting])

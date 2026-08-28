@@ -195,6 +195,10 @@ export const WhatsAppSimulator: React.FC = () => {
       text: 'Olá, gostaria de conhecer a escola! Meu filho se chama Davi, tem 5 anos e estamos buscando o Infantil 5.',
     },
     {
+      label: '🎥 5. Tour Virtual & Vídeos',
+      text: 'Vocês têm algum vídeo ou tour virtual para eu conhecer a escola antes de ir presencialmente?',
+    },
+    {
       label: '📅 Agendar Visita',
       text: 'Quarta-feira às 14h seria ótimo para nós!',
     },

@@ -181,7 +181,18 @@ routerAdd(
       if (conversationId) {
         try {
           convRecord = $app.findRecordById('whatsapp_conversations', conversationId)
-          messageHistory = convRecord.get('messages_history') || []
+          const rawHist = convRecord.get('messages_history')
+          if (rawHist) {
+            try {
+              messageHistory =
+                typeof rawHist === 'string'
+                  ? JSON.parse(rawHist)
+                  : JSON.parse(JSON.stringify(rawHist))
+            } catch (_) {
+              messageHistory = []
+            }
+          }
+          if (!Array.isArray(messageHistory)) messageHistory = []
           messageCount = convRecord.getInt('message_count') || messageHistory.length
           currentStatus = convRecord.getString('status') || 'bot_active'
         } catch (_) {}
@@ -198,7 +209,18 @@ routerAdd(
           )
           if (existing.length > 0) {
             convRecord = existing[0]
-            messageHistory = convRecord.get('messages_history') || []
+            const rawHist = convRecord.get('messages_history')
+            if (rawHist) {
+              try {
+                messageHistory =
+                  typeof rawHist === 'string'
+                    ? JSON.parse(rawHist)
+                    : JSON.parse(JSON.stringify(rawHist))
+              } catch (_) {
+                messageHistory = []
+              }
+            }
+            if (!Array.isArray(messageHistory)) messageHistory = []
             messageCount = convRecord.getInt('message_count') || messageHistory.length
             currentStatus = convRecord.getString('status') || 'bot_active'
           }
@@ -326,7 +348,9 @@ Pergunta da família: "${message}"`
             // Opção 4 / Outros assuntos
             const fullKb = Object.values(kbMap).join('\n\n')
             const promptOther = `Você está conversando no WhatsApp com a Família ${lastName} do colégio ${teamName}.
-Responda com muito acolhimento e clareza com base na base de conhecimento escolar abaixo. Se não puder resolver com precisão, avise que vai encaminhar para a equipe.
+Responda com muito acolhimento e clareza com base na base de conhecimento escolar abaixo.
+Se a família perguntar sobre tour virtual, apresentação, vídeos ou conhecer a escola e houver links/vídeos na base, compartilhe a URL completa clicável de forma amigável.
+Se não puder resolver com precisão, avise que vai encaminhar para a equipe.
 ${fullKb}
 
 Mensagem da família: "${message}"`
@@ -334,7 +358,11 @@ Mensagem da família: "${message}"`
             const aiReply = $ai.chat({
               model: 'fast',
               messages: [
-                { role: 'system', content: 'Você é a atendente do WhatsApp escolar, acolhedora.' },
+                {
+                  role: 'system',
+                  content:
+                    'Você é a atendente do WhatsApp escolar, acolhedora, objetiva e empática.',
+                },
                 { role: 'user', content: promptOther },
               ],
             })
@@ -481,6 +509,7 @@ Informações extraídas: Nome da criança: ${extractedLead.child_name || 'infor
 INSTRUÇÕES:
 - Responda calorosamente com tom familiar escolar (emojis suaves 💛, 🏫, ✨).
 - Dê detalhes encantadores sobre a proposta pedagógica e acolhimento da escola.
+- Se a família perguntar sobre tour virtual, vídeos ou fotos e houver links na base, compartilhe a URL correspondente como link clicável.
 - Sugira agendar uma visita presencial para conhecer o colégio e mostre disponibilidade (ex: "Temos horários disponíveis de segunda a sexta, às 09h, 14h ou 16h").
 - Finalize com uma pergunta suave sobre o melhor dia para a visita.`
 
@@ -527,7 +556,7 @@ INSTRUÇÕES:
         if (matchedDealId) convRecord.set('deal', matchedDealId)
         if (needsHandoff) convRecord.set('handoff_reason', handoffReason)
         convRecord.set('message_count', messageCount)
-        convRecord.set('messages_history', messageHistory)
+        convRecord.set('messages_history', JSON.stringify(messageHistory))
         $app.save(convRecord)
       }
 

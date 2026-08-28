@@ -45,7 +45,7 @@ ${textContent.length > 25000 ? textContent.substring(0, 25000) + '... [truncado]
 Retorne ESTRITAMENTE o JSON array sem blocos de código adicionais além do JSON, sem comentários.`
 
       const aiReply = $ai.chat({
-        model: 'smart',
+        model: 'fast',
         messages: [
           {
             role: 'system',
