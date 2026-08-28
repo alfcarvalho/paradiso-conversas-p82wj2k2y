@@ -25,6 +25,8 @@ import type {
   SchoolClass,
   AgentAuditLog,
   UserRole,
+  FoundingFamily,
+  BirthdayRecord,
 } from '@/types/crm'
 
 // Helper for file URLs
@@ -917,6 +919,90 @@ export const schoolStructureService = {
   },
   async deleteClass(id: string): Promise<boolean> {
     return await pb.collection('school_classes').delete(id)
+  },
+}
+
+// --- FAMÍLIAS FUNDADORAS ---
+export const foundingFamiliesService = {
+  async getByTeam(teamId: string): Promise<FoundingFamily[]> {
+    return await pb.collection('founding_families').getFullList<FoundingFamily>({
+      filter: `team = '${teamId}'`,
+      sort: 'tier,-created',
+    })
+  },
+  async getById(id: string): Promise<FoundingFamily> {
+    return await pb.collection('founding_families').getOne<FoundingFamily>(id)
+  },
+  async create(data: Partial<FoundingFamily>): Promise<FoundingFamily> {
+    return await pb.collection('founding_families').create<FoundingFamily>(data)
+  },
+  async update(id: string, data: Partial<FoundingFamily>): Promise<FoundingFamily> {
+    return await pb.collection('founding_families').update<FoundingFamily>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('founding_families').delete(id)
+  },
+  async importBatch(
+    teamId: string,
+    familiesList: Partial<FoundingFamily>[],
+  ): Promise<{ success: number; errors: number }> {
+    let success = 0
+    let errors = 0
+    for (const item of familiesList) {
+      try {
+        await pb.collection('founding_families').create({
+          ...item,
+          team: teamId,
+        })
+        success++
+      } catch (err) {
+        console.error('Error importing founding family:', err)
+        errors++
+      }
+    }
+    return { success, errors }
+  },
+}
+
+// --- ANIVERSÁRIOS ---
+export const birthdaysService = {
+  async getByTeam(teamId: string): Promise<BirthdayRecord[]> {
+    return await pb.collection('birthdays').getFullList<BirthdayRecord>({
+      filter: `team = '${teamId}'`,
+      sort: 'date_of_birth,person_name',
+    })
+  },
+  async getById(id: string): Promise<BirthdayRecord> {
+    return await pb.collection('birthdays').getOne<BirthdayRecord>(id)
+  },
+  async create(data: Partial<BirthdayRecord>): Promise<BirthdayRecord> {
+    return await pb.collection('birthdays').create<BirthdayRecord>(data)
+  },
+  async update(id: string, data: Partial<BirthdayRecord>): Promise<BirthdayRecord> {
+    return await pb.collection('birthdays').update<BirthdayRecord>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('birthdays').delete(id)
+  },
+  async importBatch(
+    teamId: string,
+    birthdaysList: Partial<BirthdayRecord>[],
+  ): Promise<{ success: number; errors: number }> {
+    let success = 0
+    let errors = 0
+    for (const item of birthdaysList) {
+      try {
+        await pb.collection('birthdays').create({
+          ...item,
+          team: teamId,
+        })
+        success++
+      } catch (err) {
+        console.error('Error importing birthday record:', err)
+        errors++
+      }
+    }
+    return { success, errors }
   },
 }
 

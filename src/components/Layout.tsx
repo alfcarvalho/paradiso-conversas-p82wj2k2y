@@ -23,6 +23,8 @@ import {
   Shield,
   GraduationCap,
   Upload,
+  Crown,
+  Cake,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
@@ -111,6 +113,18 @@ export const Layout: React.FC = () => {
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, visible: true },
     { to: '/pipeline', label: 'Funil de Captação', icon: Kanban, badge: null, visible: true },
     { to: '/familias', label: 'Famílias & Leads', icon: Users2, visible: true },
+    {
+      to: '/familias-fundadoras',
+      label: 'Famílias Fundadoras',
+      icon: Crown,
+      visible: true,
+    },
+    {
+      to: '/aniversarios',
+      label: 'Aniversários',
+      icon: Cake,
+      visible: true,
+    },
     {
       to: '/followups',
       label: 'Follow-ups & Tarefas',

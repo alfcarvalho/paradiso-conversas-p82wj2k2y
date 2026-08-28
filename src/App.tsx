@@ -19,6 +19,8 @@ import WhatsAppSimulator from '@/pages/WhatsAppSimulator'
 import Automations from '@/pages/Automations'
 import Importation from '@/pages/Importation'
 import Students from '@/pages/Students'
+import FoundingFamilies from '@/pages/FoundingFamilies'
+import Birthdays from '@/pages/Birthdays'
 import NotFound from '@/pages/NotFound'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -78,6 +80,8 @@ export function App() {
             <Route path="/pipeline" element={<Pipeline />} />
             <Route path="/familias" element={<Deals />} />
             <Route path="/followups" element={<Followups />} />
+            <Route path="/familias-fundadoras" element={<FoundingFamilies />} />
+            <Route path="/aniversarios" element={<Birthdays />} />
             <Route path="/alunos" element={<Students />} />
             <Route path="/rematricula" element={<Rematricula />} />
             <Route path="/importacao" element={<Importation />} />

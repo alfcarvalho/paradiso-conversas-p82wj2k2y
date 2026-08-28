@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-08-28T20:50:31.549Z",
+  "generatedAt": "2026-08-28T21:03:40.287Z",
   "collections": [
     {
       "name": "users",
@@ -2040,6 +2040,158 @@
         "CREATE INDEX idx_students_status ON students (status)",
         "CREATE INDEX idx_students_grade ON students (grade)",
         "CREATE INDEX idx_students_year ON students (enrollment_year)"
+      ]
+    },
+    {
+      "name": "founding_families",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "tier",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["A", "B", "C"]
+        },
+        {
+          "name": "mother_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "mother_phone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "father_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "father_phone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ff_team ON founding_families (team)",
+        "CREATE INDEX idx_ff_tier ON founding_families (tier)",
+        "CREATE INDEX idx_ff_mother_name ON founding_families (mother_name)",
+        "CREATE INDEX idx_ff_father_name ON founding_families (father_name)"
+      ]
+    },
+    {
+      "name": "birthdays",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "person_name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "date_of_birth",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "parent_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contact_phone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "grade",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_birthdays_team ON birthdays (team)",
+        "CREATE INDEX idx_birthdays_person ON birthdays (person_name)",
+        "CREATE INDEX idx_birthdays_dob ON birthdays (date_of_birth)"
       ]
     }
   ]

@@ -426,6 +426,57 @@ export interface SchoolClass extends RecordModel {
   }
 }
 
+// --- FAMÍLIAS FUNDADORAS ---
+export type FoundingFamilyTier = 'A' | 'B' | 'C'
+
+export interface FoundingFamily extends RecordModel {
+  team: string
+  tier: FoundingFamilyTier
+  mother_name?: string
+  mother_phone?: string
+  father_name?: string
+  father_phone?: string
+  notes?: string
+  expand?: {
+    team?: Team
+  }
+}
+
+export const FOUNDING_FAMILY_DISCOUNTS: Record<
+  FoundingFamilyTier,
+  { discountPercent: number; label: string; badgeColor: string }
+> = {
+  A: {
+    discountPercent: 15,
+    label: 'Tier A — 15% Desconto',
+    badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  },
+  B: {
+    discountPercent: 10,
+    label: 'Tier B — 10% Desconto',
+    badgeColor: 'bg-blue-100 text-blue-800 border-blue-300',
+  },
+  C: {
+    discountPercent: 5,
+    label: 'Tier C — 5% Desconto',
+    badgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
+  },
+}
+
+// --- ANIVERSÁRIOS ---
+export interface BirthdayRecord extends RecordModel {
+  team: string
+  person_name: string
+  date_of_birth: string
+  parent_name?: string
+  contact_phone?: string
+  grade?: string
+  notes?: string
+  expand?: {
+    team?: Team
+  }
+}
+
 // Available school grades fallback list
 export const SCHOOL_GRADES = [
   'Infantil 1',
