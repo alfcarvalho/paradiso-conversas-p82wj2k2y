@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import * as XLSX from 'xlsx'
 import {
   Upload,
   Download,
@@ -11,9 +12,6 @@ import {
   Info,
   RotateCcw,
   GraduationCap,
-  Sun,
-  Moon,
-  Clock,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { studentService, schoolStructureService } from '@/services/crm'
@@ -70,108 +68,125 @@ export const Importation: React.FC = () => {
     }
   }, [team?.id])
 
-  // CSV Template download
+  // XLSX Template download
   const handleDownloadTemplate = () => {
-    const headers = [
-      'nome_aluno',
-      'data_nascimento',
-      'serie',
-      'turno',
-      'turma',
-      'nome_pai',
-      'nome_mae',
-      'telefone_pai',
-      'telefone_mae',
-      'email',
-      'plano',
-      'alimentacao_adicional',
-      'tipo_matricula',
-      'ano_letivo',
+    const templateData = [
+      {
+        nome_aluno: 'Enzo Gabriel Silva Ramos',
+        data_nascimento: '2018-04-12',
+        serie: '1º Ano',
+        turno: 'matutino',
+        turma: 'Turma A',
+        nome_pai: 'Rodrigo Ramos',
+        nome_mae: 'Juliana Silva',
+        telefone_pai: '(11) 98123-4567',
+        telefone_mae: '(11) 98123-4568',
+        email: 'familia.ramos@exemplo.com.br',
+        plano: 'fundamental_1',
+        alimentacao_adicional: 'sim',
+        ano_letivo: 2024,
+      },
+      {
+        nome_aluno: 'Beatriz Vasconcelos Costa',
+        data_nascimento: '2019-02-20',
+        serie: 'Infantil 5',
+        turno: 'vespertino',
+        turma: 'Turma B',
+        nome_pai: 'Marcelo Costa',
+        nome_mae: 'Fernanda Vasconcelos',
+        telefone_pai: '(11) 97123-8899',
+        telefone_mae: '(11) 97123-8800',
+        email: 'beatriz.costa@exemplo.com.br',
+        plano: 'infantil',
+        alimentacao_adicional: 'nao',
+        ano_letivo: 2024,
+      },
     ]
 
-    const sampleRow = [
-      'Enzo Gabriel Silva Ramos',
-      '2018-04-12',
-      '1º Ano',
-      'matutino',
-      'Turma A',
-      'Rodrigo Ramos',
-      'Juliana Silva',
-      '(11) 98123-4567',
-      '(11) 98123-4568',
-      'familia.ramos@exemplo.com.br',
-      'fundamental_1',
-      'sim',
-      'rematricula',
-      '2024',
-    ]
-
-    const sampleRow2 = [
-      'Beatriz Vasconcelos Costa',
-      '2019-02-20',
-      'Infantil 5',
-      'vespertino',
-      'Turma B',
-      'Marcelo Costa',
-      'Fernanda Vasconcelos',
-      '(11) 97123-8899',
-      '(11) 97123-8800',
-      'beatriz.costa@exemplo.com.br',
-      'infantil',
-      'nao',
-      'nova_matricula',
-      '2024',
-    ]
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), sampleRow.join(','), sampleRow2.join(',')].join('\n')
-
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', 'modelo_importacao_alunos_nexo.csv')
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    const worksheet = XLSX.utils.json_to_sheet(templateData)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Alunos')
+    XLSX.writeFile(workbook, 'modelo_importacao_alunos_nexo.xlsx')
   }
 
-  // Parse CSV
-  const parseCSVText = (text: string) => {
-    const lines = text
-      .split(/\r\n|\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-    if (lines.length <= 1) {
+  // Format date helper (handles Date objects, excel serial numbers, and string variations)
+  const normalizeDate = (val: any): string => {
+    if (!val) return ''
+    if (val instanceof Date) {
+      if (isNaN(val.getTime())) return ''
+      return val.toISOString().split('T')[0]
+    }
+    const str = String(val).trim()
+    if (!str) return ''
+
+    // DD/MM/YYYY or DD-MM-YYYY format
+    const brMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+    if (brMatch) {
+      const day = brMatch[1].padStart(2, '0')
+      const month = brMatch[2].padStart(2, '0')
+      const year = brMatch[3]
+      return `${year}-${month}-${day}`
+    }
+
+    // YYYY-MM-DD
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      return str.slice(0, 10)
+    }
+
+    return str
+  }
+
+  // Process rows extracted from workbook
+  const processRawRows = (rawRows: Record<string, any>[]) => {
+    if (rawRows.length === 0) {
       toast({
         variant: 'destructive',
         title: 'Arquivo vazio',
-        description: 'O arquivo CSV não possui linhas de dados para importar.',
+        description: 'O arquivo não possui linhas de dados para importar.',
       })
       return
     }
 
-    const headers = lines[0].split(',').map((h) => h.replace(/["']/g, '').trim().toLowerCase())
     const parsedRows: ParsedStudentRow[] = []
 
-    for (let i = 1; i < lines.length; i++) {
-      // Split with commas, respecting quotes
-      const values = lines[i].split(',').map((v) => v.replace(/["']/g, '').trim())
+    rawRows.forEach((row, idx) => {
+      // Normalize keys: trim and lowercase
       const rowObj: Record<string, string> = {}
-      headers.forEach((h, idx) => {
-        rowObj[h] = values[idx] || ''
+      Object.keys(row).forEach((k) => {
+        const cleanKey = k.trim().toLowerCase().replace(/["']/g, '')
+        const val = row[k]
+        rowObj[cleanKey] = val !== undefined && val !== null ? String(val).trim() : ''
       })
+
+      // Skip completely empty rows
+      const hasAnyValue = Object.values(rowObj).some((v) => v.length > 0)
+      if (!hasAnyValue) return
 
       const warnings: string[] = []
       const errors: string[] = []
 
       // Validation logic
-      const nomeAluno = rowObj['nome_aluno'] || rowObj['nome'] || ''
-      const dob = rowObj['data_nascimento'] || rowObj['nascimento'] || ''
-      const serie = rowObj['serie'] || rowObj['grade'] || ''
+      const nomeAluno =
+        rowObj['nome_aluno'] || rowObj['nome'] || rowObj['aluno'] || rowObj['nome do aluno'] || ''
+      const rawDob =
+        row['data_nascimento'] ||
+        row['nascimento'] ||
+        rowObj['data_nascimento'] ||
+        rowObj['nascimento'] ||
+        rowObj['data de nascimento'] ||
+        ''
+      const dob = normalizeDate(rawDob)
+      const serie = rowObj['serie'] || rowObj['série'] || rowObj['grade'] || rowObj['ano'] || ''
       const turnoRaw = (rowObj['turno'] || 'matutino').toLowerCase()
-      const email = rowObj['email'] || rowObj['family_email'] || ''
-      const anoLetivoStr = rowObj['ano_letivo'] || String(new Date().getFullYear())
+      const email =
+        rowObj['email'] ||
+        rowObj['e-mail'] ||
+        rowObj['family_email'] ||
+        rowObj['email familia'] ||
+        rowObj['email família'] ||
+        ''
+      const anoLetivoStr =
+        rowObj['ano_letivo'] || rowObj['ano letivo'] || String(new Date().getFullYear())
       const anoLetivo = parseInt(anoLetivoStr, 10) || new Date().getFullYear()
 
       if (!nomeAluno) {
@@ -208,22 +223,30 @@ export const Importation: React.FC = () => {
       let plano: StudentPlan = 'fundamental_1'
       const planoRaw = (rowObj['plano'] || '').toLowerCase()
       if (planoRaw.includes('infant')) plano = 'infantil'
-      else if (planoRaw.includes('medio')) plano = 'medio'
-      else if (planoRaw.includes('fund_2') || planoRaw.includes('fundamental_2'))
+      else if (planoRaw.includes('medio') || planoRaw.includes('médio')) plano = 'medio'
+      else if (
+        planoRaw.includes('fund_2') ||
+        planoRaw.includes('fundamental_2') ||
+        planoRaw.includes('fundamental 2')
+      )
         plano = 'fundamental_2'
       else if (planoRaw.includes('semi')) plano = 'semi_integral'
       else if (planoRaw.includes('integ')) plano = 'integral'
 
+      const mealValue = (
+        rowObj['alimentacao_adicional'] ||
+        rowObj['alimentação adicional'] ||
+        ''
+      ).toLowerCase()
       const isMeals =
-        (rowObj['alimentacao_adicional'] || '').toLowerCase() === 'sim' ||
-        (rowObj['alimentacao_adicional'] || '').toLowerCase() === 'true'
+        mealValue === 'sim' || mealValue === 'true' || mealValue === '1' || mealValue === 's'
 
       let rowStatus: 'valid' | 'warning' | 'error' = 'valid'
       if (errors.length > 0) rowStatus = 'error'
       else if (warnings.length > 0) rowStatus = 'warning'
 
       parsedRows.push({
-        index: i,
+        index: idx + 1,
         raw: rowObj,
         status: rowStatus,
         warnings,
@@ -236,10 +259,22 @@ export const Importation: React.FC = () => {
           shift: turno,
           plan: plano,
           additional_meals: isMeals,
-          father_name: rowObj['nome_pai'] || '',
-          mother_name: rowObj['nome_mae'] || '',
-          father_phone: rowObj['telefone_pai'] || '',
-          mother_phone: rowObj['telefone_mae'] || '',
+          father_name: rowObj['nome_pai'] || rowObj['nome do pai'] || rowObj['pai'] || '',
+          mother_name:
+            rowObj['nome_mae'] ||
+            rowObj['nome da mae'] ||
+            rowObj['nome da mãe'] ||
+            rowObj['mae'] ||
+            rowObj['mãe'] ||
+            '',
+          father_phone:
+            rowObj['telefone_pai'] || rowObj['telefone do pai'] || rowObj['tel_pai'] || '',
+          mother_phone:
+            rowObj['telefone_mae'] ||
+            rowObj['telefone da mae'] ||
+            rowObj['telefone da mãe'] ||
+            rowObj['tel_mae'] ||
+            '',
           family_email: email || '',
           enrollment_year: anoLetivo,
           status: 'ativo',
@@ -250,6 +285,15 @@ export const Importation: React.FC = () => {
           notes: `Importado via planilha em ${new Date().toLocaleDateString('pt-BR')}`,
         },
       })
+    })
+
+    if (parsedRows.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Arquivo sem dados válidos',
+        description: 'Não foram encontradas linhas com conteúdo no arquivo.',
+      })
+      return
     }
 
     setRows(parsedRows)
@@ -262,13 +306,57 @@ export const Importation: React.FC = () => {
     setParsing(true)
     setImportResult(null)
 
+    const fileName = uploaded.name.toLowerCase()
+    const isSpreadsheet = fileName.endsWith('.xlsx') || fileName.endsWith('.xls')
+
     const reader = new FileReader()
     reader.onload = (event) => {
-      const text = event.target?.result as string
-      parseCSVText(text)
+      try {
+        const buffer = event.target?.result as ArrayBuffer
+        let workbook: XLSX.WorkBook
+
+        if (isSpreadsheet) {
+          workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
+        } else {
+          // CSV / TXT
+          const textDecoder = new TextDecoder('utf-8')
+          const text = textDecoder.decode(buffer)
+          workbook = XLSX.read(text, { type: 'string', raw: true })
+        }
+
+        const firstSheetName = workbook.SheetNames[0]
+        if (!firstSheetName) {
+          throw new Error('Nenhuma aba encontrada no arquivo.')
+        }
+
+        const worksheet = workbook.Sheets[firstSheetName]
+        const rawJson = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, {
+          defval: '',
+          raw: false,
+        })
+
+        processRawRows(rawJson)
+      } catch (err: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Erro ao ler arquivo',
+          description: err.message || 'Não foi possível ler a planilha.',
+        })
+      } finally {
+        setParsing(false)
+      }
+    }
+
+    reader.onerror = () => {
+      toast({
+        variant: 'destructive',
+        title: 'Erro na leitura do arquivo',
+        description: 'Não foi possível abrir o arquivo selecionado.',
+      })
       setParsing(false)
     }
-    reader.readAsText(uploaded)
+
+    reader.readAsArrayBuffer(uploaded)
   }
 
   const handleImport = async () => {
@@ -326,8 +414,8 @@ export const Importation: React.FC = () => {
             <span>Módulo 8 — Importação de Alunos & Base Escolar</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Importe dados legados da escola via planilha CSV com validação de consistência e
-            alocação automática
+            Importe dados legados da escola via planilha Excel (.xlsx, .xls) ou CSV com validação de
+            consistência e alocação automática
           </p>
         </div>
 
@@ -337,7 +425,7 @@ export const Importation: React.FC = () => {
           className="h-9 text-xs border-teal-200 text-teal-800 hover:bg-teal-50 font-semibold rounded-xl flex items-center gap-2 shadow-2xs"
         >
           <Download className="w-4 h-4 text-teal-600" />
-          <span>Baixar Planilha Modelo CSV</span>
+          <span>Baixar Modelo Excel (.xlsx)</span>
         </Button>
       </div>
 
@@ -350,7 +438,7 @@ export const Importation: React.FC = () => {
               Upload do Arquivo Preenchido
             </CardTitle>
             <CardDescription className="text-xs">
-              Selecione o arquivo CSV preenchido conforme as colunas padrão
+              Selecione o arquivo Excel (.xlsx, .xls) ou CSV preenchido conforme as colunas padrão
             </CardDescription>
           </CardHeader>
 
@@ -358,7 +446,7 @@ export const Importation: React.FC = () => {
             <label className="border-2 border-dashed border-slate-300 hover:border-teal-500 rounded-2xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer bg-slate-50/60 hover:bg-teal-50/30 transition-all">
               <input
                 type="file"
-                accept=".csv,text/csv"
+                accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                 onChange={handleFileUpload}
                 className="hidden"
               />
@@ -367,10 +455,14 @@ export const Importation: React.FC = () => {
               </div>
               <div className="text-center">
                 <span className="text-xs font-bold text-slate-800 block">
-                  {file ? file.name : 'Clique para selecionar ou arraste o arquivo CSV aqui'}
+                  {file
+                    ? file.name
+                    : parsing
+                      ? 'Lendo planilha…'
+                      : 'Clique para selecionar ou arraste o arquivo Excel (.xlsx) ou CSV aqui'}
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Suporta arquivos .CSV estruturados com cabeçalhos oficiais
+                  Suporta arquivos .xlsx, .xls e .csv (separadores , ou ;)
                 </span>
               </div>
             </label>

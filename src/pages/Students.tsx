@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
+import * as XLSX from 'xlsx'
 import {
   GraduationCap,
   Search,
@@ -207,8 +208,8 @@ export const Students: React.FC = () => {
     })
   }, [students, searchQuery, filterGrade, filterShift, filterStatus, filterPlan, filterOverride])
 
-  // Export CSV
-  const handleExportCSV = () => {
+  // Export Excel (.xlsx)
+  const handleExportExcel = () => {
     if (filteredStudents.length === 0) {
       toast({
         title: 'Nenhum aluno para exportar',
@@ -217,62 +218,36 @@ export const Students: React.FC = () => {
       return
     }
 
-    const headers = [
-      'Nome do Aluno',
-      'Data de Nascimento',
-      'Série',
-      'Turma',
-      'Turno',
-      'Exceção por Laudo',
-      'Motivo da Exceção',
-      'Plano',
-      'Alimentação Adicional',
-      'Nome do Pai',
-      'Nome da Mãe',
-      'Telefone Pai',
-      'Telefone Mãe',
-      'E-mail Família',
-      'Ano Letivo',
-      'Status',
-    ]
+    const exportRows = filteredStudents.map((s) => ({
+      'Nome do Aluno': s.full_name,
+      'Data de Nascimento': s.date_of_birth || '',
+      Série: s.grade,
+      Turma: s.class || 'Turma A',
+      Turno: s.shift,
+      'Exceção por Laudo': s.grade_override ? 'Sim' : 'Não',
+      'Motivo da Exceção': s.grade_override_reason || '',
+      Plano: s.plan,
+      'Alimentação Adicional': s.additional_meals ? 'Sim' : 'Não',
+      'Nome do Pai': s.father_name || '',
+      'Nome da Mãe': s.mother_name || '',
+      'Telefone Pai': s.father_phone || '',
+      'Telefone Mãe': s.mother_phone || '',
+      'E-mail Família': s.family_email || '',
+      'Ano Letivo': s.enrollment_year,
+      Status: s.status,
+    }))
 
-    const rows = filteredStudents.map((s) => [
-      `"${s.full_name}"`,
-      s.date_of_birth || '',
-      `"${s.grade}"`,
-      `"${s.class || 'Turma A'}"`,
-      s.shift,
-      s.grade_override ? 'Sim' : 'Não',
-      `"${s.grade_override_reason || ''}"`,
-      s.plan,
-      s.additional_meals ? 'Sim' : 'Não',
-      `"${s.father_name || ''}"`,
-      `"${s.mother_name || ''}"`,
-      `"${s.father_phone || ''}"`,
-      `"${s.mother_phone || ''}"`,
-      `"${s.family_email || ''}"`,
-      s.enrollment_year,
-      s.status,
-    ])
+    const worksheet = XLSX.utils.json_to_sheet(exportRows)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Alunos')
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
-
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute(
-      'download',
-      `alunos_${team?.name || 'escola'}_${new Date().toISOString().split('T')[0]}.csv`,
-    )
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    const cleanTeamName = (team?.name || 'escola').toLowerCase().replace(/[^a-z0-9]/gi, '_')
+    const fileName = `alunos_${cleanTeamName}_${new Date().toISOString().split('T')[0]}.xlsx`
+    XLSX.writeFile(workbook, fileName)
 
     toast({
       title: 'Exportação concluída!',
-      description: `${filteredStudents.length} alunos exportados para CSV.`,
+      description: `${filteredStudents.length} alunos exportados para Excel (.xlsx).`,
     })
   }
 
@@ -473,12 +448,12 @@ export const Students: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <Button
-            onClick={handleExportCSV}
+            onClick={handleExportExcel}
             variant="outline"
             className="h-9 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl flex items-center gap-1.5 shadow-2xs"
           >
             <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Exportar CSV</span>
+            <span>Exportar Excel (.xlsx)</span>
           </Button>
 
           {canEditEnrollments && (
