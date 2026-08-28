@@ -109,6 +109,23 @@ export const Importation: React.FC = () => {
     XLSX.writeFile(workbook, 'modelo_importacao_alunos_nexo.xlsx')
   }
 
+  // Decode CSV text with fallback to Windows-1252 and BOM removal
+  const decodeCsvText = (buffer: ArrayBuffer): string => {
+    let text = ''
+    try {
+      const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+      text = utf8Decoder.decode(buffer)
+    } catch {
+      const winDecoder = new TextDecoder('windows-1252')
+      text = winDecoder.decode(buffer)
+    }
+    // Remove UTF-8 BOM if present
+    if (text.charCodeAt(0) === 0xfeff || text.startsWith('\uFEFF')) {
+      text = text.slice(1)
+    }
+    return text
+  }
+
   // Format date helper (handles Date objects, excel serial numbers, and string variations)
   const normalizeDate = (val: any): string => {
     if (!val) return ''
@@ -150,10 +167,15 @@ export const Importation: React.FC = () => {
     const parsedRows: ParsedStudentRow[] = []
 
     rawRows.forEach((row, idx) => {
-      // Normalize keys: trim and lowercase
+      // Normalize keys: trim, lowercase and remove accents
       const rowObj: Record<string, string> = {}
       Object.keys(row).forEach((k) => {
-        const cleanKey = k.trim().toLowerCase().replace(/["']/g, '')
+        const cleanKey = k
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/["']/g, '')
         const val = row[k]
         rowObj[cleanKey] = val !== undefined && val !== null ? String(val).trim() : ''
       })
@@ -306,21 +328,23 @@ export const Importation: React.FC = () => {
     setParsing(true)
     setImportResult(null)
 
-    const fileName = uploaded.name.toLowerCase()
-    const isSpreadsheet = fileName.endsWith('.xlsx') || fileName.endsWith('.xls')
-
     const reader = new FileReader()
     reader.onload = (event) => {
       try {
         const buffer = event.target?.result as ArrayBuffer
+        const bytes = new Uint8Array(buffer)
+
+        // Detect file type by content signature (magic bytes):
+        // 0x50 0x4B (PK = ZIP archive for .xlsx/.xls openxml or compound)
+        const isZipSpreadsheet = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b
+
         let workbook: XLSX.WorkBook
 
-        if (isSpreadsheet) {
+        if (isZipSpreadsheet) {
           workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
         } else {
-          // CSV / TXT
-          const textDecoder = new TextDecoder('utf-8')
-          const text = textDecoder.decode(buffer)
+          // CSV / TXT / Legacy text
+          const text = decodeCsvText(buffer)
           workbook = XLSX.read(text, { type: 'string', raw: true })
         }
 
