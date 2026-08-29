@@ -429,10 +429,18 @@ export const FoundingFamilies: React.FC = () => {
       const payload = validOnes.map((r) => r.data!)
       const res = await foundingFamiliesService.importBatch(team.id, payload)
 
-      toast({
-        title: 'Importação concluída!',
-        description: `${res.success} famílias fundadoras importadas com sucesso.`,
-      })
+      if (res.errors > 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Importação concluída com avisos',
+          description: `${res.success} importados • ${res.errors} não importados.`,
+        })
+      } else {
+        toast({
+          title: 'Importação concluída!',
+          description: `${res.success} famílias fundadoras importadas com sucesso.`,
+        })
+      }
 
       setImportModalOpen(false)
       setImportRows([])

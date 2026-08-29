@@ -71,6 +71,10 @@ export const Importation: React.FC = () => {
   const [parsing, setParsing] = useState(false)
   const [rows, setRows] = useState<ParsedStudentRow[]>([])
   const [importing, setImporting] = useState(false)
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number }>({
+    current: 0,
+    total: 0,
+  })
   const [importResult, setImportResult] = useState<{
     success: number
     warnings: number
@@ -452,23 +456,36 @@ export const Importation: React.FC = () => {
     }
 
     setImporting(true)
-    try {
-      const payload = validRows.map((r) => r.studentData!)
-      const res = await studentService.importBatch(team.id, payload)
+    const payload = validRows.map((r) => r.studentData!)
+    setImportProgress({ current: 0, total: payload.length })
 
-      const warningCount = rows.filter((r) => r.status === 'warning').length
-      const errorCount = rows.filter((r) => r.status === 'error').length
+    try {
+      const res = await studentService.importBatch(team.id, payload, (current, total) => {
+        setImportProgress({ current, total })
+      })
+
+      const invalidRowsCount = rows.filter((r) => r.status === 'error').length
+      const warningRowsCount = rows.filter((r) => r.status === 'warning').length
+      const totalErrors = res.errors + invalidRowsCount
 
       setImportResult({
         success: res.success,
-        warnings: warningCount,
-        errors: errorCount,
+        warnings: warningRowsCount,
+        errors: totalErrors,
       })
 
-      toast({
-        title: 'Importação concluída!',
-        description: `${res.success} alunos importados com sucesso.`,
-      })
+      if (res.errors > 0 || invalidRowsCount > 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Importação concluída com avisos',
+          description: `${res.success} importados • ${totalErrors} não importados (${res.errors} falha(s) no salvamento, ${invalidRowsCount} linha(s) com erro na planilha).`,
+        })
+      } else {
+        toast({
+          title: 'Importação concluída!',
+          description: `${res.success} alunos importados com sucesso.`,
+        })
+      }
       loadCounts()
     } catch (err: any) {
       toast({
@@ -677,7 +694,7 @@ export const Importation: React.FC = () => {
               >
                 <span>
                   {importing
-                    ? 'Importando…'
+                    ? `Importando… (${importProgress.current}/${importProgress.total})`
                     : `Importar ${validCount + warningCount} Alunos Válidos`}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -813,22 +830,53 @@ export const Importation: React.FC = () => {
         </div>
       )}
 
-      {/* Success Completion Box */}
+      {/* Completion Box */}
       {importResult && (
-        <Card className="rounded-2xl border-emerald-200 bg-emerald-50/50 shadow-xs">
+        <Card
+          className={`rounded-2xl shadow-xs ${
+            importResult.errors > 0
+              ? 'border-amber-200 bg-amber-50/40'
+              : 'border-emerald-200 bg-emerald-50/50'
+          }`}
+        >
           <CardContent className="p-6 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-8 h-8" />
+            <div
+              className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto ${
+                importResult.errors > 0
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
+              {importResult.errors > 0 ? (
+                <AlertTriangle className="w-8 h-8" />
+              ) : (
+                <CheckCircle2 className="w-8 h-8" />
+              )}
             </div>
 
             <div>
-              <h2 className="text-lg font-bold text-emerald-950">
-                Importação Processada com Sucesso!
+              <h2
+                className={`text-lg font-bold ${
+                  importResult.errors > 0 ? 'text-amber-950' : 'text-emerald-950'
+                }`}
+              >
+                {importResult.errors > 0
+                  ? 'Importação Concluída com Alertas'
+                  : 'Importação Processada com Sucesso!'}
               </h2>
-              <p className="text-xs text-emerald-800 mt-1 max-w-md mx-auto">
-                <strong>{importResult.success} alunos</strong> foram importados com sucesso para a
-                base oficial da escola. {importResult.warnings} com avisos mantidos e{' '}
-                {importResult.errors} ignorados por inconsistências.
+              <p
+                className={`text-xs mt-1 max-w-md mx-auto ${
+                  importResult.errors > 0 ? 'text-amber-900' : 'text-emerald-800'
+                }`}
+              >
+                <strong>{importResult.success} alunos</strong> importados para a base oficial da
+                escola.
+                {importResult.warnings > 0 && ` ${importResult.warnings} com avisos mantidos.`}
+                {importResult.errors > 0 && (
+                  <span className="block mt-1 font-semibold text-rose-700">
+                    {importResult.errors} registro(s) não puderam ser importados.
+                  </span>
+                )}
               </p>
             </div>
 

@@ -39,6 +39,47 @@ export function getPocketBaseFileUrl(
   return `${import.meta.env.VITE_POCKETBASE_URL}/api/files/${collectionIdOrName}/${recordId}/${filename}`
 }
 
+/**
+ * Executes a record creation in PocketBase with rate-limit throttling and exponential backoff on HTTP 429.
+ * @param collectionName Name of the PocketBase collection
+ * @param data Payload to create
+ * @param delayMs Normal inter-request throttle delay (defaults to 180ms)
+ * @param maxRetries Maximum number of retries on 429 Too Many Requests
+ */
+async function createRecordWithThrottleAndRetry<T = any>(
+  collectionName: string,
+  data: Record<string, any>,
+  delayMs = 180,
+  maxRetries = 3,
+): Promise<T> {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  let attempt = 0
+  while (true) {
+    try {
+      const record = await pb.collection(collectionName).create<T>(data)
+      if (delayMs > 0) {
+        await wait(delayMs)
+      }
+      return record
+    } catch (err: any) {
+      const status =
+        err?.status || err?.response?.status || (err?.message?.includes('429') ? 429 : 0)
+      if (status === 429 && attempt < maxRetries) {
+        attempt++
+        // Backoff: 800ms, 1600ms, 3200ms
+        const backoffMs = 800 * Math.pow(2, attempt - 1)
+        console.warn(
+          `[${collectionName}] Rate limit (429) detectado. Aguardando ${backoffMs}ms antes da tentativa ${attempt}/${maxRetries}...`,
+        )
+        await wait(backoffMs)
+        continue
+      }
+      throw err
+    }
+  }
+}
+
 // --- AUTH & USERS ---
 export const authService = {
   getCurrentUser(): User | null {
@@ -873,20 +914,29 @@ export const studentService = {
   async importBatch(
     teamId: string,
     studentsList: Partial<Student>[],
+    onProgress?: (processed: number, total: number) => void,
   ): Promise<{ success: number; errors: number }> {
     let success = 0
     let errors = 0
+    let processed = 0
     for (const item of studentsList) {
       try {
-        await pb.collection('students').create({
-          ...item,
-          team: teamId,
-        })
+        await createRecordWithThrottleAndRetry(
+          'students',
+          {
+            ...item,
+            team: teamId,
+          },
+          180,
+          3,
+        )
         success++
       } catch (err) {
         console.error('Error importing single student:', err)
         errors++
       }
+      processed++
+      onProgress?.(processed, studentsList.length)
     }
     return { success, errors }
   },
@@ -989,20 +1039,29 @@ export const foundingFamiliesService = {
   async importBatch(
     teamId: string,
     familiesList: Partial<FoundingFamily>[],
+    onProgress?: (processed: number, total: number) => void,
   ): Promise<{ success: number; errors: number }> {
     let success = 0
     let errors = 0
+    let processed = 0
     for (const item of familiesList) {
       try {
-        await pb.collection('founding_families').create({
-          ...item,
-          team: teamId,
-        })
+        await createRecordWithThrottleAndRetry(
+          'founding_families',
+          {
+            ...item,
+            team: teamId,
+          },
+          180,
+          3,
+        )
         success++
       } catch (err) {
         console.error('Error importing founding family:', err)
         errors++
       }
+      processed++
+      onProgress?.(processed, familiesList.length)
     }
     return { success, errors }
   },
@@ -1053,20 +1112,29 @@ export const birthdaysService = {
   async importBatch(
     teamId: string,
     birthdaysList: Partial<BirthdayRecord>[],
+    onProgress?: (processed: number, total: number) => void,
   ): Promise<{ success: number; errors: number }> {
     let success = 0
     let errors = 0
+    let processed = 0
     for (const item of birthdaysList) {
       try {
-        await pb.collection('birthdays').create({
-          ...item,
-          team: teamId,
-        })
+        await createRecordWithThrottleAndRetry(
+          'birthdays',
+          {
+            ...item,
+            team: teamId,
+          },
+          180,
+          3,
+        )
         success++
       } catch (err) {
         console.error('Error importing birthday record:', err)
         errors++
       }
+      processed++
+      onProgress?.(processed, birthdaysList.length)
     }
     return { success, errors }
   },
