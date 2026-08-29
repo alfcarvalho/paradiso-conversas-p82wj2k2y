@@ -516,6 +516,30 @@ export const REQUIRED_ENROLLMENT_DOCS = [
   { key: 'foto_3x4', label: 'Foto 3x4' },
 ] as const
 
+export interface RdContact {
+  id: string
+  name: string
+  phone: string
+  email: string
+  address: string
+  city: string
+  state: string
+  zip: string
+  company: string
+  role: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface RdContactsResponse {
+  success: boolean
+  total: number
+  count: number
+  contacts: RdContact[]
+  error?: string
+  details?: string
+}
+
 export const ROLE_INFO: Record<
   UserRole,
   { label: string; badgeColor: string; description: string }

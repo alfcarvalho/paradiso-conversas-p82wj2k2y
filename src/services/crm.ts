@@ -393,6 +393,120 @@ export const stageService = {
 
 // --- DEALS ---
 export const dealService = {
+  async importRdContacts(
+    teamId: string,
+    contacts: Array<{
+      name?: string
+      phone?: string
+      email?: string
+      address?: string
+      city?: string
+      state?: string
+      zip?: string
+      company?: string
+      role?: string
+    }>,
+    stageId: string,
+    onProgress?: (current: number, total: number) => void,
+  ): Promise<{ imported: number; skipped: number; errors: number }> {
+    let imported = 0
+    let skipped = 0
+    let errors = 0
+    let processed = 0
+
+    // Deduplication set: normalized phone digits of existing deals for this team
+    const existingPhoneSet = new Set<string>()
+    try {
+      const existingDeals = await pb.collection('deals').getFullList<{ contact_phone?: string }>({
+        filter: `team = '${teamId}'`,
+        fields: 'contact_phone',
+      })
+      for (const d of existingDeals) {
+        const digits = normalizeCrmPhone(d.contact_phone)
+        if (digits) {
+          // Normalize to last 8 or 9 digits or full digits for matching
+          existingPhoneSet.add(digits)
+          if (digits.length >= 10) {
+            existingPhoneSet.add(digits.slice(-9))
+            existingPhoneSet.add(digits.slice(-8))
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar negócios existentes para deduplicação RD:', err)
+    }
+
+    const now = new Date().toISOString()
+
+    for (const c of contacts) {
+      const rawPhone = c.phone || ''
+      const digits = normalizeCrmPhone(rawPhone)
+
+      const isDuplicate =
+        Boolean(digits) &&
+        (existingPhoneSet.has(digits) ||
+          (digits.length >= 10 && existingPhoneSet.has(digits.slice(-9))) ||
+          (digits.length >= 10 && existingPhoneSet.has(digits.slice(-8))))
+
+      if (isDuplicate) {
+        skipped++
+        processed++
+        onProgress?.(processed, contacts.length)
+        continue
+      }
+
+      // Build deal record
+      const contactName = (c.name || 'Contato RD Conversas').trim()
+      const title = `Família ${contactName}`
+      const fullAddressParts = [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ')
+      const extraNotes = [
+        'Importado do RD Conversas',
+        c.company ? `Empresa: ${c.company}` : '',
+        c.role ? `Cargo: ${c.role}` : '',
+        fullAddressParts ? `Endereço: ${fullAddressParts}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ')
+
+      try {
+        await createRecordWithThrottleAndRetry(
+          'deals',
+          {
+            team: teamId,
+            title: title,
+            contact_name: contactName,
+            contact_phone: rawPhone,
+            contact_email: c.email || '',
+            company: c.company || '',
+            stage: stageId,
+            origin: 'outro',
+            notes: extraNotes,
+            last_activity_at: now,
+          },
+          180,
+          3,
+        )
+
+        if (digits) {
+          existingPhoneSet.add(digits)
+          if (digits.length >= 10) {
+            existingPhoneSet.add(digits.slice(-9))
+            existingPhoneSet.add(digits.slice(-8))
+          }
+        }
+        imported++
+      } catch (err) {
+        console.error('Erro ao importar contato RD para deal:', err)
+        errors++
+      }
+
+      processed++
+      onProgress?.(processed, contacts.length)
+    }
+
+    return { imported, skipped, errors }
+  },
+
   async getDeals(teamId: string): Promise<Deal[]> {
     return await pb.collection('deals').getFullList<Deal>({
       filter: `team = '${teamId}'`,
@@ -908,6 +1022,36 @@ export const rdConversasService = {
       },
     )
     return await res.json()
+  },
+
+  async getContacts(): Promise<{
+    total: number
+    count: number
+    contacts: import('@/types/crm').RdContact[]
+  }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/rd-conversas/contacts`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: pb.authStore.token,
+        },
+      },
+    )
+    const data = await res.json()
+    if (!res.ok || data.success === false) {
+      const errorMsg = data?.error || 'Falha ao buscar contatos do RD Station Conversas'
+      const err = new Error(errorMsg) as Error & {
+        code?: string
+        details?: string
+        statusCode?: number
+      }
+      err.code = data?.code
+      err.details = data?.details
+      err.statusCode = res.status
+      throw err
+    }
+    return data
   },
 
   async sendMessage(payload: RdConversasSendPayload): Promise<RdConversasSendResponse> {

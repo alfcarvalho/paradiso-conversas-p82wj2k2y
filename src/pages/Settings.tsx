@@ -27,10 +27,31 @@ import {
   teamService,
   schoolStructureService,
   rdConversasService,
+  dealService,
   getPocketBaseFileUrl,
 } from '@/services/crm'
 import type { RdConversasStatusResponse } from '@/services/crm'
-import { MessageSquare, RefreshCw, ShieldCheck, CheckCircle, XCircle } from 'lucide-react'
+import type { RdContact } from '@/types/crm'
+import * as XLSX from 'xlsx'
+import {
+  MessageSquare,
+  RefreshCw,
+  ShieldCheck,
+  CheckCircle,
+  XCircle,
+  Users,
+  Download,
+  UserPlus,
+  Search,
+  CheckSquare,
+  Square,
+  Building2,
+  Mail,
+  Phone,
+  MapPin,
+  Briefcase,
+  Sparkles as SparklesIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -95,6 +116,17 @@ export const Settings: React.FC = () => {
     'Olá! Mensagem de teste enviada pelo Nexo CRM via RD Station Conversas.',
   )
 
+  // Tab 5: RD Contacts Download & Import
+  const [rdContacts, setRdContacts] = useState<RdContact[]>([])
+  const [loadingRdContacts, setLoadingRdContacts] = useState(false)
+  const [hasFetchedContacts, setHasFetchedContacts] = useState(false)
+  const [contactsSearchTerm, setContactsSearchTerm] = useState('')
+  const [selectedContactIds, setSelectedContactIds] = useState<Set<string>>(new Set())
+  const [importingDeals, setImportingDeals] = useState(false)
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(
+    null,
+  )
+
   const checkRdStatus = async () => {
     setLoadingRdStatus(true)
     try {
@@ -108,6 +140,174 @@ export const Settings: React.FC = () => {
       })
     } finally {
       setLoadingRdStatus(false)
+    }
+  }
+
+  // Fetch RD Contacts from Backend Endpoint
+  const handleFetchRdContacts = async () => {
+    setLoadingRdContacts(true)
+    try {
+      const res = await rdConversasService.getContacts()
+      const list = res.contacts || []
+      setRdContacts(list)
+      setHasFetchedContacts(true)
+      // Select all by default
+      setSelectedContactIds(new Set(list.map((c) => c.id)))
+      toast({
+        title: 'Contatos sincronizados! 👥',
+        description: `${list.length} contatos encontrados no RD Station Conversas.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao buscar contatos RD:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao buscar contatos',
+        description:
+          err.message ||
+          'Não foi possível obter os contatos do RD Conversas. Verifique a chave de API.',
+      })
+    } finally {
+      setLoadingRdContacts(false)
+    }
+  }
+
+  // Toggle selection for a single contact
+  const handleToggleSelectContact = (id: string) => {
+    setSelectedContactIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  // Toggle select all filtered
+  const handleToggleSelectAll = (filteredList: RdContact[]) => {
+    const allFilteredSelected = filteredList.every((c) => selectedContactIds.has(c.id))
+    if (allFilteredSelected) {
+      setSelectedContactIds((prev) => {
+        const next = new Set(prev)
+        filteredList.forEach((c) => next.delete(c.id))
+        return next
+      })
+    } else {
+      setSelectedContactIds((prev) => {
+        const next = new Set(prev)
+        filteredList.forEach((c) => next.add(c.id))
+        return next
+      })
+    }
+  }
+
+  // Export RD Contacts to Excel (.xlsx)
+  const handleExportExcel = () => {
+    const listToExport =
+      selectedContactIds.size > 0
+        ? rdContacts.filter((c) => selectedContactIds.has(c.id))
+        : rdContacts
+
+    if (listToExport.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum contato para exportar',
+        description: 'Busque os contatos ou selecione pelo menos um contato para exportar.',
+      })
+      return
+    }
+
+    const rows = listToExport.map((c) => ({
+      Nome: c.name || '',
+      Celular: c.phone || '',
+      'E-mail': c.email || '',
+      Endereço: c.address || '',
+      Cidade: c.city || '',
+      Estado: c.state || '',
+      CEP: c.zip || '',
+      Empresa: c.company || '',
+      Cargo: c.role || '',
+    }))
+
+    const worksheet = XLSX.utils.json_to_sheet(rows)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Contatos RD')
+
+    const dateStr = new Date().toISOString().split('T')[0]
+    const fileName = `contatos_rd_conversas_${dateStr}.xlsx`
+    XLSX.writeFile(workbook, fileName)
+
+    toast({
+      title: 'Planilha Excel gerada! 📊',
+      description: `${listToExport.length} contatos exportados com sucesso para ${fileName}.`,
+    })
+  }
+
+  // Import selected RD Contacts into CRM Deals
+  const handleImportToCrm = async () => {
+    if (!team) return
+
+    const contactsToImport =
+      selectedContactIds.size > 0
+        ? rdContacts.filter((c) => selectedContactIds.has(c.id))
+        : rdContacts
+
+    if (contactsToImport.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum contato selecionado',
+        description: 'Selecione pelo menos um contato para importar para o CRM.',
+      })
+      return
+    }
+
+    // Resolve initial stage: "Contato" or first stage
+    const sortedStages = [...stages].sort((a, b) => a.position - b.position)
+    const initialStage =
+      sortedStages.find((s) => {
+        const nameLower = s.name.toLowerCase()
+        return (
+          nameLower.includes('contato') ||
+          nameLower.includes('inicial') ||
+          nameLower.includes('lead') ||
+          nameLower.includes('primeiro')
+        )
+      }) || sortedStages[0]
+
+    if (!initialStage) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhuma etapa de funil encontrada',
+        description: 'Cadastre ao menos uma etapa de funil antes de importar.',
+      })
+      return
+    }
+
+    setImportingDeals(true)
+    setImportProgress({ current: 0, total: contactsToImport.length })
+
+    try {
+      const result = await dealService.importRdContacts(
+        team.id,
+        contactsToImport,
+        initialStage.id,
+        (current, total) => {
+          setImportProgress({ current, total })
+        },
+      )
+
+      toast({
+        title: 'Importação concluída com sucesso! 🚀',
+        description: `${result.imported} importados • ${result.skipped} duplicados ignorados${result.errors > 0 ? ` • ${result.errors} com erro` : ''}.`,
+      })
+    } catch (err: any) {
+      console.error('Erro na importação de contatos:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro durante a importação',
+        description: err.message || 'Falha ao importar contatos para o CRM.',
+      })
+    } finally {
+      setImportingDeals(false)
+      setImportProgress(null)
     }
   }
 
@@ -597,6 +797,13 @@ export const Settings: React.FC = () => {
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span>WhatsApp RD Conversas</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="rdcontacts"
+            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Contatos RD</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1155,6 +1362,325 @@ export const Settings: React.FC = () => {
                     )
                   })}
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 5: CONTATOS RD STATION CONVERSAS */}
+        <TabsContent value="rdcontacts" className="space-y-4 m-0">
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+            <CardHeader className="pb-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                  <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                    <Users className="w-5 h-5 text-teal-600" />
+                    <span>Contatos & Leads do RD Station Conversas</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Busque contatos históricos do WhatsApp/RD Conversas, visualize em tabela,
+                    exporte para Excel e importe automaticamente para a etapa "Contato" do CRM com
+                    deduplicação.
+                  </CardDescription>
+                </div>
+
+                {/* Actions Toolbar */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    onClick={handleFetchRdContacts}
+                    disabled={loadingRdContacts || importingDeals}
+                    className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${loadingRdContacts ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {loadingRdContacts ? 'Buscando contatos...' : 'Buscar contatos do RD'}
+                    </span>
+                  </Button>
+
+                  {rdContacts.length > 0 && (
+                    <>
+                      <Button
+                        variant="outline"
+                        onClick={handleExportExcel}
+                        disabled={loadingRdContacts || importingDeals}
+                        className="h-9 text-xs font-semibold text-slate-700 border-slate-300 hover:bg-slate-50 flex items-center gap-1.5 rounded-xl shadow-2xs"
+                      >
+                        <Download className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Exportar Excel (.xlsx)</span>
+                      </Button>
+
+                      {isAdmin && (
+                        <Button
+                          onClick={handleImportToCrm}
+                          disabled={
+                            loadingRdContacts ||
+                            importingDeals ||
+                            (selectedContactIds.size === 0 && rdContacts.length === 0)
+                          }
+                          className="h-9 text-xs bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-2xs"
+                        >
+                          <UserPlus className="w-3.5 h-3.5 text-teal-400" />
+                          <span>
+                            {importingDeals
+                              ? `Importando (${importProgress?.current || 0}/${importProgress?.total || 0})...`
+                              : `Importar para o CRM (${selectedContactIds.size || rdContacts.length})`}
+                          </span>
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              {/* Progress Bar when importing */}
+              {importingDeals && importProgress && (
+                <div className="p-4 bg-teal-50 rounded-2xl border border-teal-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-teal-900">
+                    <span className="flex items-center gap-1.5">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                      Importando negócios para o funil do CRM...
+                    </span>
+                    <span>
+                      {importProgress.current} de {importProgress.total} (
+                      {Math.round(
+                        (importProgress.current / Math.max(1, importProgress.total)) * 100,
+                      )}
+                      %)
+                    </span>
+                  </div>
+                  <div className="w-full bg-teal-200 h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-teal-600 h-full transition-all duration-300"
+                      style={{
+                        width: `${Math.round((importProgress.current / Math.max(1, importProgress.total)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-teal-700">
+                    Criando negócios na etapa "Contato" e verificando duplicidades por telefone.
+                  </p>
+                </div>
+              )}
+
+              {/* State 1: No fetch yet */}
+              {!hasFetchedContacts && !loadingRdContacts && (
+                <div className="p-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-teal-100 text-teal-700 flex items-center justify-center mx-auto shadow-2xs">
+                    <Users className="w-6 h-6" />
+                  </div>
+                  <div className="max-w-md mx-auto space-y-1">
+                    <h3 className="text-sm font-bold text-slate-800">
+                      Sincronize os contatos do RD Station Conversas
+                    </h3>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Clique no botão <strong>"Buscar contatos do RD"</strong> para carregar
+                      automaticamente todos os clientes e conversas registrados no WhatsApp.
+                    </p>
+                  </div>
+                  <Button
+                    onClick={handleFetchRdContacts}
+                    className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl shadow-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                    Buscar contatos agora
+                  </Button>
+                </div>
+              )}
+
+              {/* State 2: Contacts loaded */}
+              {hasFetchedContacts && (
+                <div className="space-y-4">
+                  {/* Search and Summary bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <div className="flex items-center gap-3">
+                      <div className="relative w-64">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-3 text-slate-400" />
+                        <Input
+                          value={contactsSearchTerm}
+                          onChange={(e) => setContactsSearchTerm(e.target.value)}
+                          placeholder="Buscar por nome, telefone, e-mail, cidade..."
+                          className="h-8 pl-8 text-xs bg-white rounded-lg"
+                        />
+                      </div>
+                      <span className="text-xs text-slate-600 font-medium">
+                        Total:{' '}
+                        <strong className="text-slate-900 font-bold">{rdContacts.length}</strong>{' '}
+                        contatos
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-600">
+                        Selecionados:{' '}
+                        <strong className="text-teal-700 font-bold">
+                          {selectedContactIds.size}
+                        </strong>{' '}
+                        de {rdContacts.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Filtered List */}
+                  {(() => {
+                    const term = contactsSearchTerm.toLowerCase().trim()
+                    const filtered = rdContacts.filter((c) => {
+                      if (!term) return true
+                      return (
+                        c.name.toLowerCase().includes(term) ||
+                        c.phone.toLowerCase().includes(term) ||
+                        c.email.toLowerCase().includes(term) ||
+                        c.city.toLowerCase().includes(term) ||
+                        c.state.toLowerCase().includes(term) ||
+                        c.company.toLowerCase().includes(term) ||
+                        c.role.toLowerCase().includes(term) ||
+                        c.address.toLowerCase().includes(term)
+                      )
+                    })
+
+                    const allFilteredSelected =
+                      filtered.length > 0 && filtered.every((c) => selectedContactIds.has(c.id))
+
+                    if (filtered.length === 0) {
+                      return (
+                        <div className="p-8 text-center bg-slate-50 rounded-xl text-xs text-slate-500">
+                          Nenhum contato encontrado para o termo pesquisado.
+                        </div>
+                      )
+                    }
+
+                    return (
+                      <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                        <div className="overflow-x-auto max-h-[480px]">
+                          <table className="w-full text-left text-xs text-slate-700">
+                            <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 sticky top-0 z-10">
+                              <tr>
+                                <th className="p-3 w-10 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleSelectAll(filtered)}
+                                    className="text-slate-600 hover:text-teal-700 flex items-center justify-center mx-auto"
+                                    title={
+                                      allFilteredSelected
+                                        ? 'Desmarcar todos'
+                                        : 'Selecionar todos os filtrados'
+                                    }
+                                  >
+                                    {allFilteredSelected ? (
+                                      <CheckSquare className="w-4 h-4 text-teal-600" />
+                                    ) : (
+                                      <Square className="w-4 h-4 text-slate-400" />
+                                    )}
+                                  </button>
+                                </th>
+                                <th className="p-3">Nome do Contato</th>
+                                <th className="p-3">Celular / WhatsApp</th>
+                                <th className="p-3">E-mail</th>
+                                <th className="p-3">Cidade / UF</th>
+                                <th className="p-3">Endereço</th>
+                                <th className="p-3">Empresa / Cargo</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 bg-white">
+                              {filtered.map((contact) => {
+                                const isSelected = selectedContactIds.has(contact.id)
+                                return (
+                                  <tr
+                                    key={contact.id}
+                                    onClick={() => handleToggleSelectContact(contact.id)}
+                                    className={`cursor-pointer transition-colors hover:bg-teal-50/40 ${
+                                      isSelected ? 'bg-teal-50/20' : ''
+                                    }`}
+                                  >
+                                    <td
+                                      className="p-3 text-center"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        handleToggleSelectContact(contact.id)
+                                      }}
+                                    >
+                                      {isSelected ? (
+                                        <CheckSquare className="w-4 h-4 text-teal-600 mx-auto" />
+                                      ) : (
+                                        <Square className="w-4 h-4 text-slate-300 mx-auto" />
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                                        <span>{contact.name || 'Sem nome'}</span>
+                                      </div>
+                                    </td>
+                                    <td className="p-3">
+                                      {contact.phone ? (
+                                        <span className="font-mono text-[11px] text-slate-700 flex items-center gap-1">
+                                          <Phone className="w-3 h-3 text-teal-600" />
+                                          {contact.phone}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400 italic text-[11px]">—</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      {contact.email ? (
+                                        <span className="text-slate-600 flex items-center gap-1 truncate max-w-[180px]">
+                                          <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                                          {contact.email}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400 italic text-[11px]">—</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      {contact.city || contact.state ? (
+                                        <span className="flex items-center gap-1 text-slate-700">
+                                          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                          {[contact.city, contact.state]
+                                            .filter(Boolean)
+                                            .join(' / ')}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400 italic text-[11px]">—</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      <span
+                                        className="text-slate-600 truncate max-w-[200px] block text-[11px]"
+                                        title={contact.address}
+                                      >
+                                        {contact.address || '—'}
+                                      </span>
+                                    </td>
+                                    <td className="p-3">
+                                      {contact.company || contact.role ? (
+                                        <div className="text-[11px]">
+                                          {contact.company && (
+                                            <span className="font-medium text-slate-800 block">
+                                              {contact.company}
+                                            </span>
+                                          )}
+                                          {contact.role && (
+                                            <span className="text-slate-500 block">
+                                              {contact.role}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="text-slate-400 italic text-[11px]">—</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
