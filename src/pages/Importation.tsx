@@ -12,9 +12,27 @@ import {
   Info,
   RotateCcw,
   GraduationCap,
+  Trash2,
+  Crown,
+  Cake,
+  RefreshCw,
+  Layers,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { studentService, schoolStructureService } from '@/services/crm'
+import {
+  studentService,
+  schoolStructureService,
+  foundingFamiliesService,
+  birthdaysService,
+} from '@/services/crm'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import {
   calculateGradeFromDob,
   type Student,
@@ -59,12 +77,50 @@ export const Importation: React.FC = () => {
     errors: number
   } | null>(null)
 
+  // Counts for imported data management
+  const [counts, setCounts] = useState<{
+    students: number
+    foundingFamilies: number
+    birthdays: number
+  }>({
+    students: 0,
+    foundingFamilies: 0,
+    birthdays: 0,
+  })
+  const [loadingCounts, setLoadingCounts] = useState(false)
+
+  // Clear data confirmation modal
+  const [deleteModalCategory, setDeleteModalCategory] = useState<
+    'students' | 'founding_families' | 'birthdays' | null
+  >(null)
+  const [clearing, setClearing] = useState(false)
+
+  const loadCounts = async () => {
+    if (!team) return
+    setLoadingCounts(true)
+    try {
+      const [stCount, ffCount, bdCount] = await Promise.all([
+        studentService.countByTeam(team.id).catch(() => 0),
+        foundingFamiliesService.countByTeam(team.id).catch(() => 0),
+        birthdaysService.countByTeam(team.id).catch(() => 0),
+      ])
+      setCounts({
+        students: stCount,
+        foundingFamilies: ffCount,
+        birthdays: bdCount,
+      })
+    } finally {
+      setLoadingCounts(false)
+    }
+  }
+
   useEffect(() => {
     if (team) {
       schoolStructureService
         .getGradesByTeam(team.id)
         .then((gr) => setGrades(gr))
         .catch(() => {})
+      loadCounts()
     }
   }, [team?.id])
 
@@ -413,6 +469,7 @@ export const Importation: React.FC = () => {
         title: 'Importação concluída!',
         description: `${res.success} alunos importados com sucesso.`,
       })
+      loadCounts()
     } catch (err: any) {
       toast({
         variant: 'destructive',
@@ -421,6 +478,79 @@ export const Importation: React.FC = () => {
       })
     } finally {
       setImporting(false)
+    }
+  }
+
+  const handleConfirmDeleteAll = async () => {
+    if (!team || !deleteModalCategory) return
+    setClearing(true)
+    try {
+      let countDeleted = 0
+      if (deleteModalCategory === 'students') {
+        const res = await studentService.deleteAllByTeam(team.id)
+        countDeleted = res.deleted
+        toast({
+          title: 'Base de alunos apagada',
+          description: `${countDeleted} registro(s) de alunos excluídos com sucesso.`,
+        })
+      } else if (deleteModalCategory === 'founding_families') {
+        const res = await foundingFamiliesService.deleteAllByTeam(team.id)
+        countDeleted = res.deleted
+        toast({
+          title: 'Famílias fundadoras apagadas',
+          description: `${countDeleted} registro(s) de famílias fundadoras excluídos com sucesso.`,
+        })
+      } else if (deleteModalCategory === 'birthdays') {
+        const res = await birthdaysService.deleteAllByTeam(team.id)
+        countDeleted = res.deleted
+        toast({
+          title: 'Base de aniversários apagada',
+          description: `${countDeleted} registro(s) de aniversários excluídos com sucesso.`,
+        })
+      }
+      setDeleteModalCategory(null)
+      await loadCounts()
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao apagar dados',
+        description: err.message || 'Falha ao processar a exclusão dos registros.',
+      })
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  const getDeleteModalInfo = () => {
+    switch (deleteModalCategory) {
+      case 'students':
+        return {
+          title: 'Excluir todos os Alunos',
+          count: counts.students,
+          description: `Tem certeza que deseja apagar todos os ${counts.students} aluno(s) cadastrados na sua escola? Todos os dados pedagógicos, séries e vínculos serão removidos permanentemente. Esta ação não pode ser desfeita.`,
+          btnLabel: 'Excluir todos os alunos',
+        }
+      case 'founding_families':
+        return {
+          title: 'Excluir todas as Famílias Fundadoras',
+          count: counts.foundingFamilies,
+          description: `Tem certeza que deseja apagar todas as ${counts.foundingFamilies} família(s) fundadora(s) cadastradas no seu time? Os tiers e dados de contato associados serão excluídos permanentemente. Esta ação não pode ser desfeita.`,
+          btnLabel: 'Excluir todas as famílias',
+        }
+      case 'birthdays':
+        return {
+          title: 'Excluir todos os Aniversários',
+          count: counts.birthdays,
+          description: `Tem certeza que deseja apagar todos os ${counts.birthdays} aniversariante(s) cadastrados no seu time? Esta ação não pode ser desfeita.`,
+          btnLabel: 'Excluir todos os aniversários',
+        }
+      default:
+        return {
+          title: 'Confirmar exclusão',
+          count: 0,
+          description: 'Tem certeza? Esta ação não pode ser desfeita.',
+          btnLabel: 'Excluir',
+        }
     }
   }
 
@@ -726,6 +856,237 @@ export const Importation: React.FC = () => {
           </CardContent>
         </Card>
       )}
+
+      {/* Seção: Gerenciar dados importados */}
+      <div className="space-y-4 pt-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/80 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
+              <Layers className="w-4 h-4 text-teal-600" />
+              <span>Gerenciar dados importados</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Consulte a quantidade de registros por base e limpe dados importados do seu time de
+              uma vez quando necessário
+            </p>
+          </div>
+
+          <Button
+            onClick={loadCounts}
+            disabled={loadingCounts}
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs text-slate-600 hover:text-slate-900 font-medium self-start sm:self-auto"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loadingCounts ? 'animate-spin' : ''}`} />
+            <span>Atualizar contagens</span>
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Card Alunos */}
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs hover:border-teal-200 transition-all flex flex-col justify-between">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200/60 text-teal-700 flex items-center justify-center">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                  Coleção students
+                </span>
+              </div>
+              <CardTitle className="text-sm font-bold text-slate-900 mt-2">
+                Alunos Matriculados
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Base oficial de alunos importados ou cadastrados na escola
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-4 pt-0">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
+                <span className="text-xs text-slate-600 font-medium">Registros no seu time:</span>
+                <span className="text-lg font-black text-slate-900">
+                  {loadingCounts ? '…' : counts.students}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => navigate('/alunos')}
+                  variant="outline"
+                  size="sm"
+                  className="flex-1 h-8 text-xs text-slate-700 font-semibold"
+                >
+                  Ver alunos
+                </Button>
+                <Button
+                  onClick={() => setDeleteModalCategory('students')}
+                  disabled={counts.students === 0 || loadingCounts}
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300 font-semibold flex items-center gap-1.5"
+                  title="Excluir todos os alunos da base"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Limpar base</span>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card Famílias Fundadoras */}
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs hover:border-amber-200 transition-all flex flex-col justify-between">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/60 text-amber-600 flex items-center justify-center">
+                  <Crown className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                  Coleção founding_families
+                </span>
+              </div>
+              <CardTitle className="text-sm font-bold text-slate-900 mt-2">
+                Famílias Fundadoras
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Pioneiros com tiers e descontos contratuais cadastrados
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-4 pt-0">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
+                <span className="text-xs text-slate-600 font-medium">Registros no seu time:</span>
+                <span className="text-lg font-black text-slate-900">
+                  {loadingCounts ? '…' : counts.foundingFamilies}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => navigate('/familias-fundadoras')}
+                  variant="outline"
+                  size="sm"
+                  className="flex-1 h-8 text-xs text-slate-700 font-semibold"
+                >
+                  Ver famílias
+                </Button>
+                <Button
+                  onClick={() => setDeleteModalCategory('founding_families')}
+                  disabled={counts.foundingFamilies === 0 || loadingCounts}
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300 font-semibold flex items-center gap-1.5"
+                  title="Excluir todas as famílias fundadoras da base"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Limpar base</span>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card Aniversários */}
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs hover:border-pink-200 transition-all flex flex-col justify-between">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-pink-50 border border-pink-200/60 text-pink-600 flex items-center justify-center">
+                  <Cake className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                  Coleção birthdays
+                </span>
+              </div>
+              <CardTitle className="text-sm font-bold text-slate-900 mt-2">
+                Central de Aniversários
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Calendário e registros para felicitações escolares
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-4 pt-0">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
+                <span className="text-xs text-slate-600 font-medium">Registros no seu time:</span>
+                <span className="text-lg font-black text-slate-900">
+                  {loadingCounts ? '…' : counts.birthdays}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => navigate('/aniversarios')}
+                  variant="outline"
+                  size="sm"
+                  className="flex-1 h-8 text-xs text-slate-700 font-semibold"
+                >
+                  Ver aniversários
+                </Button>
+                <Button
+                  onClick={() => setDeleteModalCategory('birthdays')}
+                  disabled={counts.birthdays === 0 || loadingCounts}
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300 font-semibold flex items-center gap-1.5"
+                  title="Excluir todos os aniversariantes da base"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Limpar base</span>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Modal de Confirmação de Exclusão em Massa */}
+      <Dialog
+        open={Boolean(deleteModalCategory)}
+        onOpenChange={(open) => !open && !clearing && setDeleteModalCategory(null)}
+      >
+        <DialogContent className="max-w-md p-6 rounded-2xl shadow-2xl border-slate-200">
+          <DialogHeader className="space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              {getDeleteModalInfo().title}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 leading-relaxed">
+              {getDeleteModalInfo().description}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 text-xs text-amber-900 flex items-center gap-2">
+            <Info className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              Apenas os dados vinculados à sua escola (<strong>{team?.name || 'Seu Time'}</strong>)
+              serão excluídos.
+            </span>
+          </div>
+
+          <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={clearing}
+              onClick={() => setDeleteModalCategory(null)}
+              className="h-9 text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={clearing}
+              onClick={handleConfirmDeleteAll}
+              className="h-9 text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold flex items-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{clearing ? 'Excluindo registros…' : getDeleteModalInfo().btnLabel}</span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

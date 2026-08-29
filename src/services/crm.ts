@@ -848,6 +848,28 @@ export const studentService = {
   async deleteStudent(id: string): Promise<boolean> {
     return await pb.collection('students').delete(id)
   },
+  async countByTeam(teamId: string): Promise<number> {
+    const res = await pb.collection('students').getList(1, 1, {
+      filter: `team = '${teamId}'`,
+    })
+    return res.totalItems
+  },
+  async deleteAllByTeam(teamId: string): Promise<{ deleted: number }> {
+    const records = await pb.collection('students').getFullList<{ id: string }>({
+      filter: `team = '${teamId}'`,
+      fields: 'id',
+    })
+    let deleted = 0
+    for (const record of records) {
+      try {
+        await pb.collection('students').delete(record.id)
+        deleted++
+      } catch (err) {
+        console.error(`Erro ao excluir aluno ${record.id}:`, err)
+      }
+    }
+    return { deleted }
+  },
   async importBatch(
     teamId: string,
     studentsList: Partial<Student>[],
@@ -942,6 +964,28 @@ export const foundingFamiliesService = {
   async delete(id: string): Promise<boolean> {
     return await pb.collection('founding_families').delete(id)
   },
+  async countByTeam(teamId: string): Promise<number> {
+    const res = await pb.collection('founding_families').getList(1, 1, {
+      filter: `team = '${teamId}'`,
+    })
+    return res.totalItems
+  },
+  async deleteAllByTeam(teamId: string): Promise<{ deleted: number }> {
+    const records = await pb.collection('founding_families').getFullList<{ id: string }>({
+      filter: `team = '${teamId}'`,
+      fields: 'id',
+    })
+    let deleted = 0
+    for (const record of records) {
+      try {
+        await pb.collection('founding_families').delete(record.id)
+        deleted++
+      } catch (err) {
+        console.error(`Erro ao excluir família fundadora ${record.id}:`, err)
+      }
+    }
+    return { deleted }
+  },
   async importBatch(
     teamId: string,
     familiesList: Partial<FoundingFamily>[],
@@ -983,6 +1027,28 @@ export const birthdaysService = {
   },
   async delete(id: string): Promise<boolean> {
     return await pb.collection('birthdays').delete(id)
+  },
+  async countByTeam(teamId: string): Promise<number> {
+    const res = await pb.collection('birthdays').getList(1, 1, {
+      filter: `team = '${teamId}'`,
+    })
+    return res.totalItems
+  },
+  async deleteAllByTeam(teamId: string): Promise<{ deleted: number }> {
+    const records = await pb.collection('birthdays').getFullList<{ id: string }>({
+      filter: `team = '${teamId}'`,
+      fields: 'id',
+    })
+    let deleted = 0
+    for (const record of records) {
+      try {
+        await pb.collection('birthdays').delete(record.id)
+        deleted++
+      } catch (err) {
+        console.error(`Erro ao excluir aniversariante ${record.id}:`, err)
+      }
+    }
+    return { deleted }
   },
   async importBatch(
     teamId: string,
