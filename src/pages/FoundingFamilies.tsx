@@ -433,7 +433,12 @@ export const FoundingFamilies: React.FC = () => {
         toast({
           variant: 'destructive',
           title: 'Importação concluída com avisos',
-          description: `${res.success} importados • ${res.errors} não importados.`,
+          description: `${res.success} importados • ${res.skipped} duplicados ignorados • ${res.errors} não importados.`,
+        })
+      } else if (res.skipped > 0) {
+        toast({
+          title: 'Importação concluída com duplicados',
+          description: `${res.success} famílias fundadoras importadas • ${res.skipped} duplicadas ignoradas.`,
         })
       } else {
         toast({

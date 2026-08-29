@@ -40,6 +40,28 @@ export function getPocketBaseFileUrl(
 }
 
 /**
+ * Normaliza textos para comparação e chaves de deduplicação:
+ * Remove acentuação via NFD, passa para minúsculas, remove espaços extras e trim.
+ */
+export function normalizeCrmText(text?: string | null): string {
+  if (!text) return ''
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Normaliza número de telefone para chave de deduplicação (apenas dígitos).
+ */
+export function normalizeCrmPhone(phone?: string | null): string {
+  if (!phone) return ''
+  return phone.replace(/\D/g, '')
+}
+
+/**
  * Executes a record creation in PocketBase with rate-limit throttling and exponential backoff on HTTP 429.
  * @param collectionName Name of the PocketBase collection
  * @param data Payload to create
@@ -915,11 +937,41 @@ export const studentService = {
     teamId: string,
     studentsList: Partial<Student>[],
     onProgress?: (processed: number, total: number) => void,
-  ): Promise<{ success: number; errors: number }> {
+  ): Promise<{ success: number; skipped: number; errors: number }> {
     let success = 0
+    let skipped = 0
     let errors = 0
     let processed = 0
+
+    // Consultar registros já existentes do time para deduplicação em memória (apenas 1 request)
+    const existingSet = new Set<string>()
+    try {
+      const existing = await pb.collection('students').getFullList<{ full_name?: string }>({
+        filter: `team = '${teamId}'`,
+        fields: 'full_name',
+      })
+      for (const item of existing) {
+        const normName = normalizeCrmText(item.full_name)
+        if (normName) {
+          existingSet.add(`${normName}::${teamId}`)
+        }
+      }
+    } catch (err) {
+      console.warn('Não foi possível carregar estudantes existentes para deduplicação:', err)
+    }
+
     for (const item of studentsList) {
+      const normName = normalizeCrmText(item.full_name)
+      const dedupKey = `${normName}::${teamId}`
+
+      if (normName && existingSet.has(dedupKey)) {
+        // Registro duplicado pulado
+        skipped++
+        processed++
+        onProgress?.(processed, studentsList.length)
+        continue
+      }
+
       try {
         await createRecordWithThrottleAndRetry(
           'students',
@@ -930,6 +982,9 @@ export const studentService = {
           180,
           3,
         )
+        if (normName) {
+          existingSet.add(dedupKey)
+        }
         success++
       } catch (err) {
         console.error('Error importing single student:', err)
@@ -938,7 +993,7 @@ export const studentService = {
       processed++
       onProgress?.(processed, studentsList.length)
     }
-    return { success, errors }
+    return { success, skipped, errors }
   },
 }
 
@@ -1040,11 +1095,64 @@ export const foundingFamiliesService = {
     teamId: string,
     familiesList: Partial<FoundingFamily>[],
     onProgress?: (processed: number, total: number) => void,
-  ): Promise<{ success: number; errors: number }> {
+  ): Promise<{ success: number; skipped: number; errors: number }> {
     let success = 0
+    let skipped = 0
     let errors = 0
     let processed = 0
+
+    // Deduplicação: mother_name + mother_phone normalizados; se não houver mãe, usar father_name + father_phone
+    const existingSet = new Set<string>()
+    try {
+      const existing = await pb.collection('founding_families').getFullList<{
+        mother_name?: string
+        mother_phone?: string
+        father_name?: string
+        father_phone?: string
+      }>({
+        filter: `team = '${teamId}'`,
+        fields: 'mother_name,mother_phone,father_name,father_phone',
+      })
+      for (const item of existing) {
+        const mName = normalizeCrmText(item.mother_name)
+        const mPhone = normalizeCrmPhone(item.mother_phone)
+        const fName = normalizeCrmText(item.father_name)
+        const fPhone = normalizeCrmPhone(item.father_phone)
+
+        let key = ''
+        if (mName || mPhone) {
+          key = `m:${mName}::${mPhone}::${teamId}`
+        } else if (fName || fPhone) {
+          key = `f:${fName}::${fPhone}::${teamId}`
+        }
+        if (key) {
+          existingSet.add(key)
+        }
+      }
+    } catch (err) {
+      console.warn('Não foi possível carregar famílias existentes para deduplicação:', err)
+    }
+
     for (const item of familiesList) {
+      const mName = normalizeCrmText(item.mother_name)
+      const mPhone = normalizeCrmPhone(item.mother_phone)
+      const fName = normalizeCrmText(item.father_name)
+      const fPhone = normalizeCrmPhone(item.father_phone)
+
+      let dedupKey = ''
+      if (mName || mPhone) {
+        dedupKey = `m:${mName}::${mPhone}::${teamId}`
+      } else if (fName || fPhone) {
+        dedupKey = `f:${fName}::${fPhone}::${teamId}`
+      }
+
+      if (dedupKey && existingSet.has(dedupKey)) {
+        skipped++
+        processed++
+        onProgress?.(processed, familiesList.length)
+        continue
+      }
+
       try {
         await createRecordWithThrottleAndRetry(
           'founding_families',
@@ -1055,6 +1163,9 @@ export const foundingFamiliesService = {
           180,
           3,
         )
+        if (dedupKey) {
+          existingSet.add(dedupKey)
+        }
         success++
       } catch (err) {
         console.error('Error importing founding family:', err)
@@ -1063,7 +1174,7 @@ export const foundingFamiliesService = {
       processed++
       onProgress?.(processed, familiesList.length)
     }
-    return { success, errors }
+    return { success, skipped, errors }
   },
 }
 
@@ -1113,11 +1224,45 @@ export const birthdaysService = {
     teamId: string,
     birthdaysList: Partial<BirthdayRecord>[],
     onProgress?: (processed: number, total: number) => void,
-  ): Promise<{ success: number; errors: number }> {
+  ): Promise<{ success: number; skipped: number; errors: number }> {
     let success = 0
+    let skipped = 0
     let errors = 0
     let processed = 0
+
+    // Deduplicação: person_name + date_of_birth + team
+    const existingSet = new Set<string>()
+    try {
+      const existing = await pb.collection('birthdays').getFullList<{
+        person_name?: string
+        date_of_birth?: string
+      }>({
+        filter: `team = '${teamId}'`,
+        fields: 'person_name,date_of_birth',
+      })
+      for (const item of existing) {
+        const normName = normalizeCrmText(item.person_name)
+        const dob = (item.date_of_birth || '').split('T')[0]
+        if (normName) {
+          existingSet.add(`${normName}::${dob}::${teamId}`)
+        }
+      }
+    } catch (err) {
+      console.warn('Não foi possível carregar aniversariantes existentes para deduplicação:', err)
+    }
+
     for (const item of birthdaysList) {
+      const normName = normalizeCrmText(item.person_name)
+      const dob = (item.date_of_birth || '').split('T')[0]
+      const dedupKey = `${normName}::${dob}::${teamId}`
+
+      if (normName && existingSet.has(dedupKey)) {
+        skipped++
+        processed++
+        onProgress?.(processed, birthdaysList.length)
+        continue
+      }
+
       try {
         await createRecordWithThrottleAndRetry(
           'birthdays',
@@ -1128,6 +1273,9 @@ export const birthdaysService = {
           180,
           3,
         )
+        if (normName) {
+          existingSet.add(dedupKey)
+        }
         success++
       } catch (err) {
         console.error('Error importing birthday record:', err)
@@ -1136,7 +1284,7 @@ export const birthdaysService = {
       processed++
       onProgress?.(processed, birthdaysList.length)
     }
-    return { success, errors }
+    return { success, skipped, errors }
   },
 }
 

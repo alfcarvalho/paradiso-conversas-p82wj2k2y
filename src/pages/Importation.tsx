@@ -24,6 +24,7 @@ import {
   schoolStructureService,
   foundingFamiliesService,
   birthdaysService,
+  normalizeCrmText,
 } from '@/services/crm'
 import {
   Dialog,
@@ -41,6 +42,13 @@ import {
   type StudentPlan,
 } from '@/types/crm'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Table,
@@ -58,7 +66,94 @@ interface ParsedStudentRow {
   status: 'valid' | 'warning' | 'error'
   warnings: string[]
   errors: string[]
+  unmatchedGrade?: boolean
+  unmatchedClass?: boolean
   studentData?: Partial<Student>
+}
+
+/**
+ * Normaliza textos de séries e turmas para comparação (1 <-> I, 2 <-> II, 3 <-> III, 4 <-> IV, 5 <-> V)
+ */
+function normalizeStructureName(str?: string | null): string {
+  if (!str) return ''
+  let normalized = str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[º°ª]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  // Mapear números arábicos no infantil para romano
+  normalized = normalized.replace(/\binfantil\s*([1-5])\b/g, (_, num) => {
+    const roman = ['i', 'ii', 'iii', 'iv', 'v'][parseInt(num, 10) - 1]
+    return `infantil ${roman}`
+  })
+
+  // Mapear 1 ano fundamental -> 1 ano
+  normalized = normalized.replace(/\bdo fundamental\b/g, 'fundamental')
+  return normalized
+}
+
+/**
+ * Tenta encontrar uma série cadastrada no time compatível com o texto da planilha
+ */
+function matchGradeWithTeam(rawGrade: string, teamGrades: SchoolGrade[]): SchoolGrade | null {
+  if (!rawGrade || teamGrades.length === 0) return null
+
+  // 1. Match exato
+  const exact = teamGrades.find(
+    (g) => g.name.toLowerCase().trim() === rawGrade.toLowerCase().trim(),
+  )
+  if (exact) return exact
+
+  // 2. Match normalizado
+  const normRaw = normalizeStructureName(rawGrade)
+  const normMatch = teamGrades.find((g) => normalizeStructureName(g.name) === normRaw)
+  if (normMatch) return normMatch
+
+  // 3. Match flexível de fundamental (ex: "1º ano" ↔ "1º ano Fundamental")
+  const fundMatch = rawGrade.match(/^([1-9])(?:º|o|ª|a)?\s*ano/i)
+  if (fundMatch) {
+    const num = fundMatch[1]
+    const matched = teamGrades.find((g) => {
+      const gNorm = normalizeStructureName(g.name)
+      return gNorm.startsWith(`${num} ano`) || gNorm.startsWith(`${num}a serie`)
+    })
+    if (matched) return matched
+  }
+
+  return null
+}
+
+/**
+ * Tenta encontrar uma turma cadastrada no time compatível com o texto da planilha (aceita "A" ↔ "Turma A")
+ */
+function matchClassWithTeam(
+  rawClass: string,
+  teamClasses: { id: string; name: string }[],
+): { id: string; name: string } | null {
+  if (!rawClass || teamClasses.length === 0) return null
+
+  const cleanRaw = rawClass.trim()
+  // Match exato
+  const exact = teamClasses.find((c) => c.name.toLowerCase().trim() === cleanRaw.toLowerCase())
+  if (exact) return exact
+
+  // Match "A" ↔ "Turma A" ou "Turma A" ↔ "A"
+  const rawLetter = cleanRaw
+    .replace(/^turma\s+/i, '')
+    .trim()
+    .toUpperCase()
+  const classMatch = teamClasses.find((c) => {
+    const cLetter = c.name
+      .replace(/^turma\s+/i, '')
+      .trim()
+      .toUpperCase()
+    return cLetter === rawLetter || c.name.toLowerCase().trim() === cleanRaw.toLowerCase()
+  })
+
+  return classMatch || null
 }
 
 export const Importation: React.FC = () => {
@@ -67,6 +162,7 @@ export const Importation: React.FC = () => {
   const navigate = useNavigate()
 
   const [grades, setGrades] = useState<SchoolGrade[]>([])
+  const [schoolClasses, setSchoolClasses] = useState<{ id: string; name: string }[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [parsing, setParsing] = useState(false)
   const [rows, setRows] = useState<ParsedStudentRow[]>([])
@@ -77,6 +173,7 @@ export const Importation: React.FC = () => {
   })
   const [importResult, setImportResult] = useState<{
     success: number
+    skipped: number
     warnings: number
     errors: number
   } | null>(null)
@@ -122,7 +219,11 @@ export const Importation: React.FC = () => {
     if (team) {
       schoolStructureService
         .getGradesByTeam(team.id)
-        .then((gr) => setGrades(gr))
+        .then((gr) => setGrades(gr || []))
+        .catch(() => {})
+      schoolStructureService
+        .getClassesByTeam(team.id)
+        .then((cls) => setSchoolClasses(cls || []))
         .catch(() => {})
       loadCounts()
     }
@@ -258,7 +359,8 @@ export const Importation: React.FC = () => {
         rowObj['data de nascimento'] ||
         ''
       const dob = normalizeDate(rawDob)
-      const serie = rowObj['serie'] || rowObj['série'] || rowObj['grade'] || rowObj['ano'] || ''
+      const rawSerie = rowObj['serie'] || rowObj['série'] || rowObj['grade'] || rowObj['ano'] || ''
+      const rawTurma = rowObj['turma'] || rowObj['class'] || rowObj['sala'] || 'Turma A'
       const turnoRaw = (rowObj['turno'] || 'matutino').toLowerCase()
       const email =
         rowObj['email'] ||
@@ -275,12 +377,38 @@ export const Importation: React.FC = () => {
         errors.push('Nome do aluno é obrigatório')
       }
 
-      if (!serie) {
+      if (!rawSerie) {
         errors.push('Série é obrigatória')
       }
 
       if (email && !email.includes('@')) {
         errors.push('E-mail em formato inválido')
+      }
+
+      // Normalização e validação de série
+      let finalGrade = rawSerie
+      let unmatchedGrade = false
+      if (rawSerie && grades.length > 0) {
+        const matchedGrade = matchGradeWithTeam(rawSerie, grades)
+        if (matchedGrade) {
+          finalGrade = matchedGrade.name
+        } else {
+          unmatchedGrade = true
+          warnings.push(`Série '${rawSerie}' não existe nas opções cadastradas`)
+        }
+      }
+
+      // Normalização e validação de turma
+      let finalClass = rawTurma
+      let unmatchedClass = false
+      if (rawTurma && schoolClasses.length > 0) {
+        const matchedClass = matchClassWithTeam(rawTurma, schoolClasses)
+        if (matchedClass) {
+          finalClass = matchedClass.name
+        } else {
+          unmatchedClass = true
+          warnings.push(`Turma '${rawTurma}' não existe nas opções cadastradas`)
+        }
       }
 
       // Check DOB vs Grade calculation using cutoff rule (31/03)
@@ -290,11 +418,13 @@ export const Importation: React.FC = () => {
         calculatedGrade = calculateGradeFromDob(dob, anoLetivo, grades)
         if (
           calculatedGrade &&
-          serie &&
-          calculatedGrade.toLowerCase().trim() !== serie.toLowerCase().trim()
+          finalGrade &&
+          normalizeStructureName(calculatedGrade) !== normalizeStructureName(finalGrade)
         ) {
           isCutoffDivergence = true
-          warnings.push(`Data de nascimento sugere ${calculatedGrade}, mas foi informado ${serie}`)
+          warnings.push(
+            `Data de nascimento sugere ${calculatedGrade}, mas foi informado ${rawSerie}`,
+          )
         }
       }
 
@@ -333,11 +463,13 @@ export const Importation: React.FC = () => {
         status: rowStatus,
         warnings,
         errors,
+        unmatchedGrade,
+        unmatchedClass,
         studentData: {
           full_name: nomeAluno,
           date_of_birth: dob || undefined,
-          grade: serie,
-          class: rowObj['turma'] || 'Turma A',
+          grade: finalGrade,
+          class: finalClass,
           shift: turno,
           plan: plano,
           additional_meals: isMeals,
@@ -362,7 +494,7 @@ export const Importation: React.FC = () => {
           status: 'ativo',
           grade_override: isCutoffDivergence,
           grade_override_reason: isCutoffDivergence
-            ? `Exceção de importação: Idade sugere ${calculatedGrade}, informado ${serie}`
+            ? `Exceção de importação: Idade sugere ${calculatedGrade}, informado ${rawSerie}`
             : undefined,
           notes: `Importado via planilha em ${new Date().toLocaleDateString('pt-BR')}`,
         },
@@ -470,6 +602,7 @@ export const Importation: React.FC = () => {
 
       setImportResult({
         success: res.success,
+        skipped: res.skipped,
         warnings: warningRowsCount,
         errors: totalErrors,
       })
@@ -478,7 +611,12 @@ export const Importation: React.FC = () => {
         toast({
           variant: 'destructive',
           title: 'Importação concluída com avisos',
-          description: `${res.success} importados • ${totalErrors} não importados (${res.errors} falha(s) no salvamento, ${invalidRowsCount} linha(s) com erro na planilha).`,
+          description: `${res.success} importados • ${res.skipped} duplicados ignorados • ${totalErrors} com erro.`,
+        })
+      } else if (res.skipped > 0) {
+        toast({
+          title: 'Importação concluída com duplicados',
+          description: `${res.success} importados • ${res.skipped} duplicados ignorados.`,
         })
       } else {
         toast({
@@ -574,6 +712,50 @@ export const Importation: React.FC = () => {
   const validCount = rows.filter((r) => r.status === 'valid').length
   const warningCount = rows.filter((r) => r.status === 'warning').length
   const errorCount = rows.filter((r) => r.status === 'error').length
+
+  const handleUpdateRowGrade = (rowIndex: number, newGrade: string) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.index !== rowIndex) return r
+        const updatedStudent = {
+          ...r.studentData,
+          grade: newGrade,
+        }
+        // Remove aviso de série se foi resolvida
+        const newWarnings = r.warnings.filter((w) => !w.startsWith("Série '"))
+        const hasOtherWarnings = newWarnings.length > 0
+        return {
+          ...r,
+          studentData: updatedStudent,
+          unmatchedGrade: false,
+          warnings: newWarnings,
+          status: r.errors.length > 0 ? 'error' : hasOtherWarnings ? 'warning' : 'valid',
+        }
+      }),
+    )
+  }
+
+  const handleUpdateRowClass = (rowIndex: number, newClass: string) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.index !== rowIndex) return r
+        const updatedStudent = {
+          ...r.studentData,
+          class: newClass,
+        }
+        // Remove aviso de turma se foi resolvida
+        const newWarnings = r.warnings.filter((w) => !w.startsWith("Turma '"))
+        const hasOtherWarnings = newWarnings.length > 0
+        return {
+          ...r,
+          studentData: updatedStudent,
+          unmatchedClass: false,
+          warnings: newWarnings,
+          status: r.errors.length > 0 ? 'error' : hasOtherWarnings ? 'warning' : 'valid',
+        }
+      }),
+    )
+  }
 
   return (
     <div className="max-w-6xl space-y-6 pb-12">
@@ -781,7 +963,7 @@ export const Importation: React.FC = () => {
                         <TableCell className="py-2.5 text-xs">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-slate-800">
-                              {row.studentData?.grade}
+                              {row.studentData?.grade || '-'}
                             </span>
                             {row.studentData?.grade_override && (
                               <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
@@ -789,9 +971,60 @@ export const Importation: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-500 block">
+                          <span className="text-[10px] text-slate-500 block mb-1">
                             {row.studentData?.class || 'Turma A'} • {row.studentData?.shift}
                           </span>
+
+                          {/* Seletor de substituição quando série ou turma não existem */}
+                          {(row.unmatchedGrade || row.unmatchedClass) && (
+                            <div className="mt-1.5 p-1.5 rounded-lg bg-amber-50 border border-amber-200/80 space-y-1.5 text-[11px]">
+                              {row.unmatchedGrade && grades.length > 0 && (
+                                <div className="space-y-0.5">
+                                  <span className="text-[10px] font-bold text-amber-900 block">
+                                    Substituir série:
+                                  </span>
+                                  <Select
+                                    value={row.studentData?.grade || ''}
+                                    onValueChange={(val) => handleUpdateRowGrade(row.index, val)}
+                                  >
+                                    <SelectTrigger className="h-7 text-xs bg-white border-amber-300">
+                                      <SelectValue placeholder="Escolher série cadastrada" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {grades.map((g) => (
+                                        <SelectItem key={g.id} value={g.name} className="text-xs">
+                                          {g.name}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              )}
+
+                              {row.unmatchedClass && schoolClasses.length > 0 && (
+                                <div className="space-y-0.5">
+                                  <span className="text-[10px] font-bold text-amber-900 block">
+                                    Substituir turma:
+                                  </span>
+                                  <Select
+                                    value={row.studentData?.class || ''}
+                                    onValueChange={(val) => handleUpdateRowClass(row.index, val)}
+                                  >
+                                    <SelectTrigger className="h-7 text-xs bg-white border-amber-300">
+                                      <SelectValue placeholder="Escolher turma cadastrada" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {schoolClasses.map((c) => (
+                                        <SelectItem key={c.id} value={c.name} className="text-xs">
+                                          {c.name}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </TableCell>
 
                         <TableCell className="py-2.5 text-xs">
@@ -871,6 +1104,12 @@ export const Importation: React.FC = () => {
               >
                 <strong>{importResult.success} alunos</strong> importados para a base oficial da
                 escola.
+                {importResult.skipped > 0 && (
+                  <span className="text-teal-900 font-semibold block sm:inline">
+                    {' '}
+                    • {importResult.skipped} duplicados ignorados automaticamente.
+                  </span>
+                )}
                 {importResult.warnings > 0 && ` ${importResult.warnings} com avisos mantidos.`}
                 {importResult.errors > 0 && (
                   <span className="block mt-1 font-semibold text-rose-700">
