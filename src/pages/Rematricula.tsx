@@ -123,7 +123,7 @@ export const Rematricula: React.FC = () => {
         (e) => e.grade === grade.name && e.status === 'confirmada',
       ).length
 
-      const totalOccupied = currentStudents || confirmedEnrollments
+      const totalOccupied = currentStudents + confirmedEnrollments
       const totalCapacity =
         gradeClasses.length > 0
           ? gradeClasses.reduce((sum, cl) => sum + cl.capacity, 0)
@@ -344,6 +344,17 @@ export const Rematricula: React.FC = () => {
     }
   }
 
+  // Helper to normalize class names for comparison (ex: "A" === "Turma A", "turma b" === "B")
+  const normalizeTurma = (v?: string) => {
+    if (!v) return ''
+    return v
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/turma\s*/g, '')
+      .trim()
+  }
+
   // Filtered Rematricula List
   const filteredEnrollments = enrollments.filter((e) => {
     const q = search.toLowerCase().trim()
@@ -494,7 +505,9 @@ export const Rematricula: React.FC = () => {
                             <div className="space-y-1.5">
                               {matutinoClasses.map((cl) => {
                                 const classStCount = gradeStudents.filter(
-                                  (s) => s.current_class === cl.id,
+                                  (s) =>
+                                    normalizeTurma(s.class) === normalizeTurma(cl.name) &&
+                                    (s.shift === cl.shift || !cl.shift),
                                 ).length
                                 const left = Math.max(0, cl.capacity - classStCount)
                                 return (
@@ -536,7 +549,9 @@ export const Rematricula: React.FC = () => {
                             <div className="space-y-1.5">
                               {vespertinoClasses.map((cl) => {
                                 const classStCount = gradeStudents.filter(
-                                  (s) => s.current_class === cl.id,
+                                  (s) =>
+                                    normalizeTurma(s.class) === normalizeTurma(cl.name) &&
+                                    (s.shift === cl.shift || !cl.shift),
                                 ).length
                                 const left = Math.max(0, cl.capacity - classStCount)
                                 return (
@@ -578,7 +593,9 @@ export const Rematricula: React.FC = () => {
                             <div className="space-y-1.5">
                               {integralClasses.map((cl) => {
                                 const classStCount = gradeStudents.filter(
-                                  (s) => s.current_class === cl.id,
+                                  (s) =>
+                                    normalizeTurma(s.class) === normalizeTurma(cl.name) &&
+                                    (s.shift === cl.shift || !cl.shift),
                                 ).length
                                 const left = Math.max(0, cl.capacity - classStCount)
                                 return (
