@@ -183,11 +183,51 @@ routerAdd(
           if (!zip && (item.zip || item.cep || item.zip_code))
             zip = ('' + (item.zip || item.cep || item.zip_code)).trim()
 
+          // Normalize and collect custom_fields
+          const rawCustom =
+            item.custom_fields ||
+            item.customFields ||
+            item.extra_fields ||
+            item.extraFields ||
+            item.fields ||
+            {}
+          const customFields = {}
+
+          // Helper inline to normalize custom field keys (strip @, lower-case, remove accents, underscores/spaces)
+          if (typeof rawCustom === 'object' && rawCustom !== null) {
+            if (Array.isArray(rawCustom)) {
+              for (let cfi = 0; cfi < rawCustom.length; cfi++) {
+                const cfItem = rawCustom[cfi]
+                if (cfItem && typeof cfItem === 'object') {
+                  const k = cfItem.key || cfItem.name || cfItem.field || cfItem.slug || ''
+                  const v =
+                    cfItem.value !== undefined
+                      ? cfItem.value
+                      : cfItem.val !== undefined
+                        ? cfItem.val
+                        : ''
+                  if (k) {
+                    customFields[k] = v
+                  }
+                }
+              }
+            } else {
+              const keys = Object.keys(rawCustom)
+              for (let cfi = 0; cfi < keys.length; cfi++) {
+                const k = keys[cfi]
+                customFields[k] = rawCustom[k]
+              }
+            }
+          }
+
           const company = (
             item.company ||
             item.company_name ||
             item.organization ||
-            (item.custom_fields && item.custom_fields.company) ||
+            customFields.company ||
+            customFields['@company'] ||
+            customFields.empresa ||
+            customFields['@empresa'] ||
             ''
           ).trim()
 
@@ -195,7 +235,10 @@ routerAdd(
             item.role ||
             item.job_title ||
             item.position ||
-            (item.custom_fields && item.custom_fields.role) ||
+            customFields.role ||
+            customFields['@role'] ||
+            customFields.cargo ||
+            customFields['@cargo'] ||
             ''
           ).trim()
 
@@ -215,6 +258,7 @@ routerAdd(
             zip: zip,
             company: company,
             role: role,
+            custom_fields: customFields,
             created_at: item.created_at || item.createdAt || '',
             updated_at: item.updated_at || item.updatedAt || '',
           })

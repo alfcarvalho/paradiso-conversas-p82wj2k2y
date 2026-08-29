@@ -215,17 +215,44 @@ export const Settings: React.FC = () => {
       return
     }
 
-    const rows = listToExport.map((c) => ({
-      Nome: c.name || '',
-      Celular: c.phone || '',
-      'E-mail': c.email || '',
-      Endereço: c.address || '',
-      Cidade: c.city || '',
-      Estado: c.state || '',
-      CEP: c.zip || '',
-      Empresa: c.company || '',
-      Cargo: c.role || '',
-    }))
+    const rows = listToExport.map((c) => {
+      const cf = c.custom_fields || {}
+      return {
+        Nome: c.name || '',
+        Celular: c.phone || '',
+        'E-mail': c.email || '',
+        Endereço: c.address || '',
+        Cidade: c.city || '',
+        Estado: c.state || '',
+        CEP: c.zip || '',
+        Empresa: c.company || '',
+        Cargo: c.role || '',
+        'Nome Criança/Aluno':
+          cf.nome_crianca ||
+          cf['@nome_crianca'] ||
+          cf.child_name ||
+          cf.nome_aluno ||
+          cf['@nome_aluno'] ||
+          '',
+        'Data Nascimento':
+          cf.data_nascimento ||
+          cf['@data_nascimento'] ||
+          cf.child_dob ||
+          cf.nascimento ||
+          cf['@nascimento'] ||
+          '',
+        Série: cf.serie || cf['@serie'] || cf.grade || cf['@grade'] || '',
+        Turno: cf.turno || cf['@turno'] || cf.shift || cf['@shift'] || '',
+        'Período Letivo':
+          cf.periodo_letivo || cf['@periodo_letivo'] || cf.ano_letivo || cf['@ano_letivo'] || '',
+        'Tipo Atendimento':
+          cf.tipo_atendimento ||
+          cf['@tipo_atendimento'] ||
+          cf.rematricula ||
+          cf['@rematricula'] ||
+          '',
+      }
+    })
 
     const worksheet = XLSX.utils.json_to_sheet(rows)
     const workbook = XLSX.utils.book_new()
@@ -1528,6 +1555,10 @@ export const Settings: React.FC = () => {
                     const term = contactsSearchTerm.toLowerCase().trim()
                     const filtered = rdContacts.filter((c) => {
                       if (!term) return true
+                      const cf = c.custom_fields || {}
+                      const cfValues = Object.values(cf)
+                        .map((v) => String(v || '').toLowerCase())
+                        .join(' ')
                       return (
                         c.name.toLowerCase().includes(term) ||
                         c.phone.toLowerCase().includes(term) ||
@@ -1536,7 +1567,8 @@ export const Settings: React.FC = () => {
                         c.state.toLowerCase().includes(term) ||
                         c.company.toLowerCase().includes(term) ||
                         c.role.toLowerCase().includes(term) ||
-                        c.address.toLowerCase().includes(term)
+                        c.address.toLowerCase().includes(term) ||
+                        cfValues.includes(term)
                       )
                     })
 
@@ -1578,14 +1610,46 @@ export const Settings: React.FC = () => {
                                 <th className="p-3">Nome do Contato</th>
                                 <th className="p-3">Celular / WhatsApp</th>
                                 <th className="p-3">E-mail</th>
+                                <th className="p-3">Campos Personalizados (Aluno/Série/Turno)</th>
                                 <th className="p-3">Cidade / UF</th>
-                                <th className="p-3">Endereço</th>
                                 <th className="p-3">Empresa / Cargo</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 bg-white">
                               {filtered.map((contact) => {
                                 const isSelected = selectedContactIds.has(contact.id)
+                                const cf = contact.custom_fields || {}
+                                const child =
+                                  cf.nome_crianca ||
+                                  cf['@nome_crianca'] ||
+                                  cf.child_name ||
+                                  cf.nome_aluno ||
+                                  cf['@nome_aluno'] ||
+                                  ''
+                                const grade =
+                                  cf.serie || cf['@serie'] || cf.grade || cf['@grade'] || ''
+                                const shift =
+                                  cf.turno || cf['@turno'] || cf.shift || cf['@shift'] || ''
+                                const dob =
+                                  cf.data_nascimento ||
+                                  cf['@data_nascimento'] ||
+                                  cf.child_dob ||
+                                  cf.nascimento ||
+                                  cf['@nascimento'] ||
+                                  ''
+                                const periodo =
+                                  cf.periodo_letivo ||
+                                  cf['@periodo_letivo'] ||
+                                  cf.ano_letivo ||
+                                  cf['@ano_letivo'] ||
+                                  ''
+                                const tipoAtendimento =
+                                  cf.tipo_atendimento ||
+                                  cf['@tipo_atendimento'] ||
+                                  cf.rematricula ||
+                                  cf['@rematricula'] ||
+                                  ''
+
                                 return (
                                   <tr
                                     key={contact.id}
@@ -1633,6 +1697,49 @@ export const Settings: React.FC = () => {
                                       )}
                                     </td>
                                     <td className="p-3">
+                                      {child ||
+                                      grade ||
+                                      shift ||
+                                      dob ||
+                                      periodo ||
+                                      tipoAtendimento ? (
+                                        <div className="space-y-0.5 text-[11px]">
+                                          {child && (
+                                            <div className="font-semibold text-teal-800 flex items-center gap-1">
+                                              <span>👶 {child}</span>
+                                              {dob && (
+                                                <span className="text-[10px] text-slate-500 font-normal">
+                                                  ({dob})
+                                                </span>
+                                              )}
+                                            </div>
+                                          )}
+                                          {(grade || shift) && (
+                                            <div className="text-slate-600 text-[10px]">
+                                              {[
+                                                grade ? `Série: ${grade}` : '',
+                                                shift ? `Turno: ${shift}` : '',
+                                              ]
+                                                .filter(Boolean)
+                                                .join(' • ')}
+                                            </div>
+                                          )}
+                                          {(periodo || tipoAtendimento) && (
+                                            <div className="text-slate-500 text-[10px]">
+                                              {[
+                                                periodo ? `Período: ${periodo}` : '',
+                                                tipoAtendimento ? `Tipo: ${tipoAtendimento}` : '',
+                                              ]
+                                                .filter(Boolean)
+                                                .join(' • ')}
+                                            </div>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="text-slate-400 italic text-[11px]">—</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
                                       {contact.city || contact.state ? (
                                         <span className="flex items-center gap-1 text-slate-700">
                                           <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
@@ -1643,14 +1750,6 @@ export const Settings: React.FC = () => {
                                       ) : (
                                         <span className="text-slate-400 italic text-[11px]">—</span>
                                       )}
-                                    </td>
-                                    <td className="p-3">
-                                      <span
-                                        className="text-slate-600 truncate max-w-[200px] block text-[11px]"
-                                        title={contact.address}
-                                      >
-                                        {contact.address || '—'}
-                                      </span>
                                     </td>
                                     <td className="p-3">
                                       {contact.company || contact.role ? (
@@ -1673,7 +1772,7 @@ export const Settings: React.FC = () => {
                                   </tr>
                                 )
                               })}
-                            </tbody>
+                            </tbody>{' '}
                           </table>
                         </div>
                       </div>

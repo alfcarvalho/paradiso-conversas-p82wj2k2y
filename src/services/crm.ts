@@ -405,6 +405,7 @@ export const dealService = {
       zip?: string
       company?: string
       role?: string
+      custom_fields?: Record<string, any>
     }>,
     stageId: string,
     onProgress?: (current: number, total: number) => void,
@@ -438,6 +439,73 @@ export const dealService = {
 
     const now = new Date().toISOString()
 
+    // Helper to find value in custom_fields by matching normalized key
+    const findCustomField = (
+      customFields: Record<string, any> | undefined,
+      targetKeys: string[],
+    ): string => {
+      if (!customFields || typeof customFields !== 'object') return ''
+      const keys = Object.keys(customFields)
+      for (const rawKey of keys) {
+        // Strip leading @, strip accents, lower-case, remove underscores, dashes and spaces
+        const normKey = rawKey
+          .replace(/^@+/, '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')
+
+        for (const t of targetKeys) {
+          const normTarget = t
+            .replace(/^@+/, '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '')
+
+          if (normKey === normTarget || normKey.includes(normTarget)) {
+            const val = customFields[rawKey]
+            if (val !== undefined && val !== null && String(val).trim()) {
+              return String(val).trim()
+            }
+          }
+        }
+      }
+      return ''
+    }
+
+    // Helper to normalize birthdate string to YYYY-MM-DD
+    const normalizeDob = (val: string): string => {
+      if (!val) return ''
+      const trimmed = val.trim()
+      // DD/MM/YYYY or DD-MM-YYYY
+      const brMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+      if (brMatch) {
+        const d = brMatch[1].padStart(2, '0')
+        const m = brMatch[2].padStart(2, '0')
+        const y = brMatch[3]
+        return `${y}-${m}-${d}`
+      }
+      // ISO YYYY-MM-DD
+      const isoMatch = trimmed.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/)
+      if (isoMatch) {
+        const y = isoMatch[1]
+        const m = isoMatch[2].padStart(2, '0')
+        const d = isoMatch[3].padStart(2, '0')
+        return `${y}-${m}-${d}`
+      }
+      return ''
+    }
+    // Helper to normalize shift ('matutino' | 'vespertino')
+    const normalizeShift = (val: string): 'matutino' | 'vespertino' | undefined => {
+      if (!val) return undefined
+      const norm = normalizeCrmText(val)
+      if (norm.includes('vesp') || norm.includes('tarde')) return 'vespertino'
+      if (norm.includes('matut') || norm.includes('manha') || norm.includes('manhã'))
+        return 'matutino'
+      return undefined
+    }
+
     for (const c of contacts) {
       const rawPhone = c.phone || ''
       const digits = normalizeCrmPhone(rawPhone)
@@ -455,37 +523,132 @@ export const dealService = {
         continue
       }
 
+      const cf = c.custom_fields || {}
+
+      // Mapeamento de campos personalizados conforme requisitos:
+      // 1. nome_crianca -> child_name
+      const rawChildName = findCustomField(cf, [
+        'nome_crianca',
+        'nome_da_crianca',
+        'crianca',
+        'aluno',
+        'nome_aluno',
+        'nome_do_aluno',
+        'child_name',
+        'student_name',
+      ])
+
+      // 2. data_nascimento -> child_dob
+      const rawDob = findCustomField(cf, [
+        'data_nascimento',
+        'data_de_nascimento',
+        'nascimento',
+        'nascimento_crianca',
+        'nascimento_aluno',
+        'dob',
+        'child_dob',
+        'birth_date',
+        'birthday',
+      ])
+      const normalizedChildDob = normalizeDob(rawDob)
+
+      // 3. serie -> grade
+      const rawGrade = findCustomField(cf, [
+        'serie',
+        'série',
+        'grade',
+        'ano',
+        'ano_escolar',
+        'segmento',
+        'turma',
+      ])
+
+      // 4. turno -> shift
+      const rawShift = findCustomField(cf, ['turno', 'shift', 'periodo_turno', 'horario'])
+      const normalizedShift = normalizeShift(rawShift)
+
+      // 5. periodo_letivo -> período (guardar em nota/observação)
+      const rawPeriodoLetivo = findCustomField(cf, [
+        'periodo_letivo',
+        'ano_letivo',
+        'anoletivo',
+        'periodo',
+        'letivo',
+        'school_year',
+      ])
+
+      // 6. tipo_atendimento -> origem/rematrícula (guardar em nota/observação, indicando "Matrícula nova" ou "Rematrícula")
+      const rawTipoAtendimento = findCustomField(cf, [
+        'tipo_atendimento',
+        'tipo_de_atendimento',
+        'tipo',
+        'modalidade',
+        'matricula_tipo',
+        'rematricula',
+        'rematrícula',
+      ])
+      let tipoAtendimentoLabel = ''
+      if (rawTipoAtendimento) {
+        const normTipo = normalizeCrmText(rawTipoAtendimento)
+        if (normTipo.includes('rematricula') || normTipo.includes('rematrícula')) {
+          tipoAtendimentoLabel = 'Rematrícula'
+        } else if (normTipo.includes('matricula') || normTipo.includes('nova')) {
+          tipoAtendimentoLabel = 'Matrícula nova'
+        } else {
+          tipoAtendimentoLabel = rawTipoAtendimento
+        }
+      }
+
       // Build deal record
       const contactName = (c.name || 'Contato RD Conversas').trim()
-      const title = `Família ${contactName}`
+      const title = rawChildName
+        ? `Família ${contactName} (${rawChildName})`
+        : `Família ${contactName}`
       const fullAddressParts = [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ')
-      const extraNotes = [
+
+      const extraNotesParts = [
         'Importado do RD Conversas',
+        rawChildName ? `Aluno(a): ${rawChildName}` : '',
+        rawDob ? `Nascimento: ${rawDob}` : '',
+        rawGrade ? `Série informada: ${rawGrade}` : '',
+        rawShift ? `Turno informado: ${rawShift}` : '',
+        rawPeriodoLetivo ? `Período Letivo: ${rawPeriodoLetivo}` : '',
+        tipoAtendimentoLabel ? `Tipo de Atendimento: ${tipoAtendimentoLabel}` : '',
         c.company ? `Empresa: ${c.company}` : '',
         c.role ? `Cargo: ${c.role}` : '',
         fullAddressParts ? `Endereço: ${fullAddressParts}` : '',
-      ]
-        .filter(Boolean)
-        .join(' | ')
+      ].filter(Boolean)
+
+      const extraNotes = extraNotesParts.join(' | ')
+
+      const dealPayload: Partial<Deal> = {
+        team: teamId,
+        title: title,
+        contact_name: contactName,
+        contact_phone: rawPhone,
+        contact_email: c.email || '',
+        company: c.company || '',
+        stage: stageId,
+        origin: 'outro',
+        notes: extraNotes,
+        last_activity_at: now,
+      }
+
+      if (rawChildName) {
+        dealPayload.child_name = rawChildName
+      }
+      if (normalizedChildDob) {
+        dealPayload.child_dob = normalizedChildDob
+      }
+      if (rawGrade) {
+        dealPayload.grade = rawGrade
+      }
+      if (normalizedShift) {
+        dealPayload.shift = normalizedShift
+      }
 
       try {
-        await createRecordWithThrottleAndRetry(
-          'deals',
-          {
-            team: teamId,
-            title: title,
-            contact_name: contactName,
-            contact_phone: rawPhone,
-            contact_email: c.email || '',
-            company: c.company || '',
-            stage: stageId,
-            origin: 'outro',
-            notes: extraNotes,
-            last_activity_at: now,
-          },
-          180,
-          3,
-        )
+        await createRecordWithThrottleAndRetry('deals', dealPayload, 180, 3)
 
         if (digits) {
           existingPhoneSet.add(digits)
