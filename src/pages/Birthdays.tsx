@@ -17,7 +17,7 @@ import {
   Filter,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { birthdaysService } from '@/services/crm'
+import { birthdaysService, rdConversasService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
 import type { BirthdayRecord } from '@/types/crm'
 import { Button } from '@/components/ui/button'
@@ -81,6 +81,7 @@ export const Birthdays: React.FC = () => {
   const [deleteBirthdayId, setDeleteBirthdayId] = useState<string | null>(null)
   const [whatsappModalOpen, setWhatsappModalOpen] = useState(false)
   const [selectedForWhatsApp, setSelectedForWhatsApp] = useState<BirthdayRecord | null>(null)
+  const [sendingRdMessage, setSendingRdMessage] = useState(false)
 
   // Form states
   const [formPersonName, setFormPersonName] = useState('')
@@ -259,25 +260,67 @@ export const Birthdays: React.FC = () => {
     setWhatsappModalOpen(true)
   }
 
-  const handleSendWhatsApp = () => {
+  const handleSendWhatsApp = async (forceWaMe = false) => {
     if (!selectedForWhatsApp) return
     const phone = selectedForWhatsApp.contact_phone?.replace(/\D/g, '')
     const personFirstName = selectedForWhatsApp.person_name.split(' ')[0]
     const parentName = selectedForWhatsApp.parent_name || 'Família'
+    const rawMessage = `Olá, ${parentName}! 🎂 Toda a equipe do Colégio deseja um feliz aniversário para o(a) ${personFirstName}! Que seja um novo ano repleto de bênçãos, saúde, alegrias e muitas conquistas. É uma honra e alegria caminhar junto com vocês! ❤️🎉`
 
-    const message = encodeURIComponent(
-      `Olá, ${parentName}! 🎂 Toda a equipe do Colégio deseja um feliz aniversário para o(a) ${personFirstName}! Que seja um novo ano repleto de bênçãos, saúde, alegrias e muitas conquistas. É uma honra e alegria caminhar junto com vocês! ❤️🎉`,
-    )
-
-    if (phone) {
-      window.open(`https://wa.me/55${phone}?text=${message}`, '_blank')
+    if (!phone) {
+      toast({
+        variant: 'destructive',
+        title: 'Telefone ausente',
+        description: 'Cadastre um número de telefone com WhatsApp para enviar a mensagem.',
+      })
+      return
     }
 
-    toast({
-      title: 'WhatsApp aberto!',
-      description: `Mensagem de parabéns gerada para ${selectedForWhatsApp.person_name}.`,
-    })
-    setWhatsappModalOpen(false)
+    // Se o usuário solicitou explicitamente fallback wa.me
+    if (forceWaMe) {
+      const encodedMsg = encodeURIComponent(rawMessage)
+      window.open(`https://wa.me/55${phone}?text=${encodedMsg}`, '_blank')
+      toast({
+        title: 'WhatsApp aberto!',
+        description: `Link direto gerado para ${selectedForWhatsApp.person_name}.`,
+      })
+      setWhatsappModalOpen(false)
+      return
+    }
+
+    setSendingRdMessage(true)
+    try {
+      await rdConversasService.sendMessage({
+        phone,
+        name: selectedForWhatsApp.parent_name || selectedForWhatsApp.person_name,
+        message: rawMessage,
+      })
+
+      toast({
+        title: 'Mensagem enviada pelo RD Conversas! 🎉',
+        description: `Felicitação entregue com sucesso via WhatsApp para ${selectedForWhatsApp.person_name}.`,
+      })
+      setWhatsappModalOpen(false)
+    } catch (err: any) {
+      console.warn('Erro ao enviar pelo RD Conversas:', err)
+      const errorMsg =
+        err?.code === 'WHATSAPP_WINDOW_CLOSED'
+          ? 'Não foi possível enviar: contato ainda não iniciou conversa no WhatsApp (janela de 24h fechada).'
+          : err?.message || 'Falha na conexão com RD Conversas.'
+
+      toast({
+        variant: 'destructive',
+        title: 'Envio via RD Conversas não completado',
+        description: `${errorMsg} Abrindo via link direto do WhatsApp (wa.me) como contingência...`,
+      })
+
+      // Fallback automático para wa.me
+      const encodedMsg = encodeURIComponent(rawMessage)
+      window.open(`https://wa.me/55${phone}?text=${encodedMsg}`, '_blank')
+      setWhatsappModalOpen(false)
+    } finally {
+      setSendingRdMessage(false)
+    }
   }
 
   return (
@@ -713,7 +756,15 @@ export const Birthdays: React.FC = () => {
                 com vocês! ❤️🎉"
               </div>
 
-              <DialogFooter className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="bg-teal-50/60 p-2.5 rounded-xl border border-teal-200/80 text-[11px] text-teal-800 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
+                <span>
+                  Disparo automatizado via <strong>RD Station Conversas</strong> com contingência
+                  para link WhatsApp direto.
+                </span>
+              </div>
+
+              <DialogFooter className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -724,11 +775,24 @@ export const Birthdays: React.FC = () => {
                 </Button>
                 <Button
                   type="button"
-                  onClick={handleSendWhatsApp}
-                  className="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5"
+                  variant="secondary"
+                  onClick={() => handleSendWhatsApp(true)}
+                  disabled={sendingRdMessage}
+                  className="h-9 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                  title="Abrir no app/web sem usar API"
+                >
+                  Link wa.me
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleSendWhatsApp(false)}
+                  disabled={sendingRdMessage}
+                  className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold flex items-center justify-center gap-1.5 shadow-2xs"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Abrir no WhatsApp</span>
+                  <span>
+                    {sendingRdMessage ? 'Enviando pelo RD...' : 'Enviar pelo RD Conversas'}
+                  </span>
                 </Button>
               </DialogFooter>
             </div>

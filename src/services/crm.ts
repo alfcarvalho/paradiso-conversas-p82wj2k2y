@@ -866,6 +866,81 @@ export const automationsService = {
   },
 }
 
+// --- RD STATION CONVERSAS INTEGRATION ---
+export interface RdConversasSendPayload {
+  phone: string
+  message?: string
+  name?: string
+  template_id?: string
+  template_variables?: string[]
+  sent_by?: 'bot' | 'operator'
+}
+
+export interface RdConversasSendResponse {
+  success: boolean
+  provider?: string
+  contact_id?: string
+  code?: string
+  error?: string
+  details?: string
+  data?: any
+}
+
+export interface RdConversasStatusResponse {
+  configured: boolean
+  connected: boolean
+  message: string
+  tested_at?: string
+  provider?: string
+  error?: string
+  details?: string
+}
+
+export const rdConversasService = {
+  async getStatus(): Promise<RdConversasStatusResponse> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/rd-conversas/status`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: pb.authStore.token,
+        },
+      },
+    )
+    return await res.json()
+  },
+
+  async sendMessage(payload: RdConversasSendPayload): Promise<RdConversasSendResponse> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/rd-conversas/send-message`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(payload),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok || data.success === false) {
+      const errorMsg = data?.error || 'Falha ao enviar mensagem via RD Station Conversas'
+      const err = new Error(errorMsg) as Error & {
+        code?: string
+        details?: string
+        statusCode?: number
+        data?: any
+      }
+      err.code = data?.code
+      err.details = data?.details
+      err.statusCode = res.status
+      err.data = data
+      throw err
+    }
+    return data
+  },
+}
+
 // --- AGENT INTERNO ---
 export const agentService = {
   async chat(data: {

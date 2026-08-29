@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { DealDetailDrawer } from '@/components/DealDetailDrawer'
 import type { Activity, PipelineStage, TeamMember } from '@/types/crm'
+import { rdConversasService } from '@/services/crm'
+import { MessageSquareShare } from 'lucide-react'
 
 export const Followups: React.FC = () => {
   const { team, user, refreshFollowupsCount } = useAuth()
@@ -32,6 +34,61 @@ export const Followups: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'pending' | 'completed' | 'all'>('pending')
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
+  const [sendingActId, setSendingActId] = useState<string | null>(null)
+
+  const handleQuickWhatsAppFollowup = async (act: Activity) => {
+    const phone = act.expand?.deal?.contact_phone?.replace(/\D/g, '')
+    const contactName =
+      act.expand?.deal?.contact_name ||
+      act.expand?.deal?.mother_name ||
+      act.expand?.deal?.father_name ||
+      'Família'
+    const studentName = act.expand?.deal?.child_name
+      ? ` referente a(o) ${act.expand.deal.child_name}`
+      : ''
+
+    const rawMessage = `Olá, ${contactName}! Tudo bem? Aqui é do Colégio. Estamos entrando em contato para dar continuidade ao seu atendimento${studentName}: "${act.title}". Como podemos te ajudar hoje?`
+
+    if (!phone) {
+      toast({
+        variant: 'destructive',
+        title: 'Telefone não disponível',
+        description: 'Esta família não possui número de WhatsApp cadastrado no card.',
+      })
+      return
+    }
+
+    setSendingActId(act.id)
+    try {
+      await rdConversasService.sendMessage({
+        phone,
+        name: contactName,
+        message: rawMessage,
+      })
+
+      toast({
+        title: 'Follow-up enviado via RD Conversas!',
+        description: `Mensagem enviada com sucesso para ${contactName}.`,
+      })
+    } catch (err: any) {
+      console.warn('Erro ao disparar follow-up via RD:', err)
+      const errorMsg =
+        err?.code === 'WHATSAPP_WINDOW_CLOSED'
+          ? 'Janela de 24h fechada no WhatsApp.'
+          : err?.message || 'Falha ao conectar com RD Conversas.'
+
+      toast({
+        variant: 'destructive',
+        title: 'RD Conversas: Abrindo WhatsApp Web',
+        description: `${errorMsg} Abrindo via wa.me como contingência...`,
+      })
+
+      const encodedMsg = encodeURIComponent(rawMessage)
+      window.open(`https://wa.me/55${phone}?text=${encodedMsg}`, '_blank')
+    } finally {
+      setSendingActId(null)
+    }
+  }
 
   const loadActivities = async () => {
     if (!team) return
@@ -235,6 +292,22 @@ export const Followups: React.FC = () => {
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>{formatDateBR(act.due_at)}</span>
                     </div>
+                  )}
+
+                  {act.expand?.deal?.contact_phone && !act.completed && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={sendingActId === act.id}
+                      onClick={() => handleQuickWhatsAppFollowup(act)}
+                      className="h-8 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 flex items-center gap-1 shadow-2xs"
+                      title="Enviar mensagem pelo RD Station Conversas"
+                    >
+                      <MessageSquareShare className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="hidden md:inline">
+                        {sendingActId === act.id ? 'Enviando...' : 'WhatsApp RD'}
+                      </span>
+                    </Button>
                   )}
 
                   {!act.completed ? (

@@ -24,7 +24,13 @@ import {
   Baby,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { loyaltyService, dealService, enrollmentService, teamService } from '@/services/crm'
+import {
+  loyaltyService,
+  dealService,
+  enrollmentService,
+  teamService,
+  rdConversasService,
+} from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
 import type {
   Deal,
@@ -126,6 +132,7 @@ export const Loyalty: React.FC = () => {
     parentPhone?: string
     parentName?: string
   } | null>(null)
+  const [sendingBirthdayRd, setSendingBirthdayRd] = useState(false)
 
   const loadData = async () => {
     if (!team) return
@@ -508,25 +515,61 @@ export const Loyalty: React.FC = () => {
     }
   }
 
-  const handleSendBirthdayMessage = () => {
+  const handleSendBirthdayMessage = async (forceWaMe = false) => {
     if (!selectedBirthdayStudent) return
     const phone = selectedBirthdayStudent.parentPhone?.replace(/\D/g, '')
     const studentName = selectedBirthdayStudent.name.split(' ')[0]
     const parentName = selectedBirthdayStudent.parentName || 'Família'
+    const rawMessage = `Olá, ${parentName}! 🎂 Toda a equipe do Colégio deseja um feliz aniversário para o(a) ${studentName}! Que seja um novo ano de muitas bênçãos, descobertas e crescimento. É uma alegria ter sua família conosco! ❤️`
 
-    const message = encodeURIComponent(
-      `Olá, ${parentName}! 🎂 Toda a equipe do Colégio deseja um feliz aniversário para o(a) ${studentName}! Que seja um novo ano de muitas bênçãos, descobertas e crescimento. É uma alegria ter sua família conosco! ❤️`,
-    )
-
-    if (phone) {
-      window.open(`https://wa.me/55${phone}?text=${message}`, '_blank')
+    if (!phone) {
+      toast({
+        variant: 'destructive',
+        title: 'Telefone não informado',
+        description: 'Cadastre o WhatsApp do responsável antes de enviar.',
+      })
+      return
     }
 
-    toast({
-      title: 'Mensagem pronta para envio!',
-      description: `WhatsApp aberto para parabenizar o(a) ${studentName}.`,
-    })
-    setBirthdayModalOpen(false)
+    if (forceWaMe) {
+      const message = encodeURIComponent(rawMessage)
+      window.open(`https://wa.me/55${phone}?text=${message}`, '_blank')
+      setBirthdayModalOpen(false)
+      return
+    }
+
+    setSendingBirthdayRd(true)
+    try {
+      await rdConversasService.sendMessage({
+        phone,
+        name: parentName,
+        message: rawMessage,
+      })
+
+      toast({
+        title: 'Mensagem enviada pelo RD Conversas! 🎉',
+        description: `Felicitação enviada com sucesso para ${parentName}.`,
+      })
+      setBirthdayModalOpen(false)
+    } catch (err: any) {
+      console.warn('Erro ao enviar pelo RD:', err)
+      const errorMsg =
+        err?.code === 'WHATSAPP_WINDOW_CLOSED'
+          ? 'Janela de 24h fechada no WhatsApp.'
+          : err?.message || 'Falha na conexão com RD Conversas.'
+
+      toast({
+        variant: 'destructive',
+        title: 'RD Conversas: Abrindo WhatsApp Web',
+        description: `${errorMsg} Abrindo via link direto...`,
+      })
+
+      const message = encodeURIComponent(rawMessage)
+      window.open(`https://wa.me/55${phone}?text=${message}`, '_blank')
+      setBirthdayModalOpen(false)
+    } finally {
+      setSendingBirthdayRd(false)
+    }
   }
 
   return (
@@ -1433,7 +1476,7 @@ export const Loyalty: React.FC = () => {
                 sua família conosco! ❤️"
               </div>
 
-              <DialogFooter className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              <DialogFooter className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -1444,11 +1487,21 @@ export const Loyalty: React.FC = () => {
                 </Button>
                 <Button
                   type="button"
-                  onClick={handleSendBirthdayMessage}
-                  className="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5"
+                  variant="secondary"
+                  disabled={sendingBirthdayRd}
+                  onClick={() => handleSendBirthdayMessage(true)}
+                  className="h-9 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  Link wa.me
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleSendBirthdayMessage(false)}
+                  disabled={sendingBirthdayRd}
+                  className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold flex items-center justify-center gap-1.5 shadow-2xs"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Enviar no WhatsApp</span>
+                  <span>{sendingBirthdayRd ? 'Enviando...' : 'Enviar RD Conversas'}</span>
                 </Button>
               </DialogFooter>
             </div>

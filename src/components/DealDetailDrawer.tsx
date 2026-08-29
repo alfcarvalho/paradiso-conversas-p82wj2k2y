@@ -29,7 +29,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, activityService, loyaltyService } from '@/services/crm'
+import { dealService, activityService, loyaltyService, rdConversasService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
 import {
   calculateGradeFromDob,
@@ -105,6 +105,7 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
   const [postVisitFeedback, setPostVisitFeedback] = useState('')
   const [negotiationStatus, setNegotiationStatus] = useState<NegotiationStatus>('pendente')
   const [negotiationNotes, setNegotiationNotes] = useState('')
+  const [sendingRdMessage, setSendingRdMessage] = useState(false)
 
   // Activity creation
   const [newActivityTitle, setNewActivityTitle] = useState('')
@@ -301,16 +302,50 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
     }
   }
 
-  // Send WhatsApp message
-  const handleSendWhatsApp = () => {
+  // Send WhatsApp message via RD Conversas with wa.me fallback
+  const handleSendWhatsApp = async (forceWaMe = false) => {
     if (!contactPhone) return
     const cleanPhone = contactPhone.replace(/\D/g, '')
     const parent = motherName || fatherName || contactName || 'Família'
     const student = childName ? `do(a) ${childName}` : ''
-    const msg = encodeURIComponent(
-      `Olá, ${parent}! Tudo bem? Aqui é do Colégio. Estamos à disposição para tirar qualquer dúvida sobre a matrícula e a proposta pedagógica ${student}. Como podemos ajudar?`,
-    )
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, '_blank')
+    const rawMsg = `Olá, ${parent}! Tudo bem? Aqui é do Colégio. Estamos à disposição para tirar qualquer dúvida sobre a matrícula e a proposta pedagógica ${student}. Como podemos ajudar?`
+
+    if (forceWaMe) {
+      const msg = encodeURIComponent(rawMsg)
+      window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, '_blank')
+      return
+    }
+
+    setSendingRdMessage(true)
+    try {
+      await rdConversasService.sendMessage({
+        phone: cleanPhone,
+        name: parent,
+        message: rawMsg,
+      })
+
+      toast({
+        title: 'Mensagem enviada pelo RD Conversas!',
+        description: `Mensagem enviada com sucesso para ${parent}.`,
+      })
+    } catch (err: any) {
+      console.warn('Erro ao enviar via RD Conversas:', err)
+      const errorMsg =
+        err?.code === 'WHATSAPP_WINDOW_CLOSED'
+          ? 'Contato ainda não iniciou conversa no WhatsApp (janela 24h fechada).'
+          : err?.message || 'Falha ao conectar ao RD Conversas.'
+
+      toast({
+        variant: 'destructive',
+        title: 'RD Conversas: abrindo via WhatsApp Web',
+        description: `${errorMsg} Abrindo via link direto...`,
+      })
+
+      const msg = encodeURIComponent(rawMsg)
+      window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, '_blank')
+    } finally {
+      setSendingRdMessage(false)
+    }
   }
 
   // Delete deal
@@ -359,11 +394,12 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
                   {contactPhone && (
                     <Button
                       size="sm"
-                      onClick={handleSendWhatsApp}
+                      onClick={() => handleSendWhatsApp(false)}
+                      disabled={sendingRdMessage}
                       className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
-                      <span>WhatsApp</span>
+                      <span>{sendingRdMessage ? 'Enviando RD...' : 'WhatsApp RD'}</span>
                     </Button>
                   )}
                 </div>

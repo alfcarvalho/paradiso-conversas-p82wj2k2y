@@ -26,8 +26,11 @@ import {
   stageService,
   teamService,
   schoolStructureService,
+  rdConversasService,
   getPocketBaseFileUrl,
 } from '@/services/crm'
+import type { RdConversasStatusResponse } from '@/services/crm'
+import { MessageSquare, RefreshCw, ShieldCheck, CheckCircle, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -82,6 +85,68 @@ export const Settings: React.FC = () => {
   const [grades, setGrades] = useState<SchoolGrade[]>([])
   const [classes, setClasses] = useState<SchoolClass[]>([])
   const [loadingStructure, setLoadingStructure] = useState(false)
+
+  // Tab 4: RD Station Conversas Status
+  const [rdStatus, setRdStatus] = useState<RdConversasStatusResponse | null>(null)
+  const [loadingRdStatus, setLoadingRdStatus] = useState(false)
+  const [testingRdSend, setTestingRdSend] = useState(false)
+  const [testPhone, setTestPhone] = useState('')
+  const [testMessage, setTestMessage] = useState(
+    'Olá! Mensagem de teste enviada pelo Nexo CRM via RD Station Conversas.',
+  )
+
+  const checkRdStatus = async () => {
+    setLoadingRdStatus(true)
+    try {
+      const res = await rdConversasService.getStatus()
+      setRdStatus(res)
+    } catch (err: any) {
+      setRdStatus({
+        configured: false,
+        connected: false,
+        message: err.message || 'Erro ao consultar status do RD Conversas',
+      })
+    } finally {
+      setLoadingRdStatus(false)
+    }
+  }
+
+  const handleTestRdSendMessage = async () => {
+    const cleanPhone = testPhone.replace(/\D/g, '')
+    if (!cleanPhone) {
+      toast({
+        variant: 'destructive',
+        title: 'Número obrigatório',
+        description: 'Digite o número do WhatsApp com DDD para o teste.',
+      })
+      return
+    }
+
+    setTestingRdSend(true)
+    try {
+      const res = await rdConversasService.sendMessage({
+        phone: cleanPhone,
+        message: testMessage,
+        name: 'Contato de Teste',
+      })
+
+      toast({
+        title: 'Teste enviado com sucesso! 🎉',
+        description: `Mensagem entregue via RD Conversas para +55${cleanPhone}.`,
+      })
+    } catch (err: any) {
+      console.warn('Erro teste RD:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Falha no teste de envio',
+        description:
+          err.message ||
+          'Verifique se o contato já iniciou conversa no WhatsApp (janela 24h) ou se o token está ativo.',
+      })
+    } finally {
+      setTestingRdSend(false)
+    }
+  }
 
   // Add Grade Form
   const [newGradeName, setNewGradeName] = useState('')
@@ -142,6 +207,7 @@ export const Settings: React.FC = () => {
 
   useEffect(() => {
     loadData()
+    checkRdStatus()
   }, [team?.id])
 
   // Update default capacity and entry age when segment changes
@@ -524,6 +590,13 @@ export const Settings: React.FC = () => {
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Funil de Captação & Follow-ups</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="rdconversas"
+            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>WhatsApp RD Conversas</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1082,6 +1155,180 @@ export const Settings: React.FC = () => {
                     )
                   })}
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 4: WHATSAPP RD STATION CONVERSAS */}
+        <TabsContent value="rdconversas" className="space-y-4 m-0">
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+            <CardHeader className="pb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                    <MessageSquare className="w-5 h-5 text-teal-600" />
+                    <span>Integração Oficial RD Station Conversas</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Envio automatizado de mensagens de WhatsApp a partir dos cards, aniversariantes
+                    e ações de follow-up do CRM
+                  </CardDescription>
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={checkRdStatus}
+                  disabled={loadingRdStatus}
+                  className="h-8 text-xs font-semibold text-slate-700 border-slate-300 hover:bg-slate-50 flex items-center gap-1.5"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 text-teal-600 ${loadingRdStatus ? 'animate-spin' : ''}`}
+                  />
+                  <span>{loadingRdStatus ? 'Verificando...' : 'Testar Conexão'}</span>
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-6">
+              {/* Status Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Card 1: Token e Segredo */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-teal-600" />
+                      Token de Autenticação (JWT)
+                    </span>
+                    {rdStatus?.configured ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle className="w-3 h-3" />
+                        Configurado no Backend
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" />
+                        Pendente
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    O token de integração está armazenado com segurança nas variáveis de ambiente do
+                    backend (
+                    <code className="bg-slate-200 text-slate-800 px-1 py-0.5 rounded text-[11px] font-mono">
+                      RD_CONVERSAS_TOKEN
+                    </code>
+                    ) e nunca é exposto ao navegador do usuário.
+                  </p>
+
+                  <div className="text-[11px] text-slate-500 font-mono bg-white p-2.5 rounded-xl border border-slate-200">
+                    Provedor: {rdStatus?.provider || 'RD Station Conversas (Tallos WhatsApp API)'}
+                  </div>
+                </div>
+
+                {/* Card 2: Conexão com a API */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                      <MessageSquare className="w-4 h-4 text-teal-600" />
+                      Status da Conexão com a API
+                    </span>
+                    {rdStatus?.connected ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle className="w-3 h-3" />
+                        Online & Autenticado
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 flex items-center gap-1">
+                        <XCircle className="w-3 h-3" />
+                        Desconectado
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {rdStatus?.message || 'Aguardando verificação de conexão...'}
+                  </p>
+
+                  {rdStatus?.tested_at && (
+                    <div className="text-[10px] text-slate-400">
+                      Última validação: {new Date(rdStatus.tested_at).toLocaleString('pt-BR')}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Regras e Contingência WhatsApp */}
+              <div className="p-4 bg-teal-50/60 rounded-2xl border border-teal-200/80 text-xs text-teal-900 space-y-2">
+                <span className="font-bold block flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-teal-700" />
+                  Regras de Envio e Janela de 24 horas do WhatsApp:
+                </span>
+                <ul className="list-disc list-inside space-y-1 text-[11px] text-teal-800 leading-relaxed">
+                  <li>
+                    <strong>Mensagem Direta de Sessão:</strong> Funciona quando a família já enviou
+                    alguma mensagem nos últimos 24h para o número da escola.
+                  </li>
+                  <li>
+                    <strong>
+                      Contingência Automática (<code className="font-mono">wa.me</code>):
+                    </strong>{' '}
+                    Se o contato ainda não tiver iniciado conversa ou a janela estiver fechada, o
+                    sistema notifica o usuário e abre instantaneamente o WhatsApp com a mensagem
+                    pré-preenchida.
+                  </li>
+                </ul>
+              </div>
+
+              {/* Teste de Envio */}
+              {isAdmin && (
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-4 shadow-2xs">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-teal-600" />
+                    Teste Rápido de Disparo RD Conversas
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Número do WhatsApp (com DDD)
+                      </Label>
+                      <Input
+                        value={testPhone}
+                        onChange={(e) => setTestPhone(e.target.value)}
+                        placeholder="Ex: (11) 98765-4321"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Mensagem de Teste
+                      </Label>
+                      <Input
+                        value={testMessage}
+                        onChange={(e) => setTestMessage(e.target.value)}
+                        placeholder="Texto da mensagem..."
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      onClick={handleTestRdSendMessage}
+                      disabled={testingRdSend || !testPhone.trim()}
+                      className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>
+                        {testingRdSend ? 'Enviando teste...' : 'Enviar Teste via RD Conversas'}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
