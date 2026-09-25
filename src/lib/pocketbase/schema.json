@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-25T21:38:02.140Z",
+  "generatedAt": "2026-09-25T21:55:29.081Z",
   "collections": [
     {
       "name": "users",
@@ -2366,6 +2366,86 @@
         "CREATE INDEX idx_kb_items_kb ON knowledge_base_items (knowledge_base)",
         "CREATE INDEX idx_kb_items_type ON knowledge_base_items (item_type)",
         "CREATE INDEX idx_kb_items_order ON knowledge_base_items (order)"
+      ]
+    },
+    {
+      "name": "ai_agents",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "purpose_instructions",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fallback_message",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "knowledge_base_ids",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "skills_config",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "is_active",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "is_default",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ai_agents_team ON ai_agents (team)",
+        "CREATE INDEX idx_ai_agents_active ON ai_agents (is_active)"
       ]
     }
   ]

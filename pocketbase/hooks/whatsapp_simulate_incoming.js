@@ -22,8 +22,14 @@ routerAdd(
 
       const inputDigits = cleanPhoneDigits(phoneNumber)
 
-      // 1. Fetch Knowledge Base sections & configured exit skills (Habilidades)
+      // 1. Fetch Configured AI Agent (ai_agents) + Knowledge Base sections & configured exit skills (Habilidades)
       let teamName = 'Colégio Nexo'
+      let agentPurpose =
+        'Você é o assistente virtual da escola. Atenda as famílias com tom acolhedor e seguro.'
+      let agentFallback =
+        'Me desculpe, não consigo entender esse tipo de conteúdo. Envie texto, imagem ou áudio com no máximo 15MB.'
+      let allowedKbIds = null
+      let activeAgentName = 'Agente IA'
       const kbMap = {}
       const exitSkills = {
         no_context: true,
@@ -39,6 +45,57 @@ routerAdd(
           teamName = tRec.getString('name')
         } catch (_) {}
 
+        // Busca o agente ativo configurado da equipe (principal / primeiro ativo)
+        try {
+          const agents = $app.findRecordsByFilter(
+            'ai_agents',
+            `team = '${teamId}' && is_active = true`,
+            '-is_default,-created',
+            1,
+            0,
+          )
+          if (agents.length > 0) {
+            const ag = agents[0]
+            activeAgentName = ag.getString('name') || activeAgentName
+            const purp = ag.getString('purpose_instructions')
+            if (purp) agentPurpose = purp
+            const fb = ag.getString('fallback_message')
+            if (fb) agentFallback = fb
+
+            const kbIdsRaw = ag.get('knowledge_base_ids')
+            if (kbIdsRaw) {
+              try {
+                const parsedKbIds = typeof kbIdsRaw === 'string' ? JSON.parse(kbIdsRaw) : kbIdsRaw
+                if (Array.isArray(parsedKbIds) && parsedKbIds.length > 0) {
+                  allowedKbIds = new Set(parsedKbIds)
+                }
+              } catch (_) {}
+            }
+
+            const skillsRaw = ag.get('skills_config')
+            if (skillsRaw) {
+              try {
+                const parsedSkills =
+                  typeof skillsRaw === 'string' ? JSON.parse(skillsRaw) : skillsRaw
+                if (Array.isArray(parsedSkills)) {
+                  // Se o agente tem lista de skills ativas configuradas
+                  const skillSet = new Set(parsedSkills)
+                  exitSkills.no_context = skillSet.has('no_context')
+                  exitSkills.human_request = skillSet.has('human_request')
+                  exitSkills.negative_sentiment = skillSet.has('negative_sentiment')
+                  exitSkills.conversation_end = skillSet.has('conversation_end')
+                  exitSkills.system_error = skillSet.has('system_error')
+                }
+              } catch (_) {}
+            }
+          }
+        } catch (errAg) {
+          console.log(
+            'Info: could not fetch custom agent, falling back to team default:',
+            errAg.message,
+          )
+        }
+
         try {
           const kbRecords = $app.findRecordsByFilter(
             'knowledge_base',
@@ -48,6 +105,11 @@ routerAdd(
             0,
           )
           for (let k = 0; k < kbRecords.length; k++) {
+            // Se o agente ativo filtrar bases específicas, verificar se a base está na lista
+            if (allowedKbIds && !allowedKbIds.has(kbRecords[k].id)) {
+              continue
+            }
+
             const sec = kbRecords[k].getString('section')
             let content = kbRecords[k].getString('content')
 
@@ -81,7 +143,7 @@ routerAdd(
 
             kbMap[sec] = (kbMap[sec] || '') + '\n' + content
 
-            if (sec === 'handoff_rules') {
+            if (sec === 'handoff_rules' && !allowedKbIds) {
               const metaRaw = kbRecords[k].get('metadata')
               if (metaRaw) {
                 try {
@@ -403,8 +465,7 @@ Pergunta/Mensagem da família: "${message}"`
               messages: [
                 {
                   role: 'system',
-                  content:
-                    'Você é a atendente do WhatsApp escolar, tom acolhedor e familiar com emojis suaves.',
+                  content: `${agentPurpose}\nVocê é a atendente do WhatsApp escolar (${activeAgentName}), tom acolhedor e familiar com emojis suaves.`,
                 },
                 { role: 'user', content: promptPractical },
               ],
@@ -432,7 +493,7 @@ Pergunta da família: "${message}"`
               messages: [
                 {
                   role: 'system',
-                  content: 'Você é a atendente do WhatsApp escolar, tom acolhedor.',
+                  content: `${agentPurpose}\nVocê é a atendente do WhatsApp escolar (${activeAgentName}), tom acolhedor.`,
                 },
                 { role: 'user', content: promptEnrollment },
               ],
@@ -446,7 +507,7 @@ Pergunta da família: "${message}"`
             const promptOther = `Você está conversando no WhatsApp com a Família ${lastName} do colégio ${teamName}.
 Responda com muito acolhimento e clareza com base na base de conhecimento escolar abaixo.
 Se a família perguntar sobre tour virtual, apresentação, vídeos ou conhecer a escola e houver links/vídeos na base, compartilhe a URL completa clicável de forma amigável.
-Se não puder resolver com precisão, avise que vai encaminhar para a equipe.
+Se não puder resolver com precisão, avise que vai encaminhar para a equipe ou use o fallback: "${agentFallback}".
 ${fullKb}
 
 Mensagem da família: "${message}"`
@@ -456,8 +517,7 @@ Mensagem da família: "${message}"`
               messages: [
                 {
                   role: 'system',
-                  content:
-                    'Você é a atendente do WhatsApp escolar, acolhedora, objetiva e empática.',
+                  content: `${agentPurpose}\nVocê é a atendente do WhatsApp escolar (${activeAgentName}), acolhedora, objetiva e empática.`,
                 },
                 { role: 'user', content: promptOther },
               ],
@@ -603,6 +663,7 @@ Mensagem da família: "${message}"
 Informações extraídas: Nome da criança: ${extractedLead.child_name || 'informado'}, Série: ${extractedLead.grade || 'a confirmar'}.
 
 INSTRUÇÕES:
+- Finalidade do agente: ${agentPurpose}
 - Responda calorosamente com tom familiar escolar (emojis suaves 💛, 🏫, ✨).
 - Dê detalhes encantadores sobre a proposta pedagógica e acolhimento da escola.
 - Se a família perguntar sobre tour virtual, vídeos ou fotos e houver links na base, compartilhe a URL correspondente como link clicável.
@@ -614,7 +675,7 @@ INSTRUÇÕES:
             messages: [
               {
                 role: 'system',
-                content: 'Você é a atendente do WhatsApp escolar, acolhedora e proativa.',
+                content: `${agentPurpose}\nVocê é a atendente do WhatsApp escolar (${activeAgentName}), acolhedora e proativa.`,
               },
               { role: 'user', content: leadPrompt },
             ],

@@ -345,6 +345,17 @@ export interface AgentExitSkill {
   enabled: boolean
 }
 
+export interface AiAgent extends RecordModel {
+  team: string
+  name: string
+  purpose_instructions?: string
+  fallback_message?: string
+  knowledge_base_ids?: string[]
+  skills_config?: string[]
+  is_active: boolean
+  is_default?: boolean
+}
+
 export interface AutomationConfig extends RecordModel {
   team: string
   trigger_key: TriggerKey

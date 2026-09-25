@@ -1304,6 +1304,45 @@ export const automationsService = {
   },
 }
 
+// --- MÓDULO: AGENTES DE IA (Estilo RD Conversas "Agentes e Habilidades") ---
+export const aiAgentService = {
+  async getByTeam(teamId: string): Promise<import('@/types/crm').AiAgent[]> {
+    return await pb.collection('ai_agents').getFullList<import('@/types/crm').AiAgent>({
+      filter: `team = '${teamId}'`,
+      sort: '-is_default,-created',
+    })
+  },
+  async getById(id: string): Promise<import('@/types/crm').AiAgent> {
+    return await pb.collection('ai_agents').getOne<import('@/types/crm').AiAgent>(id)
+  },
+  async create(
+    data: Partial<import('@/types/crm').AiAgent>,
+  ): Promise<import('@/types/crm').AiAgent> {
+    return await pb.collection('ai_agents').create<import('@/types/crm').AiAgent>(data)
+  },
+  async update(
+    id: string,
+    data: Partial<import('@/types/crm').AiAgent>,
+  ): Promise<import('@/types/crm').AiAgent> {
+    return await pb.collection('ai_agents').update<import('@/types/crm').AiAgent>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('ai_agents').delete(id)
+  },
+  async setDefault(id: string, teamId: string): Promise<void> {
+    // Unset current default
+    const existing = await pb.collection('ai_agents').getFullList({
+      filter: `team = '${teamId}' && is_default = true`,
+    })
+    for (const ag of existing) {
+      if (ag.id !== id) {
+        await pb.collection('ai_agents').update(ag.id, { is_default: false })
+      }
+    }
+    await pb.collection('ai_agents').update(id, { is_default: true, is_active: true })
+  },
+}
+
 // --- RD STATION CONVERSAS INTEGRATION ---
 export interface RdConversasSendPayload {
   phone: string

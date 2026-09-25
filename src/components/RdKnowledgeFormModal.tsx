@@ -410,6 +410,7 @@ export const RdKnowledgeFormModal: React.FC<RdKnowledgeFormModalProps> = ({
     }
 
     setSaving(true)
+    let createdNewBaseId: string | null = null
     try {
       // 1. Criar ou Atualizar a base de conhecimento principal
       let baseId = editingBase?.id
@@ -465,6 +466,7 @@ export const RdKnowledgeFormModal: React.FC<RdKnowledgeFormModalProps> = ({
       } else {
         const created = await knowledgeService.createItem(basePayload)
         baseId = created.id
+        createdNewBaseId = created.id
       }
 
       // 2. Excluir itens removidos
@@ -566,10 +568,26 @@ export const RdKnowledgeFormModal: React.FC<RdKnowledgeFormModalProps> = ({
       onSaved()
       onClose()
     } catch (err: any) {
+      // Se era uma criação de nova base e falhou nos itens, limpar a base criada para não deixar órfã duplicada
+      if (createdNewBaseId) {
+        try {
+          await knowledgeService.deleteItem(createdNewBaseId)
+        } catch {
+          /* intentionally ignored */
+        }
+      }
+
+      console.error('Erro ao salvar base de conhecimento:', err)
+      const errorMsg =
+        err?.response?.data?.file?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Não foi possível salvar o arquivo ou itens da base. Verifique os dados e tente novamente.'
+
       toast({
         variant: 'destructive',
-        title: 'Erro ao salvar base de conhecimento',
-        description: err.message || 'Falha ao persistir alterações.',
+        title: 'Erro ao salvar itens da base',
+        description: `Falha ao persistir: ${errorMsg}`,
       })
     } finally {
       setSaving(false)
