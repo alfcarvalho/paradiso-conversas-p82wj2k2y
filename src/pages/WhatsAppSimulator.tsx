@@ -1,34 +1,93 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import {
   MessageSquare,
   Send,
-  Bot,
-  User,
-  ShieldAlert,
-  CheckCircle2,
   Phone,
-  QrCode,
-  Wifi,
-  Sparkles,
-  ArrowRight,
+  Search,
+  Check,
+  CheckCheck,
+  Bot,
   UserCheck,
-  AlertTriangle,
+  ShieldAlert,
+  ArrowRight,
   Clock,
+  Sparkles,
+  Calendar,
+  Baby,
   RefreshCw,
   Plus,
+  ArrowLeft,
+  ChevronDown,
+  User,
+  Users,
+  MoreVertical,
+  ExternalLink,
+  Tag,
+  Paperclip,
+  Smile,
+  FileText,
+  Filter,
+  CheckCircle2,
+  Trash2,
+  AlertCircle,
+  HelpCircle,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { whatsappService } from '@/services/crm'
-import type { WhatsAppConversation, WhatsAppMessage, WhatsAppConvStatus } from '@/types/crm'
+import {
+  whatsappService,
+  whatsappOfficialService,
+  dealService,
+  activityService,
+  teamService,
+  schoolStructureService,
+} from '@/services/crm'
+import type {
+  WhatsAppConversation,
+  WhatsAppMessage,
+  Deal,
+  Activity,
+  SchoolShift,
+  LeadOrigin,
+  TeamMember,
+  SchoolGrade,
+} from '@/types/crm'
+import { TagChip, type ChipVariant } from '@/components/TagChip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { getInitials } from '@/lib/formatters'
+import { getInitials, formatDateBR, formatRelativeTimeBR } from '@/lib/formatters'
+import { SCHOOL_GRADES, LEAD_ORIGIN_LABELS } from '@/types/crm'
 
 export const WhatsAppSimulator: React.FC = () => {
-  const { team } = useAuth()
+  const { team, user } = useAuth()
   const { toast } = useToast()
 
+  // Conversations list & active selection
   const [conversations, setConversations] = useState<WhatsAppConversation[]>([])
   const [selectedConv, setSelectedConv] = useState<WhatsAppConversation | null>(null)
   const [messages, setMessages] = useState<WhatsAppMessage[]>([])
@@ -36,9 +95,67 @@ export const WhatsAppSimulator: React.FC = () => {
   const [loading, setLoading] = useState(false)
   const [fetching, setFetching] = useState(true)
 
-  // New Chat Modal / Form
-  const [newFamilyName, setNewFamilyName] = useState('Família Fernandes')
-  const [newPhone, setNewPhone] = useState('(11) 98765-1122')
+  // Filters & Search
+  const [searchTerm, setSearchTerm] = useState('')
+  const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('all')
+  const [selectedAttendantFilter, setSelectedAttendantFilter] = useState<string>('all')
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all')
+
+  // Supporting CRM data for filters & tabs
+  const [deals, setDeals] = useState<Deal[]>([])
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
+  const [grades, setGrades] = useState<SchoolGrade[]>([])
+
+  // Right panel Active Tab: 'mensagens' | 'perfil' | 'atividades'
+  const [activeRightTab, setActiveRightTab] = useState<'mensagens' | 'perfil' | 'atividades'>(
+    'mensagens',
+  )
+
+  // Associated Deal & Activities state for the active conversation
+  const [activeDeal, setActiveDeal] = useState<Deal | null>(null)
+  const [dealActivities, setDealActivities] = useState<Activity[]>([])
+  const [loadingDealDetails, setLoadingDealDetails] = useState(false)
+  const [savingDeal, setSavingDeal] = useState(false)
+
+  // Deal Form editable fields
+  const [dealTitle, setDealTitle] = useState('')
+  const [dealChildName, setDealChildName] = useState('')
+  const [dealChildDob, setDealChildDob] = useState('')
+  const [dealGrade, setDealGrade] = useState('')
+  const [dealShift, setDealShift] = useState<SchoolShift>('matutino')
+  const [dealMotherName, setDealMotherName] = useState('')
+  const [dealFatherName, setDealFatherName] = useState('')
+  const [dealContactPhone, setDealContactPhone] = useState('')
+  const [dealContactEmail, setDealContactEmail] = useState('')
+  const [dealOrigin, setDealOrigin] = useState<LeadOrigin>('site')
+  const [dealVisitDate, setDealVisitDate] = useState('')
+  const [dealVisitConductor, setDealVisitConductor] = useState('')
+  const [dealVisitNotes, setDealVisitNotes] = useState('')
+
+  // New Activity form state
+  const [newActivityTitle, setNewActivityTitle] = useState('')
+  const [newActivityType, setNewActivityType] = useState<
+    'call' | 'email' | 'meeting' | 'follow-up' | 'note'
+  >('follow-up')
+  const [newActivityDate, setNewActivityDate] = useState('')
+
+  // New Conversation Modal
+  const [isNewConvModalOpen, setIsNewConvModalOpen] = useState(false)
+  const [newFamilyName, setNewFamilyName] = useState('Família Santos')
+  const [newPhone, setNewPhone] = useState('(11) 98765-4321')
+  const [newInitialMsg, setNewInitialMsg] = useState(
+    'Olá! Gostaria de agendar uma visita na escola.',
+  )
+
+  // Transfer Attendant Modal
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
+  const [transferTargetUserId, setTransferTargetUserId] = useState<string>('')
+
+  // Ready-to-send canned messages (respostas rápidas)
+  const [showQuickReplies, setShowQuickReplies] = useState(false)
+
+  // Mobile layout state: when true on small screens, show chat details rather than list
+  const [mobileShowChat, setMobileShowChat] = useState(false)
 
   const chatEndRef = useRef<HTMLDivElement>(null)
 
@@ -50,108 +167,351 @@ export const WhatsAppSimulator: React.FC = () => {
     scrollToBottom()
   }, [messages])
 
-  const loadConversations = async () => {
+  // Load team data (conversations, deals, members, grades)
+  const loadInitialData = async () => {
     if (!team?.id) return
     setFetching(true)
     try {
-      const data = await whatsappService.getConversationsByTeam(team.id)
-      setConversations(data)
-      if (data.length > 0 && !selectedConv) {
-        setSelectedConv(data[0])
-        setMessages(data[0].messages_history || [])
+      const [convsData, dealsData, membersData, gradesData] = await Promise.all([
+        whatsappService.getConversationsByTeam(team.id).catch(() => [] as WhatsAppConversation[]),
+        dealService.getDealsByTeam(team.id).catch(() => [] as Deal[]),
+        teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
+        schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
+      ])
+
+      setConversations(convsData)
+      setDeals(dealsData)
+      setTeamMembers(membersData)
+      setGrades(gradesData)
+
+      // Auto-select first conversation if none selected yet
+      if (convsData.length > 0 && !selectedConv) {
+        selectConversation(convsData[0], dealsData)
+      } else if (selectedConv) {
+        // Refresh selected conversation reference
+        const refreshed = convsData.find((c) => c.id === selectedConv.id)
+        if (refreshed) {
+          setSelectedConv(refreshed)
+          setMessages(refreshed.messages_history || [])
+        }
       }
     } catch (err) {
-      console.error('Error loading conversations:', err)
+      console.error('Error loading WhatsApp simulator data:', err)
     } finally {
       setFetching(false)
     }
   }
 
   useEffect(() => {
-    loadConversations()
+    loadInitialData()
   }, [team?.id])
 
-  const handleSelectConv = (conv: WhatsAppConversation) => {
-    setSelectedConv(conv)
-    setMessages(conv.messages_history || [])
+  // Helper to find associated deal for a conversation
+  const findDealForConv = (conv: WhatsAppConversation, dealsList: Deal[] = deals): Deal | null => {
+    if (conv.deal) {
+      const byId = dealsList.find((d) => d.id === conv.deal)
+      if (byId) return byId
+    }
+    const cleanConvPhone = (conv.phone_number || '').replace(/\D/g, '')
+    if (cleanConvPhone) {
+      const match = dealsList.find((d) => {
+        const dPhone = (d.contact_phone || '').replace(/\D/g, '')
+        return (
+          dPhone &&
+          (cleanConvPhone.endsWith(dPhone.slice(-8)) || dPhone.endsWith(cleanConvPhone.slice(-8)))
+        )
+      })
+      if (match) return match
+    }
+    return null
   }
 
+  // Helper to select a conversation and load associated CRM deal
+  const selectConversation = async (conv: WhatsAppConversation, dealsList: Deal[] = deals) => {
+    setSelectedConv(conv)
+    setMessages(conv.messages_history || [])
+    setMobileShowChat(true)
+
+    const matchedDeal = findDealForConv(conv, dealsList)
+    if (matchedDeal) {
+      setActiveDeal(matchedDeal)
+      populateDealFields(matchedDeal)
+      loadActivitiesForDeal(matchedDeal.id)
+    } else {
+      setActiveDeal(null)
+      setDealActivities([])
+      clearDealFields(conv)
+    }
+  }
+
+  const populateDealFields = (deal: Deal) => {
+    setDealTitle(deal.title || '')
+    setDealChildName(deal.child_name || '')
+    setDealChildDob(deal.child_dob ? deal.child_dob.split('T')[0] : '')
+    setDealGrade(deal.grade || '')
+    setDealShift(deal.shift || 'matutino')
+    setDealMotherName(deal.mother_name || '')
+    setDealFatherName(deal.father_name || '')
+    setDealContactPhone(deal.contact_phone || '')
+    setDealContactEmail(deal.contact_email || '')
+    setDealOrigin(deal.origin || 'site')
+    setDealVisitDate(deal.visit_date ? deal.visit_date.split('T')[0] : '')
+    setDealVisitConductor(deal.visit_conductor || '')
+    setDealVisitNotes(deal.visit_notes || '')
+  }
+
+  const clearDealFields = (conv: WhatsAppConversation) => {
+    setDealTitle(conv.family_name || 'Família')
+    setDealChildName('')
+    setDealChildDob('')
+    setDealGrade('')
+    setDealShift('matutino')
+    setDealMotherName('')
+    setDealFatherName('')
+    setDealContactPhone(conv.phone_number || '')
+    setDealContactEmail('')
+    setDealOrigin('outro')
+    setDealVisitDate('')
+    setDealVisitConductor('')
+    setDealVisitNotes('')
+  }
+
+  const loadActivitiesForDeal = async (dealId: string) => {
+    setLoadingDealDetails(true)
+    try {
+      const acts = await activityService.getActivitiesByDeal(dealId)
+      setDealActivities(acts)
+    } catch {
+      setDealActivities([])
+    } finally {
+      setLoadingDealDetails(false)
+    }
+  }
+
+  // Resolve Attendant (owner) for a conversation
+  const getAttendantName = (conv: WhatsAppConversation): string => {
+    const matchedDeal = findDealForConv(conv)
+    if (matchedDeal?.expand?.owner?.name) {
+      return matchedDeal.expand.owner.name
+    }
+    if (matchedDeal?.owner) {
+      const m = teamMembers.find((item) => item.user === matchedDeal.owner)
+      if (m?.expand?.user?.name) return m.expand.user.name
+    }
+    // Check if the current user or default secretariat is handling it
+    if (conv.status === 'human_takeover') {
+      return 'Letticia (Secretaria)'
+    }
+    return 'Agente IA Escolar'
+  }
+
+  // Derive chips for a conversation (grade, shift, enrollment type, status)
+  const getConversationChips = (
+    conv: WhatsAppConversation,
+  ): Array<{ label: string; variant: ChipVariant }> => {
+    const chips: Array<{ label: string; variant: ChipVariant }> = []
+    const matchedDeal = findDealForConv(conv)
+
+    // Grade chip
+    const gradeVal = matchedDeal?.grade
+    if (gradeVal) {
+      chips.push({ label: gradeVal, variant: 'teal' })
+    } else if (conv.family_name?.toLowerCase().includes('infantil')) {
+      chips.push({ label: 'Infantil', variant: 'teal' })
+    }
+
+    // Shift chip
+    if (matchedDeal?.shift) {
+      chips.push({
+        label: matchedDeal.shift === 'matutino' ? 'Manhã' : 'Tarde',
+        variant: matchedDeal.shift === 'matutino' ? 'amber' : 'indigo',
+      })
+    }
+
+    // Type chip (Rematrícula vs Leads / Nova Matrícula)
+    const isRemat =
+      matchedDeal?.title?.toLowerCase().includes('rematr') ||
+      conv.family_name?.toLowerCase().includes('rematr')
+    chips.push({
+      label: isRemat ? 'Rematrícula' : 'leads',
+      variant: isRemat ? 'purple' : 'emerald',
+    })
+
+    // If there is an active visit scheduled
+    if (matchedDeal?.visit_date) {
+      chips.push({ label: 'agendamentos', variant: 'violet' })
+    }
+
+    return chips
+  }
+
+  // Filtered conversations
+  const filteredConversations = useMemo(() => {
+    return conversations.filter((conv) => {
+      // Search term
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase().trim()
+        const nameMatch = (conv.family_name || '').toLowerCase().includes(term)
+        const phoneMatch = (conv.phone_number || '').includes(term)
+        const lastMsgMatch = (conv.last_message || '').toLowerCase().includes(term)
+        if (!nameMatch && !phoneMatch && !lastMsgMatch) return false
+      }
+
+      // Grade filter
+      if (selectedGradeFilter !== 'all') {
+        const matchedDeal = findDealForConv(conv)
+        if (matchedDeal?.grade !== selectedGradeFilter) {
+          return false
+        }
+      }
+
+      // Attendant filter
+      if (selectedAttendantFilter !== 'all') {
+        const matchedDeal = findDealForConv(conv)
+        if (matchedDeal?.owner !== selectedAttendantFilter) {
+          return false
+        }
+      }
+
+      // Status filter
+      if (selectedStatusFilter !== 'all') {
+        if (conv.status !== selectedStatusFilter) {
+          return false
+        }
+      }
+
+      return true
+    })
+  }, [
+    conversations,
+    searchTerm,
+    selectedGradeFilter,
+    selectedAttendantFilter,
+    selectedStatusFilter,
+    deals,
+  ])
+
+  // Count unread / attention badge
+  const unreadCountTotal = useMemo(() => {
+    return conversations.filter((c) => c.status === 'human_takeover' || (c.message_count || 0) > 0)
+      .length
+  }, [conversations])
+
+  // Send message using official Meta Cloud API + fallback simulate
   const handleSendMessage = async (customText?: string) => {
     const text = (customText || inputText).trim()
     if (!text || !team?.id || loading) return
 
-    const phone = selectedConv?.phone_number || newPhone || '(11) 99999-0000'
+    const phone = selectedConv?.phone_number || newPhone || '5511999990000'
     const family = selectedConv?.family_name || newFamilyName || 'Família'
+    const cleanPhone = phone.replace(/\D/g, '')
 
-    // Immediate local append for optimistic UI
+    // Optimistic message append
     const optimisticMsg: WhatsAppMessage = {
-      sender: 'family',
+      sender: selectedConv?.status === 'human_takeover' ? 'human' : 'family',
       text,
       timestamp: new Date().toISOString(),
     }
-    setMessages((prev) => [...prev, optimisticMsg])
+    const nextMessages = [...messages, optimisticMsg]
+    setMessages(nextMessages)
     if (!customText) setInputText('')
     setLoading(true)
 
     try {
-      const res = await whatsappService.simulateIncoming({
-        team_id: team.id,
-        phone_number: phone,
-        family_name: family,
-        message: text,
-        conversation_id: selectedConv?.id || null,
-      })
+      // If human takeover is active, send directly via official Cloud API
+      if (selectedConv?.status === 'human_takeover') {
+        try {
+          await whatsappOfficialService.sendMessage({
+            phone: cleanPhone,
+            name: family,
+            message: text,
+            team_id: team.id,
+          })
+          toast({
+            title: 'Mensagem enviada',
+            description: `Enviada via WhatsApp Cloud API para ${family}.`,
+          })
+        } catch (apiErr: any) {
+          console.warn('Meta API fallback to wa.me:', apiErr)
+          // wa.me fallback
+          const encoded = encodeURIComponent(text)
+          window.open(`https://wa.me/${cleanPhone}?text=${encoded}`, '_blank')
+        }
 
-      if (res.messages) {
-        setMessages(res.messages)
-      }
-
-      if (res.handoff) {
-        toast({
-          title: '🚨 Transbordo Humano Ativado (Handoff)',
-          description: res.handoff_reason || 'Encaminhado para a equipe da coordenação.',
+        // Persist message history in PocketBase
+        if (selectedConv) {
+          const updated = await whatsappService.updateConversation(selectedConv.id, {
+            messages_history: nextMessages,
+            last_message: text,
+            last_message_at: new Date().toISOString(),
+            message_count: (selectedConv.message_count || 0) + 1,
+          })
+          setSelectedConv(updated)
+          setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+        }
+      } else {
+        // If bot is active, simulate incoming through agent backend hook
+        const res = await whatsappService.simulateIncoming({
+          team_id: team.id,
+          phone_number: phone,
+          family_name: family,
+          message: text,
+          conversation_id: selectedConv?.id || null,
         })
-      }
 
-      loadConversations()
+        if (res.messages) {
+          setMessages(res.messages)
+        }
+
+        if (res.handoff) {
+          toast({
+            title: '🚨 Transbordo Humano Ativado (Handoff)',
+            description: res.handoff_reason || 'Encaminhado para a equipe da coordenação.',
+          })
+        }
+
+        // Refresh conversations list
+        const refreshed = await whatsappService.getConversationsByTeam(team.id)
+        setConversations(refreshed)
+        if (selectedConv) {
+          const updatedCurrent = refreshed.find((c) => c.id === selectedConv.id)
+          if (updatedCurrent) setSelectedConv(updatedCurrent)
+        }
+      }
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Erro no WhatsApp da escola',
-        description: err.message,
+        title: 'Erro ao enviar mensagem',
+        description: err.message || 'Falha na comunicação com o WhatsApp da escola',
       })
     } finally {
       setLoading(false)
     }
   }
 
-  const handleCreateNewThread = () => {
-    setSelectedConv(null)
-    setMessages([])
-    setInputText('')
-  }
-
+  // Take over by Human
   const handleTakeoverByHuman = async () => {
     if (!selectedConv) return
     try {
       const updated = await whatsappService.updateConversation(selectedConv.id, {
         status: 'human_takeover',
-        handoff_reason: 'Atendente humano assumiu o controle do atendimento',
+        handoff_reason: `Atendente ${user?.name || 'humano'} assumiu a conversa`,
       })
       setSelectedConv(updated)
       setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
       toast({
-        title: 'Controle assumido!',
-        description: 'O bot foi pausado nesta conversa para atendimento humano.',
+        title: 'Atendimento Humano Assumido',
+        description: 'O bot foi pausado nesta conversa. Responda em tempo real.',
       })
     } catch {
       toast({
         variant: 'destructive',
-        title: 'Erro ao assumir conversa',
+        title: 'Erro ao assumir atendimento',
       })
     }
   }
 
+  // Reactivate bot
   const handleReactivateBot = async () => {
     if (!selectedConv) return
     try {
@@ -162,8 +522,8 @@ export const WhatsAppSimulator: React.FC = () => {
       setSelectedConv(updated)
       setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
       toast({
-        title: 'Agente IA reativado!',
-        description: 'O bot continuará atendendo esta família.',
+        title: 'Agente IA Reativado',
+        description: 'O bot continuará acolhendo e respondendo esta família.',
       })
     } catch {
       toast({
@@ -173,125 +533,468 @@ export const WhatsAppSimulator: React.FC = () => {
     }
   }
 
+  // Close Conversation (Encerrar)
+  const handleCloseConversation = async () => {
+    if (!selectedConv) return
+    try {
+      const updated = await whatsappService.updateConversation(selectedConv.id, {
+        status: 'closed',
+        handoff_reason: 'Atendimento finalizado com sucesso',
+      })
+      setSelectedConv(updated)
+      setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+      toast({
+        title: 'Atendimento Encerrado',
+        description: 'A conversa foi arquivada no histórico de atendimentos.',
+      })
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao encerrar atendimento',
+      })
+    }
+  }
+
+  // Transfer conversation to another attendant
+  const handleTransferConversation = async () => {
+    if (!selectedConv || !transferTargetUserId) return
+    try {
+      const targetMember = teamMembers.find((m) => m.user === transferTargetUserId)
+      const targetName = targetMember?.expand?.user?.name || 'outro atendente'
+
+      // If associated with a deal, update deal owner
+      if (activeDeal) {
+        await dealService.updateDeal(activeDeal.id, {
+          owner: transferTargetUserId,
+        })
+      }
+
+      await whatsappService.updateConversation(selectedConv.id, {
+        status: 'human_takeover',
+        handoff_reason: `Transferido para ${targetName}`,
+      })
+
+      toast({
+        title: 'Conversa Transferida',
+        description: `O atendimento foi repassado com sucesso para ${targetName}.`,
+      })
+      setIsTransferModalOpen(false)
+      loadInitialData()
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao transferir atendimento',
+      })
+    }
+  }
+
+  // Save deal profile changes
+  const handleSaveDealProfile = async () => {
+    if (!team?.id) return
+    setSavingDeal(true)
+    try {
+      if (activeDeal) {
+        // Update existing deal
+        const updated = await dealService.updateDeal(activeDeal.id, {
+          title: dealTitle.trim() || activeDeal.title,
+          child_name: dealChildName.trim() || undefined,
+          child_dob: dealChildDob ? new Date(dealChildDob).toISOString() : undefined,
+          grade: dealGrade || undefined,
+          shift: dealShift,
+          mother_name: dealMotherName.trim() || undefined,
+          father_name: dealFatherName.trim() || undefined,
+          contact_phone: dealContactPhone.trim() || undefined,
+          contact_email: dealContactEmail.trim() || undefined,
+          origin: dealOrigin,
+          visit_date: dealVisitDate ? new Date(dealVisitDate).toISOString() : undefined,
+          visit_conductor: dealVisitConductor.trim() || undefined,
+          visit_notes: dealVisitNotes.trim() || undefined,
+        })
+        setActiveDeal(updated)
+        setDeals((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+      } else {
+        // Create new deal linked to this conversation
+        const created = await dealService.createDeal({
+          team: team.id,
+          title: dealTitle.trim() || selectedConv?.family_name || 'Nova Família',
+          child_name: dealChildName.trim() || undefined,
+          child_dob: dealChildDob ? new Date(dealChildDob).toISOString() : undefined,
+          grade: dealGrade || undefined,
+          shift: dealShift,
+          mother_name: dealMotherName.trim() || undefined,
+          father_name: dealFatherName.trim() || undefined,
+          contact_phone: dealContactPhone.trim() || selectedConv?.phone_number || undefined,
+          contact_email: dealContactEmail.trim() || undefined,
+          origin: dealOrigin,
+          owner: user?.id,
+          visit_date: dealVisitDate ? new Date(dealVisitDate).toISOString() : undefined,
+          visit_conductor: dealVisitConductor.trim() || undefined,
+          visit_notes: dealVisitNotes.trim() || undefined,
+        })
+        setActiveDeal(created)
+        setDeals((prev) => [created, ...prev])
+
+        // Link conversation to deal
+        if (selectedConv) {
+          const updatedConv = await whatsappService.updateConversation(selectedConv.id, {
+            deal: created.id,
+          })
+          setSelectedConv(updatedConv)
+          setConversations((prev) => prev.map((c) => (c.id === updatedConv.id ? updatedConv : c)))
+        }
+      }
+
+      toast({
+        title: 'Perfil salvo com sucesso',
+        description: 'Informações da família atualizadas no CRM.',
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao salvar perfil',
+        description: err.message,
+      })
+    } finally {
+      setSavingDeal(false)
+    }
+  }
+
+  // Add new activity
+  const handleAddActivity = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newActivityTitle.trim()) return
+
+    try {
+      let currentDealId = activeDeal?.id
+      // If no deal yet, create one first
+      if (!currentDealId && team?.id && selectedConv) {
+        const createdDeal = await dealService.createDeal({
+          team: team.id,
+          title: selectedConv.family_name || 'Nova Família',
+          contact_phone: selectedConv.phone_number,
+          owner: user?.id,
+        })
+        setActiveDeal(createdDeal)
+        setDeals((prev) => [createdDeal, ...prev])
+        currentDealId = createdDeal.id
+        await whatsappService.updateConversation(selectedConv.id, { deal: createdDeal.id })
+      }
+
+      if (!currentDealId) return
+
+      const created = await activityService.createActivity({
+        deal: currentDealId,
+        title: newActivityTitle.trim(),
+        type: newActivityType,
+        due_at: newActivityDate ? new Date(newActivityDate).toISOString() : undefined,
+        completed: false,
+        created_by: user?.id,
+      })
+
+      setDealActivities((prev) => [created, ...prev])
+      setNewActivityTitle('')
+      setNewActivityDate('')
+      toast({
+        title: 'Atividade agendada',
+        description: 'Tarefa registrada no histórico da família.',
+      })
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao adicionar atividade',
+      })
+    }
+  }
+
+  // Toggle activity completed
+  const handleToggleActivity = async (act: Activity) => {
+    try {
+      if (!act.completed) {
+        const completed = await activityService.completeActivity(act.id)
+        setDealActivities((prev) => prev.map((a) => (a.id === act.id ? completed : a)))
+        toast({ title: 'Atividade concluída' })
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Create brand new conversation thread
+  const handleCreateNewThread = async () => {
+    if (!team?.id || !newPhone.trim()) return
+    try {
+      const created = await whatsappService.simulateIncoming({
+        team_id: team.id,
+        phone_number: newPhone.trim(),
+        family_name: newFamilyName.trim() || 'Nova Família',
+        message: newInitialMsg.trim() || 'Olá! Gostaria de informações.',
+      })
+
+      setIsNewConvModalOpen(false)
+      toast({
+        title: 'Conversa iniciada',
+        description: 'Nova sessão aberta na Central WhatsApp.',
+      })
+      await loadInitialData()
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao criar conversa',
+        description: err.message,
+      })
+    }
+  }
+
+  // Ready-to-send message presets (mensagens prontas acolhedoras)
+  const cannedResponses = [
+    {
+      title: 'Acolhimento & Boas-vindas',
+      text: 'Olá! É um prazer falar com vocês! Como posso ajudar hoje com as informações da escola?',
+    },
+    {
+      title: 'Convite para Visita Guiada',
+      text: 'Gostaríamos muito de receber vocês para uma visita ao colégio! Qual seria o melhor dia e horário para a família conhecer a proposta pedagógica e a estrutura?',
+    },
+    {
+      title: 'Tabela de Valores & Descontos',
+      text: 'Esses são os valores das mensalidades para 2026. Nós não cobramos taxa de matrícula e oferecemos 5% de desconto para pagamento pontual até o dia 5!',
+    },
+    {
+      title: 'Documentos para Matrícula',
+      text: 'Para prosseguirmos com a reserva da vaga, solicitamos o RG/Certidão de nascimento da criança e o comprovante de residência. Podemos enviar o link digital?',
+    },
+    {
+      title: 'Pedido de Desculpas por Espera',
+      text: 'Pedimos desculpas pela demora em retornar! Estamos com alto volume de famílias na secretaria e já estamos dando total prioridade ao seu atendimento 💛',
+    },
+  ]
+
+  // Simulation test scenarios (para testes do agente)
   const testPrompts = [
+    { label: '💛 Início', text: 'Olá, boa tarde!' },
+    { label: '📋 Opção 2 (Valores)', text: '2' },
+    { label: '🔄 Opção 3 (Rematrícula)', text: '3' },
+    { label: '👤 Opção 1 (Atendente)', text: '1' },
     {
-      label: '💛 1. Família Cadastrada (Início)',
-      text: 'Olá, boa tarde!',
-    },
-    {
-      label: '📋 Opção 2 (Planos 2026)',
-      text: '2',
-    },
-    {
-      label: '🔄 Opção 3 (Rematrícula 2027)',
-      text: '3',
-    },
-    {
-      label: '👤 Opção 1 (Handoff Atendente)',
-      text: '1',
-    },
-    {
-      label: '🌟 Lead Novo (Cadastro + Rodízio)',
-      text: 'Olá, gostaria de conhecer a escola! Meu filho se chama Davi, tem 5 anos e estamos buscando o Infantil 5.',
-    },
-    {
-      label: '🎥 5. Tour Virtual & Vídeos',
-      text: 'Vocês têm algum vídeo ou tour virtual para eu conhecer a escola antes de ir presencialmente?',
+      label: '🌟 Lead Novo (Infantil)',
+      text: 'Olá, gostaria de conhecer a escola! Minha filha tem 4 anos e procuramos o Infantil 4.',
     },
     {
       label: '📅 Agendar Visita',
-      text: 'Quarta-feira às 14h seria ótimo para nós!',
+      text: 'Quinta-feira às 14h30 seria um ótimo horário para conhecermos o colégio!',
     },
   ]
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
-              <MessageSquare className="w-4 h-4" />
-            </div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Agente no WhatsApp da Escola (Atendimento & Handoff)
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Simulador e central de conversas conectadas ao WhatsApp Business da escola. Respostas
-            acolhedoras e transbordo humano seguro.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
-            <Wifi className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
-            <span>Sessão Ativa (WhatsApp Business)</span>
-          </div>
-
-          <Button
-            size="sm"
-            onClick={handleCreateNewThread}
-            className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nova Conversa</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Main WhatsApp Window (List + Chat Screen) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[680px]">
-        {/* Left: Conversations Sidebar (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col overflow-hidden">
-          <div className="p-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+    <div className="flex flex-col h-[calc(100vh-4.25rem)] -m-4 sm:-m-6 bg-[#F8FAFC] overflow-hidden text-slate-800 font-sans">
+      {/* 2-Column RD Station Conversas Inbox Container */}
+      <div className="flex-1 flex overflow-hidden bg-white border-t border-[#E5E9F0]">
+        {/* ========================================================= */}
+        {/* COLUNA ESQUERDA — LISTA DE CONVERSAS (RD Conversas Style) */}
+        {/* ========================================================= */}
+        <aside
+          className={`w-full md:w-[340px] lg:w-[380px] xl:w-[410px] bg-white border-r border-[#E5E9F0] flex flex-col shrink-0 overflow-hidden ${
+            mobileShowChat ? 'hidden md:flex' : 'flex'
+          }`}
+        >
+          {/* Top Bar: Operadores + New Chat action */}
+          <div className="px-4 py-3 border-b border-[#E5E9F0] bg-white flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-800">Conversas Recentes</span>
-              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700">
-                {conversations.length}
-              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-1.5 text-sm font-bold text-slate-900 hover:text-teal-700 transition-colors">
+                    <span>Operadores</span>
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white font-bold text-[11px] flex items-center justify-center">
+                      {unreadCountTotal}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-56 bg-white border-[#E5E9F0]">
+                  <DropdownMenuLabel className="text-xs text-slate-500">
+                    Status de Atendimento
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    onClick={() => setSelectedStatusFilter('all')}
+                    className="text-xs cursor-pointer font-medium"
+                  >
+                    Todos os atendimentos ({conversations.length})
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setSelectedStatusFilter('human_takeover')}
+                    className="text-xs cursor-pointer text-rose-600 font-medium"
+                  >
+                    Humano no Controle
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setSelectedStatusFilter('bot_active')}
+                    className="text-xs cursor-pointer text-teal-700 font-medium"
+                  >
+                    Agente IA Ativo
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
-            <button
-              onClick={loadConversations}
-              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={loadInitialData}
+                title="Recarregar conversas"
+                className="h-8 w-8 p-0 text-slate-400 hover:text-teal-700 hover:bg-teal-50 rounded-lg"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fetching ? 'animate-spin' : ''}`} />
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setIsNewConvModalOpen(true)}
+                className="h-8 px-2.5 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg shadow-2xs flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Nova Conversa</span>
+              </Button>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          {/* Search bar */}
+          <div className="p-3 border-b border-[#E5E9F0] bg-white space-y-2 shrink-0">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar por contato..."
+                className="h-9 pl-9 pr-8 text-xs bg-[#F8FAFC] border-[#E5E9F0] rounded-lg placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-teal-500"
+              />
+              {searchTerm && (
+                <button
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Filter Dropdowns row (Setores / Canais / Séries / Atendentes) */}
+            <div className="flex items-center gap-2">
+              {/* Série / Etapa */}
+              <Select value={selectedGradeFilter} onValueChange={setSelectedGradeFilter}>
+                <SelectTrigger className="h-7 text-[11px] bg-white border-[#E5E9F0] rounded-md px-2 flex-1 font-medium text-slate-600">
+                  <SelectValue placeholder="Série / Turno" />
+                </SelectTrigger>
+                <SelectContent className="max-h-56">
+                  <SelectItem value="all">Todas as Séries</SelectItem>
+                  {grades.length > 0
+                    ? grades.map((g) => (
+                        <SelectItem key={g.id} value={g.name}>
+                          {g.name}
+                        </SelectItem>
+                      ))
+                    : SCHOOL_GRADES.map((g) => (
+                        <SelectItem key={g} value={g}>
+                          {g}
+                        </SelectItem>
+                      ))}
+                </SelectContent>
+              </Select>
+
+              {/* Atendente responsável */}
+              <Select value={selectedAttendantFilter} onValueChange={setSelectedAttendantFilter}>
+                <SelectTrigger className="h-7 text-[11px] bg-white border-[#E5E9F0] rounded-md px-2 flex-1 font-medium text-slate-600">
+                  <SelectValue placeholder="Atendente" />
+                </SelectTrigger>
+                <SelectContent className="max-h-56">
+                  <SelectItem value="all">Todos Atendentes</SelectItem>
+                  {teamMembers.map((m) => (
+                    <SelectItem key={m.id} value={m.user}>
+                      {m.expand?.user?.name || m.expand?.user?.email || 'Membro'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          {/* Subheader: Order & Total Count */}
+          <div className="px-4 py-2 bg-[#F8FAFC] border-b border-[#E5E9F0] flex items-center justify-between text-[11px] text-slate-500 shrink-0 font-medium">
+            <div className="flex items-center gap-1.5 text-teal-800">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+              <span>Mais recente</span>
+            </div>
+            <span>
+              {filteredConversations.length} de {conversations.length} conversas
+            </span>
+          </div>
+
+          {/* Conversation Cards List (Scrollable) */}
+          <div className="flex-1 overflow-y-auto divide-y divide-[#E5E9F0] bg-white">
             {fetching ? (
-              <div className="p-8 text-center text-xs text-slate-400">Carregando conversas…</div>
-            ) : conversations.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                Carregando conversas do WhatsApp...
+              </div>
+            ) : filteredConversations.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-400 space-y-2">
-                <p>Nenhuma conversa ativa no WhatsApp ainda.</p>
-                <p className="text-[11px] text-teal-600 font-semibold">
-                  Clique em "+ Nova Conversa" ou teste um dos gatilhos rápidos ao lado.
-                </p>
+                <p>Nenhuma conversa encontrada com os filtros selecionados.</p>
+                {(searchTerm ||
+                  selectedGradeFilter !== 'all' ||
+                  selectedAttendantFilter !== 'all' ||
+                  selectedStatusFilter !== 'all') && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSearchTerm('')
+                      setSelectedGradeFilter('all')
+                      setSelectedAttendantFilter('all')
+                      setSelectedStatusFilter('all')
+                    }}
+                    className="h-7 text-xs border-[#E5E9F0] text-teal-700"
+                  >
+                    Limpar Filtros
+                  </Button>
+                )}
               </div>
             ) : (
-              conversations.map((conv) => {
+              filteredConversations.map((conv) => {
                 const isSelected = selectedConv?.id === conv.id
                 const isHuman = conv.status === 'human_takeover'
+                const attendant = getAttendantName(conv)
+                const chips = getConversationChips(conv)
+                const initials = getInitials(conv.family_name || 'Família')
 
                 return (
                   <div
                     key={conv.id}
-                    onClick={() => handleSelectConv(conv)}
-                    className={`p-3.5 cursor-pointer transition-colors flex items-start gap-3 ${
-                      isSelected ? 'bg-teal-50/70 border-l-4 border-teal-600' : 'hover:bg-slate-50'
+                    onClick={() => selectConversation(conv)}
+                    className={`p-3.5 cursor-pointer transition-colors flex items-start gap-3 select-none ${
+                      isSelected
+                        ? 'bg-teal-50/60 border-l-4 border-teal-600'
+                        : 'hover:bg-slate-50 border-l-4 border-transparent'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center shrink-0 border border-emerald-200">
-                      {getInitials(conv.family_name || 'Família')}
+                    {/* Avatar with Teal Gradient + WhatsApp tiny badge */}
+                    <div className="relative shrink-0 mt-0.5">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold text-xs flex items-center justify-center shadow-2xs">
+                        {initials}
+                      </div>
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-[7px] text-white font-black"
+                        title="Canal WhatsApp"
+                      >
+                        ✓
+                      </span>
                     </div>
 
+                    {/* Card Content */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 truncate">
+                      {/* Name + Relative Time */}
+                      <div className="flex items-center justify-between gap-1 leading-tight">
+                        <span className="text-[13px] font-semibold text-slate-900 truncate">
                           {conv.family_name || 'Família'}
                         </span>
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[10px] text-slate-400 font-normal shrink-0">
                           {conv.last_message_at
                             ? new Date(conv.last_message_at).toLocaleTimeString('pt-BR', {
                                 hour: '2-digit',
@@ -301,138 +1004,32 @@ export const WhatsAppSimulator: React.FC = () => {
                         </span>
                       </div>
 
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                        {conv.last_message || 'Nenhuma mensagem trocada'}
+                      {/* Message Preview in clean gray */}
+                      <p className="text-[11px] text-slate-500 line-clamp-1 truncate mt-0.5 font-normal">
+                        {conv.last_message || 'Nenhuma mensagem recente'}
                       </p>
 
-                      <div className="flex items-center gap-2 mt-1.5">
-                        <span
-                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase ${
-                            isHuman
-                              ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {isHuman ? 'Humano no Controle' : 'Bot IA Ativo'}
-                        </span>
-                        {conv.message_count ? (
-                          <span className="text-[10px] text-slate-400">
-                            {conv.message_count} msgs
+                      {/* Chips row (grade / shift / leads / agendamentos) + unread badge */}
+                      <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                        {chips.slice(0, 3).map((chip, idx) => (
+                          <TagChip key={idx} label={chip.label} variant={chip.variant} size="xs" />
+                        ))}
+
+                        {/* Unread badge if applicable */}
+                        {(conv.message_count || 0) > 0 && isHuman && (
+                          <span className="ml-auto w-4 h-4 rounded-full bg-rose-500 text-white font-bold text-[9px] flex items-center justify-center">
+                            {conv.message_count}
                           </span>
-                        ) : null}
+                        )}
                       </div>
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </div>
 
-        {/* Right: Active Chat Window (8 cols) */}
-        <div className="lg:col-span-8 bg-slate-900 rounded-2xl border border-slate-800 shadow-xl flex flex-col overflow-hidden">
-          {/* Chat Header */}
-          <div className="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-slate-950 font-bold text-sm flex items-center justify-center shadow-xs">
-                {getInitials(selectedConv?.family_name || newFamilyName)}
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-bold text-white">
-                    {selectedConv?.family_name || newFamilyName}
-                  </h3>
-                  <span className="text-[10px] text-slate-400">
-                    {selectedConv?.phone_number || newPhone}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[10px]">
-                  {selectedConv?.status === 'human_takeover' ? (
-                    <span className="text-rose-400 font-semibold flex items-center gap-1">
-                      <ShieldAlert className="w-3 h-3" />
-                      Handoff Ativo ({selectedConv.handoff_reason || 'Atendimento Humano'})
-                    </span>
-                  ) : (
-                    <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                      <Bot className="w-3 h-3" />
-                      Agente IA Autônomo Respondendo
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Actions for takeover / re-activate */}
-            <div className="flex items-center gap-2">
-              {selectedConv?.status === 'human_takeover' ? (
-                <Button
-                  size="sm"
-                  onClick={handleReactivateBot}
-                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                >
-                  <Bot className="w-3 h-3 mr-1" />
-                  Devolver para o Bot
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleTakeoverByHuman}
-                  className="h-8 text-xs border-slate-700 text-slate-200 hover:bg-slate-800"
-                >
-                  <UserCheck className="w-3 h-3 mr-1" />
-                  Assumir Conversa (Humano)
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {/* Chat Messages Body (WhatsApp Styled) */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-900/90 text-xs">
-            {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-slate-800 text-teal-400 flex items-center justify-center">
-                  <MessageSquare className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-white">Inicie a conversa simulada</h4>
-                  <p className="text-xs text-slate-400 max-w-sm mt-1">
-                    Digite uma mensagem da família abaixo ou clique em um dos cenários prontos de
-                    teste para ver o agente responder com tom acolhedor e verificar as regras de
-                    handoff.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              messages.map((m, idx) => {
-                const isFamily = m.sender === 'family'
-                const isBot = m.sender === 'bot'
-
-                return (
-                  <div
-                    key={idx}
-                    className={`flex flex-col ${isFamily ? 'items-end' : 'items-start'}`}
-                  >
-                    <div className="flex items-end gap-2 max-w-[85%]">
-                      {!isFamily && (
-                        <div className="w-6 h-6 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mb-1">
-                          {isBot ? 'IA' : 'H'}
-                        </div>
-                      )}
-
-                      <div
-                        className={`p-3.5 rounded-2xl leading-relaxed whitespace-pre-wrap shadow-xs ${
-                          isFamily
-                            ? 'bg-emerald-800 text-white rounded-br-xs'
-                            : 'bg-slate-800 text-slate-100 rounded-bl-xs border border-slate-700/80'
-                        }`}
-                      >
-                        <div>{m.text}</div>
-                        <span className="text-[9px] text-slate-400 mt-1 block text-right">
-                          {new Date(m.timestamp).toLocaleTimeString('pt-BR', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                      {/* Footer: Attendant Name */}
+                      <div className="mt-2 pt-1 border-t border-[#E5E9F0]/60 flex items-center justify-between text-[10px] text-slate-400">
+                        <span className="truncate max-w-[170px] text-slate-500">{attendant}</span>
+                        <span
+                          className={`font-medium ${isHuman ? 'text-rose-600' : 'text-teal-700'}`}
+                        >
+                          {isHuman ? 'Humano' : 'Bot IA'}
                         </span>
                       </div>
                     </div>
@@ -440,56 +1037,817 @@ export const WhatsAppSimulator: React.FC = () => {
                 )
               })
             )}
+          </div>
 
-            {loading && (
-              <div className="flex items-center gap-2 text-slate-400 bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 w-fit">
-                <div className="w-3.5 h-3.5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-                <span className="text-[11px]">Agente escolar digitando…</span>
+          {/* Footer: Online Status Indicator */}
+          <div className="p-2.5 px-4 bg-[#F8FAFC] border-t border-[#E5E9F0] flex items-center justify-between text-xs shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-[11px] font-medium text-slate-700">Online</span>
+            </div>
+            <span className="text-[10px] text-slate-400">Meta Cloud API Oficial</span>
+          </div>
+        </aside>
+
+        {/* ========================================================= */}
+        {/* PAINEL DIREITO — CONVERSA ABERTA & ABAS DE CONTEXTO       */}
+        {/* ========================================================= */}
+        <main
+          className={`flex-1 flex flex-col bg-white overflow-hidden ${
+            !mobileShowChat ? 'hidden md:flex' : 'flex'
+          }`}
+        >
+          {selectedConv ? (
+            <div className="flex-1 flex flex-col h-full min-h-0 bg-white">
+              {/* Header Clean RD Conversas Style */}
+              <div className="px-5 py-3.5 bg-white border-b border-[#E5E9F0] flex items-center justify-between shrink-0 gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {/* Mobile Back button */}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setMobileShowChat(false)}
+                    className="md:hidden h-8 w-8 p-0 text-slate-500"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </Button>
+
+                  {/* Teal Gradient Avatar */}
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                    {getInitials(selectedConv.family_name || 'Família')}
+                  </div>
+
+                  <div className="min-w-0 text-left">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                        {selectedConv.family_name || 'Família'}
+                      </h2>
+                      {/* WhatsApp phone badge */}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-mono font-medium">
+                        <Phone className="w-3 h-3 text-emerald-600" />
+                        <span>{selectedConv.phone_number}</span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                      <span>{getAttendantName(selectedConv)}</span>
+                      <span>•</span>
+                      {selectedConv.status === 'human_takeover' ? (
+                        <span className="text-rose-600 font-semibold flex items-center gap-1">
+                          <ShieldAlert className="w-3 h-3" />
+                          Humano no Controle ({selectedConv.handoff_reason || 'Atendimento manual'})
+                        </span>
+                      ) : (
+                        <span className="text-teal-700 font-medium flex items-center gap-1">
+                          <Bot className="w-3 h-3" />
+                          Agente IA Escolar Ativo
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Top Actions: Transferir, Encerrar, More */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {/* Toggle Bot / Human Takeover */}
+                  {selectedConv.status === 'human_takeover' ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleReactivateBot}
+                      className="h-8 text-xs text-teal-800 border-[#c7ede6] hover:bg-teal-50 rounded-lg shadow-2xs font-medium"
+                    >
+                      <Bot className="w-3.5 h-3.5 mr-1 text-teal-600" />
+                      <span className="hidden sm:inline">Devolver ao Bot</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleTakeoverByHuman}
+                      className="h-8 text-xs text-slate-700 border-[#E5E9F0] hover:bg-slate-50 rounded-lg shadow-2xs font-medium"
+                    >
+                      <UserCheck className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                      <span className="hidden sm:inline">Assumir Atendimento</span>
+                    </Button>
+                  )}
+
+                  {/* Transferir Atendimento */}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setTransferTargetUserId(teamMembers[0]?.user || '')
+                      setIsTransferModalOpen(true)
+                    }}
+                    className="h-8 text-xs text-slate-700 border-[#E5E9F0] hover:bg-slate-50 rounded-lg shadow-2xs font-medium flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="hidden sm:inline">Transferir</span>
+                  </Button>
+
+                  {/* Encerrar Atendimento */}
+                  <Button
+                    size="sm"
+                    onClick={handleCloseConversation}
+                    className="h-8 text-xs bg-[#0B1F33] hover:bg-[#132A42] text-white rounded-lg shadow-2xs font-medium"
+                  >
+                    <span>Encerrar</span>
+                  </Button>
+                </div>
               </div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
 
-          {/* Quick Simulation Scenarios Bar */}
-          <div className="p-2.5 bg-slate-950 border-t border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {testPrompts.map((tp, idx) => (
-              <button
-                key={idx}
-                disabled={loading}
-                onClick={() => handleSendMessage(tp.text)}
-                className="shrink-0 px-2.5 py-1 rounded-full bg-slate-800 hover:bg-emerald-950 hover:text-emerald-300 text-[10px] font-medium text-slate-300 transition-colors border border-slate-700"
+              {/* Sub-Tabs: Mensagens | Perfil | Atividades */}
+              <Tabs
+                value={activeRightTab}
+                onValueChange={(v) => setActiveRightTab(v as any)}
+                className="flex-1 flex flex-col min-h-0 bg-white"
               >
-                {tp.label}
-              </button>
-            ))}
+                <div className="px-5 border-b border-[#E5E9F0] bg-white shrink-0">
+                  <TabsList className="bg-transparent h-10 p-0 gap-6 border-0 rounded-none justify-start">
+                    <TabsTrigger
+                      value="mensagens"
+                      className="rounded-none border-b-2 border-transparent px-1 pb-2 pt-2 text-xs font-medium text-slate-500 data-[state=active]:border-teal-600 data-[state=active]:text-teal-900 data-[state=active]:shadow-none data-[state=active]:bg-transparent"
+                    >
+                      Mensagens ({messages.length})
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="perfil"
+                      className="rounded-none border-b-2 border-transparent px-1 pb-2 pt-2 text-xs font-medium text-slate-500 data-[state=active]:border-teal-600 data-[state=active]:text-teal-900 data-[state=active]:shadow-none data-[state=active]:bg-transparent"
+                    >
+                      Perfil da Família
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="atividades"
+                      className="rounded-none border-b-2 border-transparent px-1 pb-2 pt-2 text-xs font-medium text-slate-500 data-[state=active]:border-teal-600 data-[state=active]:text-teal-900 data-[state=active]:shadow-none data-[state=active]:bg-transparent"
+                    >
+                      Atividades ({dealActivities.length})
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+
+                {/* ========================================================= */}
+                {/* ABA 1: MENSAGENS (WhatsApp Oficial / Meta Cloud API)       */}
+                {/* ========================================================= */}
+                <TabsContent
+                  value="mensagens"
+                  className="flex-1 flex flex-col min-h-0 p-0 m-0 data-[state=inactive]:hidden bg-[#F8FAFC]"
+                >
+                  {/* Messages Flow Area */}
+                  <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 min-h-0">
+                    {messages.length === 0 ? (
+                      <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
+                        <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center border border-[#c7ede6]">
+                          <MessageSquare className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900">
+                            Nenhuma mensagem trocada ainda
+                          </h4>
+                          <p className="text-xs text-slate-500 max-w-sm mt-1">
+                            Inicie a conversa digitando uma mensagem abaixo ou use um dos cenários
+                            rápidos de teste acolhedores.
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      messages.map((m, idx) => {
+                        const isFamily = m.sender === 'family'
+                        const isBot = m.sender === 'bot'
+                        const isHuman = m.sender === 'human'
+                        const senderName = isFamily
+                          ? selectedConv.family_name || 'Família'
+                          : isBot
+                            ? 'Agente IA'
+                            : 'Letticia (Escola)'
+
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex flex-col ${isFamily ? 'items-start' : 'items-end'}`}
+                          >
+                            <div className="max-w-[85%] sm:max-w-[70%]">
+                              {/* Sender name label */}
+                              <div
+                                className={`text-[10px] font-semibold mb-1 flex items-center gap-1.5 ${
+                                  isFamily ? 'text-slate-500' : 'text-teal-800 justify-end'
+                                }`}
+                              >
+                                <span>{senderName}</span>
+                              </div>
+
+                              {/* Message bubble: clean soft gray for family, soft teal for school */}
+                              <div
+                                className={`p-3.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap shadow-2xs ${
+                                  isFamily
+                                    ? 'bg-white border border-[#E5E9F0] text-slate-900 rounded-tl-xs'
+                                    : 'bg-teal-50/90 border border-[#c7ede6] text-slate-900 rounded-tr-xs'
+                                }`}
+                              >
+                                <p>{m.text}</p>
+
+                                {/* Bubble Footer: Relative time + Delivery Check */}
+                                <div
+                                  className={`flex items-center gap-1 mt-1.5 text-[9px] ${
+                                    isFamily ? 'text-slate-400' : 'text-teal-700 justify-end'
+                                  }`}
+                                >
+                                  <span>
+                                    {m.timestamp
+                                      ? new Date(m.timestamp).toLocaleTimeString('pt-BR', {
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })
+                                      : ''}
+                                  </span>
+                                  {!isFamily && (
+                                    <span
+                                      title="Entregue via WhatsApp Oficial"
+                                      className="inline-flex"
+                                    >
+                                      <CheckCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+
+                    {loading && (
+                      <div className="flex items-center gap-2 text-slate-500 bg-white p-2.5 rounded-xl border border-[#E5E9F0] w-fit shadow-2xs">
+                        <div className="w-3.5 h-3.5 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-[11px] font-medium">Processando mensagem...</span>
+                      </div>
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  {/* Ready-to-use Scenarios bar (Gatilhos rápidos) */}
+                  <div className="px-4 py-2 bg-white border-t border-[#E5E9F0] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 mr-1">
+                      Cenários:
+                    </span>
+                    {testPrompts.map((tp, idx) => (
+                      <button
+                        key={idx}
+                        disabled={loading}
+                        onClick={() => handleSendMessage(tp.text)}
+                        className="shrink-0 px-2.5 py-1 rounded-full bg-[#F8FAFC] hover:bg-teal-50 hover:text-teal-900 hover:border-[#c7ede6] text-[10px] font-medium text-slate-600 transition-colors border border-[#E5E9F0]"
+                      >
+                        {tp.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Canned Responses Dropdown / Quick Replies Drawer */}
+                  {showQuickReplies && (
+                    <div className="p-3 bg-white border-t border-[#E5E9F0] max-h-48 overflow-y-auto space-y-1.5 shrink-0">
+                      <div className="flex items-center justify-between pb-1 border-b border-[#E5E9F0]">
+                        <span className="text-xs font-semibold text-slate-800">
+                          Respostas Prontas da Escola
+                        </span>
+                        <button
+                          onClick={() => setShowQuickReplies(false)}
+                          className="text-xs text-slate-400 hover:text-slate-600"
+                        >
+                          ✕ Fechar
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        {cannedResponses.map((item, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => {
+                              setInputText(item.text)
+                              setShowQuickReplies(false)
+                            }}
+                            className="p-2 text-left rounded-lg border border-[#E5E9F0] hover:border-teal-400 hover:bg-teal-50/50 transition-colors"
+                          >
+                            <span className="text-[11px] font-semibold text-teal-900 block truncate">
+                              {item.title}
+                            </span>
+                            <span className="text-[10px] text-slate-500 line-clamp-1 truncate">
+                              {item.text}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Bottom Input Area */}
+                  <div className="p-3 bg-white border-t border-[#E5E9F0] flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowQuickReplies(!showQuickReplies)}
+                      title="Respostas prontas da escola"
+                      className={`h-9 px-2 text-xs font-medium rounded-lg border ${
+                        showQuickReplies
+                          ? 'bg-teal-50 text-teal-800 border-[#c7ede6]'
+                          : 'text-slate-600 border-[#E5E9F0] hover:bg-slate-50'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 mr-1 text-teal-600" />
+                      <span className="hidden sm:inline">Mensagens Prontas</span>
+                    </Button>
+
+                    <Input
+                      value={inputText}
+                      onChange={(e) => setInputText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault()
+                          handleSendMessage()
+                        }
+                      }}
+                      placeholder={
+                        selectedConv.status === 'human_takeover'
+                          ? 'Digite sua resposta como atendente da escola...'
+                          : 'Digite a mensagem como se fosse a família...'
+                      }
+                      className="h-10 text-xs rounded-lg bg-[#F8FAFC] border-[#E5E9F0] focus-visible:ring-1 focus-visible:ring-teal-500 placeholder:text-slate-400"
+                      disabled={loading}
+                    />
+
+                    <Button
+                      disabled={loading || !inputText.trim()}
+                      onClick={() => handleSendMessage()}
+                      size="icon"
+                      className="h-10 w-10 shrink-0 bg-teal-600 hover:bg-teal-700 text-white rounded-lg shadow-2xs"
+                    >
+                      <Send className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </TabsContent>
+
+                {/* ========================================================= */}
+                {/* ABA 2: PERFIL DA FAMÍLIA (Reaproveitado do Drawer)        */}
+                {/* ========================================================= */}
+                <TabsContent
+                  value="perfil"
+                  className="flex-1 overflow-y-auto p-5 space-y-4 m-0 data-[state=inactive]:hidden bg-white"
+                >
+                  <div className="max-w-2xl mx-auto space-y-4">
+                    {/* Top status indicator card */}
+                    <div className="p-3.5 bg-teal-50/70 rounded-xl border border-[#c7ede6] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
+                        <div>
+                          <span className="text-xs font-semibold text-teal-950 block">
+                            Contexto do Lead na Escola
+                          </span>
+                          <span className="text-[11px] text-slate-600">
+                            {activeDeal
+                              ? `Vinculado ao card: ${activeDeal.title}`
+                              : 'Lead ainda sem oportunidade formal no funil.'}
+                          </span>
+                        </div>
+                      </div>
+                      {dealVisitDate && (
+                        <span className="text-[11px] font-medium text-teal-900 bg-white px-2 py-1 rounded-md border border-[#c7ede6]">
+                          Visita: {formatDateBR(dealVisitDate)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Form: Dados do Aluno & Contatos */}
+                    <div className="bg-white p-4 rounded-xl border border-[#E5E9F0] shadow-2xs space-y-3">
+                      <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <Baby className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Dados do Aluno & Contatos</span>
+                      </h3>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            Nome da Família / Card
+                          </Label>
+                          <Input
+                            value={dealTitle}
+                            onChange={(e) => setDealTitle(e.target.value)}
+                            className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            Nome da Criança
+                          </Label>
+                          <Input
+                            value={dealChildName}
+                            onChange={(e) => setDealChildName(e.target.value)}
+                            placeholder="Ex: Sofia Fernandes"
+                            className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">Série Letiva</Label>
+                          <Select value={dealGrade} onValueChange={setDealGrade}>
+                            <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
+                              <SelectValue placeholder="Selecione a série" />
+                            </SelectTrigger>
+                            <SelectContent className="max-h-56">
+                              {SCHOOL_GRADES.map((g) => (
+                                <SelectItem key={g} value={g}>
+                                  {g}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">Turno</Label>
+                          <Select
+                            value={dealShift}
+                            onValueChange={(v: SchoolShift) => setDealShift(v)}
+                          >
+                            <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="matutino">Matutino</SelectItem>
+                              <SelectItem value="vespertino">Vespertino</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            Data de Nascimento
+                          </Label>
+                          <Input
+                            type="date"
+                            value={dealChildDob}
+                            onChange={(e) => setDealChildDob(e.target.value)}
+                            className="h-8 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            WhatsApp / Telefone
+                          </Label>
+                          <Input
+                            value={dealContactPhone}
+                            onChange={(e) => setDealContactPhone(e.target.value)}
+                            className="h-8 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">Nome da Mãe</Label>
+                          <Input
+                            value={dealMotherName}
+                            onChange={(e) => setDealMotherName(e.target.value)}
+                            className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">Nome do Pai</Label>
+                          <Input
+                            value={dealFatherName}
+                            onChange={(e) => setDealFatherName(e.target.value)}
+                            className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs text-slate-600 font-normal">E-mail</Label>
+                          <Input
+                            value={dealContactEmail}
+                            onChange={(e) => setDealContactEmail(e.target.value)}
+                            className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Visita Pedagógica & Origem */}
+                    <div className="bg-white p-4 rounded-xl border border-[#E5E9F0] shadow-2xs space-y-3">
+                      <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Visita Pedagógica & Origem</span>
+                      </h3>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">Origem</Label>
+                          <Select
+                            value={dealOrigin}
+                            onValueChange={(v: LeadOrigin) => setDealOrigin(v)}
+                          >
+                            <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {Object.entries(LEAD_ORIGIN_LABELS).map(([k, label]) => (
+                                <SelectItem key={k} value={k}>
+                                  {label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            Data da Visita
+                          </Label>
+                          <Input
+                            type="date"
+                            value={dealVisitDate}
+                            onChange={(e) => setDealVisitDate(e.target.value)}
+                            className="h-8 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            Condutor da Visita
+                          </Label>
+                          <Input
+                            value={dealVisitConductor}
+                            onChange={(e) => setDealVisitConductor(e.target.value)}
+                            placeholder="Ex: Profa. Ana Paula"
+                            className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs text-slate-600 font-normal">
+                            Observações Pedagógicas
+                          </Label>
+                          <Textarea
+                            value={dealVisitNotes}
+                            onChange={(e) => setDealVisitNotes(e.target.value)}
+                            placeholder="Pontos de interesse da família, acolhimento, dúvidas..."
+                            className="text-xs min-h-[70px] border-[#E5E9F0] rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Botão Salvar Perfil */}
+                    <Button
+                      onClick={handleSaveDealProfile}
+                      disabled={savingDeal}
+                      className="w-full h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg shadow-2xs"
+                    >
+                      {savingDeal ? 'Salvando informações...' : 'Salvar Informações no CRM'}
+                    </Button>
+                  </div>
+                </TabsContent>
+
+                {/* ========================================================= */}
+                {/* ABA 3: ATIVIDADES & HISTÓRICO                            */}
+                {/* ========================================================= */}
+                <TabsContent
+                  value="atividades"
+                  className="flex-1 overflow-y-auto p-5 space-y-4 m-0 data-[state=inactive]:hidden bg-white"
+                >
+                  <div className="max-w-2xl mx-auto space-y-4">
+                    {/* Form de nova tarefa */}
+                    <form
+                      onSubmit={handleAddActivity}
+                      className="bg-[#F8FAFC] p-3.5 rounded-xl border border-[#E5E9F0] space-y-2.5"
+                    >
+                      <span className="text-xs font-semibold text-slate-800 block">
+                        Agendar Nova Tarefa ou Follow-up
+                      </span>
+                      <Input
+                        value={newActivityTitle}
+                        onChange={(e) => setNewActivityTitle(e.target.value)}
+                        placeholder="Ex: Ligar para confirmar envio do comprovante..."
+                        className="h-8 text-xs bg-white border-[#E5E9F0] rounded-lg"
+                      />
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={newActivityType}
+                          onValueChange={(v: any) => setNewActivityType(v)}
+                        >
+                          <SelectTrigger className="h-8 text-xs bg-white border-[#E5E9F0] rounded-lg w-36">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="follow-up">Follow-up</SelectItem>
+                            <SelectItem value="call">Ligação</SelectItem>
+                            <SelectItem value="meeting">Reunião</SelectItem>
+                            <SelectItem value="note">Anotação</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          type="date"
+                          value={newActivityDate}
+                          onChange={(e) => setNewActivityDate(e.target.value)}
+                          className="h-8 text-xs font-mono bg-white border-[#E5E9F0] rounded-lg w-36"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          className="h-8 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium ml-auto rounded-lg px-3"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" />
+                          Agendar
+                        </Button>
+                      </div>
+                    </form>
+
+                    {/* Lista de atividades */}
+                    <div className="space-y-2">
+                      <span className="text-xs font-semibold text-slate-700 block">
+                        Histórico & Tarefas da Família ({dealActivities.length})
+                      </span>
+
+                      {dealActivities.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-[#E5E9F0] rounded-xl">
+                          Nenhuma tarefa agendada para este contato ainda.
+                        </div>
+                      ) : (
+                        dealActivities.map((act) => (
+                          <div
+                            key={act.id}
+                            onClick={() => handleToggleActivity(act)}
+                            className={`p-3 rounded-xl border flex items-center justify-between text-xs cursor-pointer transition-all ${
+                              act.completed
+                                ? 'bg-[#F8FAFC] border-[#E5E9F0] text-slate-400 line-through'
+                                : 'bg-white border-[#E5E9F0] hover:border-teal-400 shadow-2xs'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <button
+                                type="button"
+                                className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                  act.completed
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'border-slate-300 hover:border-teal-600'
+                                }`}
+                              >
+                                {act.completed && <Check className="w-3 h-3" />}
+                              </button>
+                              <span className="truncate text-slate-800">{act.title}</span>
+                            </div>
+                            {act.due_at && (
+                              <span className="text-[10px] font-mono text-slate-400 shrink-0 ml-2">
+                                {formatDateBR(act.due_at)}
+                              </span>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </div>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-[#F8FAFC] text-teal-600 border border-[#E5E9F0] flex items-center justify-center">
+                <MessageSquare className="w-7 h-7" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">
+                Selecione uma conversa para visualizar
+              </h3>
+              <p className="text-xs text-slate-500 max-w-sm">
+                Escolha um contato na lista à esquerda para interagir pelo WhatsApp Oficial,
+                consultar o perfil da família e agendar follow-ups.
+              </p>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* ========================================================= */}
+      {/* MODAL: NOVA CONVERSA NO WHATSAPP                          */}
+      {/* ========================================================= */}
+      <Dialog open={isNewConvModalOpen} onOpenChange={setIsNewConvModalOpen}>
+        <DialogContent className="max-w-md bg-white border-[#E5E9F0] p-5 rounded-2xl shadow-xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 border border-[#c7ede6] flex items-center justify-center">
+                <MessageSquare className="w-4 h-4" />
+              </div>
+              <span>Iniciar Nova Conversa WhatsApp</span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Nome do Responsável / Família</Label>
+              <Input
+                value={newFamilyName}
+                onChange={(e) => setNewFamilyName(e.target.value)}
+                placeholder="Ex: Família Carvalho"
+                className="h-9 text-xs border-[#E5E9F0] rounded-lg"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Número do WhatsApp (com DDD)</Label>
+              <Input
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="Ex: (11) 98765-4321"
+                className="h-9 text-xs font-mono border-[#E5E9F0] rounded-lg"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Mensagem Inicial da Família</Label>
+              <Textarea
+                value={newInitialMsg}
+                onChange={(e) => setNewInitialMsg(e.target.value)}
+                placeholder="Ex: Olá! Gostaria de agendar uma visita para conhecer o colégio."
+                className="text-xs min-h-[80px] border-[#E5E9F0] rounded-lg"
+              />
+            </div>
           </div>
 
-          {/* Message Input Field */}
-          <div className="p-3 bg-slate-950 border-t border-slate-800 flex items-center gap-2">
-            <Input
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  handleSendMessage()
-                }
-              }}
-              placeholder="Digite a mensagem como se fosse a família..."
-              className="h-10 text-xs rounded-xl bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
-              disabled={loading}
-            />
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
-              disabled={loading || !inputText.trim()}
-              onClick={() => handleSendMessage()}
-              size="icon"
-              className="h-10 w-10 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsNewConvModalOpen(false)}
+              className="h-9 text-xs border-[#E5E9F0] rounded-lg"
             >
-              <Send className="w-4 h-4" />
+              Cancelar
             </Button>
+            <Button
+              size="sm"
+              onClick={handleCreateNewThread}
+              disabled={!newPhone.trim() || !newInitialMsg.trim()}
+              className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white rounded-lg shadow-2xs font-medium"
+            >
+              Criar Conversa
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* MODAL: TRANSFERIR ATENDIMENTO                             */}
+      {/* ========================================================= */}
+      <Dialog open={isTransferModalOpen} onOpenChange={setIsTransferModalOpen}>
+        <DialogContent className="max-w-md bg-white border-[#E5E9F0] p-5 rounded-2xl shadow-xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 border border-[#c7ede6] flex items-center justify-center">
+                <Users className="w-4 h-4" />
+              </div>
+              <span>Transferir Atendimento</span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <p className="text-xs text-slate-500">
+              Selecione o atendente ou setor da escola para repassar a conversa de{' '}
+              <strong className="text-slate-800">{selectedConv?.family_name}</strong>:
+            </p>
+
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Novo Atendente Responsável</Label>
+              <Select value={transferTargetUserId} onValueChange={setTransferTargetUserId}>
+                <SelectTrigger className="h-9 text-xs border-[#E5E9F0] rounded-lg">
+                  <SelectValue placeholder="Selecione um atendente" />
+                </SelectTrigger>
+                <SelectContent>
+                  {teamMembers.map((m) => (
+                    <SelectItem key={m.id} value={m.user}>
+                      {m.expand?.user?.name || m.expand?.user?.email} ({m.role})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-        </div>
-      </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsTransferModalOpen(false)}
+              className="h-9 text-xs border-[#E5E9F0] rounded-lg"
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleTransferConversation}
+              disabled={!transferTargetUserId}
+              className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white rounded-lg shadow-2xs font-medium"
+            >
+              Confirmar Transferência
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
