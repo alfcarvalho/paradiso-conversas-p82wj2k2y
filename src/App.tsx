@@ -77,8 +77,10 @@ export function App() {
           >
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/painel" element={<Navigate to="/dashboard" replace />} />
             <Route path="/pipeline" element={<Pipeline />} />
             <Route path="/familias" element={<Deals />} />
+            <Route path="/negocios" element={<Navigate to="/familias" replace />} />
             <Route path="/followups" element={<Followups />} />
             <Route path="/familias-fundadoras" element={<FoundingFamilies />} />
             <Route path="/aniversarios" element={<Birthdays />} />
