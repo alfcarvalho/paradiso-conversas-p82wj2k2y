@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -85,12 +86,43 @@ export const Layout: React.FC = () => {
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [openGroupId, setOpenGroupId] = useState<string | null>(null)
+  const [panelPos, setPanelPos] = useState<{ top: number; left: number }>({ top: 0, left: 74 })
+  const groupButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const floatingPanelRef = useRef<HTMLDivElement | null>(null)
 
   // Fecha o drawer mobile e qualquer painel suspenso ao navegar
   useEffect(() => {
     setMobileMenuOpen(false)
     setOpenGroupId(null)
   }, [location.pathname])
+
+  // Atualiza a posição do painel ancorado sempre que openGroupId muda ou em resize/scroll
+  useEffect(() => {
+    if (!openGroupId) return
+
+    const updatePosition = () => {
+      const btn = groupButtonRefs.current[openGroupId]
+      if (btn) {
+        const rect = btn.getBoundingClientRect()
+        // Largura do rail é 68px; botão está ancorado, posiciona com folga de 6px à direita do rail
+        const left = rect.right + 6
+        // Garante que o painel não ultrapasse a parte inferior da viewport (estimativa de 320px)
+        const panelHeightApprox = 280
+        const maxTop = Math.max(12, window.innerHeight - panelHeightApprox - 16)
+        const top = Math.min(Math.max(12, rect.top), maxTop)
+        setPanelPos({ top, left })
+      }
+    }
+
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [openGroupId])
 
   // Fecha o menu suspenso ao pressionar Esc ou clicar fora
   useEffect(() => {
@@ -104,13 +136,32 @@ export const Layout: React.FC = () => {
 
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null
-      if (target && !target.closest('[data-floating-group-container]')) {
-        setOpenGroupId(null)
+      if (!target) return
+
+      // Se o clique foi no painel flutuante, não fecha
+      if (floatingPanelRef.current?.contains(target)) {
+        return
       }
+
+      // Se o clique foi no próprio botão que abre esse grupo, o handler do botão cuidará de alternar
+      const activeBtn = groupButtonRefs.current[openGroupId]
+      if (activeBtn?.contains(target)) {
+        return
+      }
+
+      // Se o clique foi em qualquer outro botão de grupo, deixa o clique do botão abrir o novo grupo
+      const isOtherGroupBtn = Object.values(groupButtonRefs.current).some((btn) =>
+        btn?.contains(target),
+      )
+      if (isOtherGroupBtn) {
+        return
+      }
+
+      setOpenGroupId(null)
     }
 
     window.addEventListener('keydown', handleKeyDown)
-    // Usa setTimeout pequeno para que o próprio evento de mousedown que abriu o menu não o feche imediatamente
+    // Pequeno timeout para não capturar o próprio clique que abriu o painel
     const timer = setTimeout(() => {
       window.addEventListener('mousedown', handleClickOutside)
     }, 0)
@@ -545,14 +596,13 @@ export const Layout: React.FC = () => {
               const isOpen = openGroupId === group.id
 
               return (
-                <div
-                  key={group.id}
-                  className="relative flex items-center justify-center"
-                  data-floating-group-container
-                >
+                <div key={group.id} className="relative flex items-center justify-center">
                   <Tooltip open={isOpen ? false : undefined}>
                     <TooltipTrigger asChild>
                       <button
+                        ref={(el) => {
+                          groupButtonRefs.current[group.id] = el
+                        }}
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation()
@@ -601,77 +651,6 @@ export const Layout: React.FC = () => {
                       </TooltipContent>
                     )}
                   </Tooltip>
-
-                  {/* PAINEL FLUTUANTE NAVY (Estilo RD Conversas) */}
-                  {isOpen && (
-                    <div
-                      className="absolute left-[58px] top-0 w-64 bg-[#081827] border border-[#1E3A59] text-slate-200 rounded-2xl shadow-2xl shadow-black/60 p-2 z-50 backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-150"
-                      role="menu"
-                      aria-label={`Opções de ${group.label}`}
-                    >
-                      {/* Cabeçalho do painel RD Conversas */}
-                      <div className="px-3 py-2 border-b border-[#142D45] flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0">
-                            <GroupIcon className="w-3.5 h-3.5" />
-                          </div>
-                          <span className="font-bold text-xs text-white uppercase tracking-wider">
-                            {group.label}
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-teal-400/80 font-medium">
-                          {group.items.length} {group.items.length === 1 ? 'item' : 'itens'}
-                        </span>
-                      </div>
-
-                      {/* Lista de itens filhos */}
-                      <div className="space-y-1">
-                        {group.items.map((item) => {
-                          const ItemIcon = item.icon
-                          const isItemActive = isRouteActive(item.to)
-
-                          return (
-                            <NavLink
-                              key={item.to}
-                              to={item.to}
-                              onClick={() => setOpenGroupId(null)}
-                              className={`group/item flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-all duration-150 ${
-                                isItemActive
-                                  ? 'bg-teal-500/20 text-teal-200 font-bold border border-teal-500/40 shadow-inner'
-                                  : 'text-slate-300 hover:bg-[#122A42] hover:text-white'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                                    isItemActive
-                                      ? 'bg-teal-500/30 text-teal-300'
-                                      : 'bg-[#102438] text-slate-400 group-hover/item:text-teal-300 group-hover/item:bg-teal-500/10'
-                                  }`}
-                                >
-                                  <ItemIcon className="w-4 h-4" />
-                                </div>
-                                <div className="min-w-0 text-left">
-                                  <span className="block truncate font-medium text-xs">
-                                    {item.label}
-                                  </span>
-                                  {item.description && (
-                                    <span className="block text-[10px] text-slate-400 truncate group-hover/item:text-slate-300">
-                                      {item.description}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {isItemActive && (
-                                <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)] shrink-0 ml-1.5" />
-                              )}
-                            </NavLink>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )
             })}
@@ -963,6 +942,91 @@ export const Layout: React.FC = () => {
             <Outlet />
           </main>
         </div>
+
+        {/* PAINEL FLUTUANTE NAVY VIA PORTAL (Estilo RD Conversas) */}
+        {openGroupId &&
+          typeof document !== 'undefined' &&
+          (() => {
+            const activeGroup = visibleGroups.find((g) => g.id === openGroupId)
+            if (!activeGroup) return null
+            const GroupIcon = activeGroup.icon
+
+            return createPortal(
+              <div
+                ref={floatingPanelRef}
+                style={{
+                  position: 'fixed',
+                  top: `${panelPos.top}px`,
+                  left: `${panelPos.left}px`,
+                }}
+                className="w-64 bg-[#081827] border border-[#1E3A59] text-slate-200 rounded-2xl shadow-2xl shadow-black/80 p-2 z-[9999] backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-150 select-none"
+                role="menu"
+                aria-label={`Opções de ${activeGroup.label}`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Cabeçalho do painel RD Conversas */}
+                <div className="px-3 py-2 border-b border-[#142D45] flex items-center justify-between mb-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-lg bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0">
+                      <GroupIcon className="w-3.5 h-3.5" />
+                    </div>
+                    <span className="font-bold text-xs text-white uppercase tracking-wider">
+                      {activeGroup.label}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-teal-400/80 font-medium">
+                    {activeGroup.items.length} {activeGroup.items.length === 1 ? 'item' : 'itens'}
+                  </span>
+                </div>
+
+                {/* Lista de itens filhos */}
+                <div className="space-y-1">
+                  {activeGroup.items.map((item) => {
+                    const ItemIcon = item.icon
+                    const isItemActive = isRouteActive(item.to)
+
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        onClick={() => setOpenGroupId(null)}
+                        className={`group/item flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-all duration-150 ${
+                          isItemActive
+                            ? 'bg-teal-500/20 text-teal-200 font-bold border border-teal-500/40 shadow-inner'
+                            : 'text-slate-300 hover:bg-[#122A42] hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                              isItemActive
+                                ? 'bg-teal-500/30 text-teal-300'
+                                : 'bg-[#102438] text-slate-400 group-hover/item:text-teal-300 group-hover/item:bg-teal-500/10'
+                            }`}
+                          >
+                            <ItemIcon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 text-left">
+                            <span className="block truncate font-medium text-xs">{item.label}</span>
+                            {item.description && (
+                              <span className="block text-[10px] text-slate-400 truncate group-hover/item:text-slate-300">
+                                {item.description}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {isItemActive && (
+                          <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)] shrink-0 ml-1.5" />
+                        )}
+                      </NavLink>
+                    )
+                  })}
+                </div>
+              </div>,
+              document.body,
+            )
+          })()}
 
         {/* Embedded Copilot Assistant (Módulo 5: LGPD Sanitized) */}
         <NexoAssistant />
