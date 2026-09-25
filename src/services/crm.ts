@@ -1248,6 +1248,76 @@ export const rdConversasService = {
   },
 }
 
+// --- WHATSAPP OFICIAL (META CLOUD API) ---
+export const whatsappOfficialService = {
+  async getStatus(teamId?: string): Promise<import('@/types/crm').WhatsAppOfficialStatus> {
+    const query = teamId ? `?team_id=${encodeURIComponent(teamId)}` : ''
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/status${query}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: pb.authStore.token,
+        },
+      },
+    )
+    return await res.json()
+  },
+
+  async saveSettings(
+    payload: import('@/types/crm').WhatsAppSaveSettingsPayload,
+  ): Promise<{ success: boolean; message: string; settings_id?: string }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/save-settings`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(payload),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok || data.success === false) {
+      throw new Error(data?.error || 'Erro ao salvar configurações do WhatsApp Oficial')
+    }
+    return data
+  },
+
+  async sendMessage(
+    payload: import('@/types/crm').WhatsAppSendMessagePayload,
+  ): Promise<import('@/types/crm').WhatsAppSendMessageResponse> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/send-message`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(payload),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok || data.success === false) {
+      const errorMsg = data?.error || 'Falha ao enviar mensagem via WhatsApp Oficial da Meta'
+      const err = new Error(errorMsg) as Error & {
+        code?: string
+        details?: any
+        statusCode?: number
+        data?: any
+      }
+      err.code = data?.code
+      err.details = data?.details
+      err.statusCode = res.status
+      err.data = data
+      throw err
+    }
+    return data
+  },
+}
+
 // --- AGENT INTERNO ---
 export const agentService = {
   async chat(data: {

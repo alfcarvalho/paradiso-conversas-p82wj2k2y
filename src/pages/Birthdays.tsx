@@ -17,7 +17,7 @@ import {
   Filter,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { birthdaysService, rdConversasService } from '@/services/crm'
+import { birthdaysService, whatsappOfficialService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
 import type { BirthdayRecord } from '@/types/crm'
 import { Button } from '@/components/ui/button'
@@ -290,28 +290,30 @@ export const Birthdays: React.FC = () => {
 
     setSendingRdMessage(true)
     try {
-      await rdConversasService.sendMessage({
+      await whatsappOfficialService.sendMessage({
         phone,
         name: selectedForWhatsApp.parent_name || selectedForWhatsApp.person_name,
         message: rawMessage,
       })
 
       toast({
-        title: 'Mensagem enviada pelo RD Conversas! 🎉',
-        description: `Felicitação entregue com sucesso via WhatsApp para ${selectedForWhatsApp.person_name}.`,
+        title: 'Mensagem enviada pelo WhatsApp Oficial! 🎉',
+        description: `Felicitação entregue com sucesso pelo número oficial da escola para ${selectedForWhatsApp.person_name}.`,
       })
       setWhatsappModalOpen(false)
     } catch (err: any) {
-      console.warn('Erro ao enviar pelo RD Conversas:', err)
+      console.warn('Erro ao enviar pelo WhatsApp Oficial:', err)
       const errorMsg =
         err?.code === 'WHATSAPP_WINDOW_CLOSED'
-          ? 'Não foi possível enviar: contato ainda não iniciou conversa no WhatsApp (janela de 24h fechada).'
-          : err?.message || 'Falha na conexão com RD Conversas.'
+          ? 'Não foi possível enviar: janela de 24h fechada no WhatsApp para este contato.'
+          : err?.code === 'META_CREDENTIALS_NOT_CONFIGURED'
+            ? 'Credenciais do WhatsApp Oficial da Meta ainda não configuradas.'
+            : err?.message || 'Falha na conexão com WhatsApp Oficial.'
 
       toast({
         variant: 'destructive',
-        title: 'Envio via RD Conversas não completado',
-        description: `${errorMsg} Abrindo via link direto do WhatsApp (wa.me) como contingência...`,
+        title: 'WhatsApp Oficial: abrindo contingência',
+        description: `${errorMsg} Abrindo via link direto do WhatsApp (wa.me)...`,
       })
 
       // Fallback automático para wa.me
@@ -759,8 +761,8 @@ export const Birthdays: React.FC = () => {
               <div className="bg-teal-50/60 p-2.5 rounded-xl border border-teal-200/80 text-[11px] text-teal-800 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
                 <span>
-                  Disparo automatizado via <strong>RD Station Conversas</strong> com contingência
-                  para link WhatsApp direto.
+                  Disparo direto via <strong>WhatsApp Oficial da Escola (Meta Cloud API)</strong>{' '}
+                  com contingência automática para link direto (wa.me).
                 </span>
               </div>
 
@@ -791,7 +793,7 @@ export const Birthdays: React.FC = () => {
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>
-                    {sendingRdMessage ? 'Enviando pelo RD...' : 'Enviar pelo RD Conversas'}
+                    {sendingRdMessage ? 'Enviando WhatsApp...' : 'Enviar WhatsApp Oficial'}
                   </span>
                 </Button>
               </DialogFooter>

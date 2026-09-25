@@ -27,11 +27,12 @@ import {
   teamService,
   schoolStructureService,
   rdConversasService,
+  whatsappOfficialService,
   dealService,
   getPocketBaseFileUrl,
 } from '@/services/crm'
 import type { RdConversasStatusResponse } from '@/services/crm'
-import type { RdContact } from '@/types/crm'
+import type { RdContact, WhatsAppOfficialStatus } from '@/types/crm'
 import * as XLSX from 'xlsx'
 import {
   MessageSquare,
@@ -51,6 +52,15 @@ import {
   MapPin,
   Briefcase,
   Sparkles as SparklesIcon,
+  Copy,
+  Check,
+  KeyRound,
+  Hash,
+  Globe2,
+  AlertTriangle,
+  HelpCircle,
+  ExternalLink,
+  Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -107,7 +117,23 @@ export const Settings: React.FC = () => {
   const [classes, setClasses] = useState<SchoolClass[]>([])
   const [loadingStructure, setLoadingStructure] = useState(false)
 
-  // Tab 4: RD Station Conversas Status
+  // Tab 4: WhatsApp Oficial (Meta Cloud API)
+  const [officialStatus, setOfficialStatus] = useState<WhatsAppOfficialStatus | null>(null)
+  const [loadingOfficialStatus, setLoadingOfficialStatus] = useState(false)
+  const [savingOfficialSettings, setSavingOfficialSettings] = useState(false)
+  const [testingOfficialSend, setTestingOfficialSend] = useState(false)
+  const [officialAccessToken, setOfficialAccessToken] = useState('')
+  const [officialPhoneNumberId, setOfficialPhoneNumberId] = useState('')
+  const [officialVerifyToken, setOfficialVerifyToken] = useState('nexo_whatsapp_token_2026')
+  const [officialBusinessAccountId, setOfficialBusinessAccountId] = useState('')
+  const [officialTestPhone, setOfficialTestPhone] = useState('')
+  const [officialTestMessage, setOfficialTestMessage] = useState(
+    'Olá! Mensagem de teste enviada diretamente pelo WhatsApp Oficial da escola (Meta Cloud API).',
+  )
+  const [copiedWebhook, setCopiedWebhook] = useState(false)
+  const [copiedVerifyToken, setCopiedVerifyToken] = useState(false)
+
+  // Tab 5: RD Station Conversas Status (Histórico / Legado)
   const [rdStatus, setRdStatus] = useState<RdConversasStatusResponse | null>(null)
   const [loadingRdStatus, setLoadingRdStatus] = useState(false)
   const [testingRdSend, setTestingRdSend] = useState(false)
@@ -116,7 +142,7 @@ export const Settings: React.FC = () => {
     'Olá! Mensagem de teste enviada pelo Nexo CRM via RD Station Conversas.',
   )
 
-  // Tab 5: RD Contacts Download & Import
+  // Tab 6: RD Contacts Download & Import (Histórico)
   const [rdContacts, setRdContacts] = useState<RdContact[]>([])
   const [loadingRdContacts, setLoadingRdContacts] = useState(false)
   const [hasFetchedContacts, setHasFetchedContacts] = useState(false)
@@ -126,6 +152,141 @@ export const Settings: React.FC = () => {
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(
     null,
   )
+
+  const checkOfficialStatus = async () => {
+    if (!team) return
+    setLoadingOfficialStatus(true)
+    try {
+      const res = await whatsappOfficialService.getStatus(team.id)
+      setOfficialStatus(res)
+      if (res.verify_token) {
+        setOfficialVerifyToken(res.verify_token)
+      }
+      if (res.phone_number_id && !officialPhoneNumberId) {
+        setOfficialPhoneNumberId(res.phone_number_id)
+      }
+    } catch (err: any) {
+      setOfficialStatus({
+        configured: false,
+        connected: false,
+        status_code: 'ERROR',
+        status_label: 'Erro',
+        message: err.message || 'Erro ao consultar status da Cloud API da Meta',
+      })
+    } finally {
+      setLoadingOfficialStatus(false)
+    }
+  }
+
+  const handleSaveOfficialSettings = async () => {
+    if (!team) return
+    if (!officialAccessToken.trim() && !officialStatus?.has_token) {
+      toast({
+        variant: 'destructive',
+        title: 'Token obrigatório',
+        description: 'Informe o Token de Acesso da Meta Cloud API.',
+      })
+      return
+    }
+    if (!officialPhoneNumberId.trim() && !officialStatus?.has_phone_number_id) {
+      toast({
+        variant: 'destructive',
+        title: 'Phone Number ID obrigatório',
+        description: 'Informe o Phone Number ID gerado pela Meta.',
+      })
+      return
+    }
+
+    setSavingOfficialSettings(true)
+    try {
+      await whatsappOfficialService.saveSettings({
+        team_id: team.id,
+        access_token: officialAccessToken.trim(),
+        phone_number_id: officialPhoneNumberId.trim(),
+        verify_token: officialVerifyToken.trim() || 'nexo_whatsapp_token_2026',
+        business_account_id: officialBusinessAccountId.trim(),
+      })
+
+      toast({
+        title: 'Credenciais salvas com sucesso! 🔒',
+        description: 'As configurações do WhatsApp Oficial foram armazenadas no servidor.',
+      })
+
+      // Re-validate connection right after saving
+      await checkOfficialStatus()
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao salvar configurações',
+        description: err.message || 'Não foi possível gravar as credenciais da Meta.',
+      })
+    } finally {
+      setSavingOfficialSettings(false)
+    }
+  }
+
+  const handleTestOfficialSendMessage = async () => {
+    const cleanPhone = officialTestPhone.replace(/\D/g, '')
+    if (!cleanPhone) {
+      toast({
+        variant: 'destructive',
+        title: 'Número obrigatório',
+        description: 'Digite o número do WhatsApp com DDD para o teste.',
+      })
+      return
+    }
+
+    setTestingOfficialSend(true)
+    try {
+      await whatsappOfficialService.sendMessage({
+        phone: cleanPhone,
+        message: officialTestMessage,
+        team_id: team?.id,
+        name: 'Teste de Conexão',
+      })
+
+      toast({
+        title: 'Teste enviado com sucesso! 💬',
+        description: `Mensagem entregue via WhatsApp Oficial da Meta para +55${cleanPhone}.`,
+      })
+    } catch (err: any) {
+      console.warn('Erro teste WhatsApp Oficial:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Falha no teste de envio',
+        description:
+          err.code === 'WHATSAPP_WINDOW_CLOSED'
+            ? 'Janela de 24h fechada no WhatsApp para este número. Envie uma mensagem do seu celular para o número da escola primeiro e repita o teste.'
+            : err.message || 'Verifique se o token de acesso e Phone Number ID são válidos.',
+      })
+    } finally {
+      setTestingOfficialSend(false)
+    }
+  }
+
+  const handleCopyWebhookUrl = () => {
+    const url = officialStatus?.webhook_url?.startsWith('http')
+      ? officialStatus.webhook_url
+      : `${window.location.origin}${officialStatus?.webhook_url || '/backend/v1/whatsapp/webhook'}`
+    navigator.clipboard.writeText(url)
+    setCopiedWebhook(true)
+    toast({
+      title: 'URL do Webhook copiada! 📋',
+      description: 'Cole esta URL no painel da Meta for Developers em WhatsApp > Configuração.',
+    })
+    setTimeout(() => setCopiedWebhook(false), 2500)
+  }
+
+  const handleCopyVerifyToken = () => {
+    const token = officialVerifyToken || officialStatus?.verify_token || 'nexo_whatsapp_token_2026'
+    navigator.clipboard.writeText(token)
+    setCopiedVerifyToken(true)
+    toast({
+      title: 'Verify Token copiado! 📋',
+      description: 'Cole no campo "Verificar token" do painel da Meta.',
+    })
+    setTimeout(() => setCopiedVerifyToken(false), 2500)
+  }
 
   const checkRdStatus = async () => {
     setLoadingRdStatus(true)
@@ -434,6 +595,7 @@ export const Settings: React.FC = () => {
 
   useEffect(() => {
     loadData()
+    checkOfficialStatus()
     checkRdStatus()
   }, [team?.id])
 
@@ -819,18 +981,25 @@ export const Settings: React.FC = () => {
             <span>Funil de Captação & Follow-ups</span>
           </TabsTrigger>
           <TabsTrigger
+            value="whatsapp-official"
+            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5 shadow-2xs"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-teal-200" />
+            <span>WhatsApp Oficial (Meta Cloud API)</span>
+          </TabsTrigger>
+          <TabsTrigger
             value="rdconversas"
-            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5"
+            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5 opacity-80"
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>WhatsApp RD Conversas</span>
+            <span>WhatsApp RD (Legado)</span>
           </TabsTrigger>
           <TabsTrigger
             value="rdcontacts"
-            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5"
+            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5 opacity-80"
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Contatos RD</span>
+            <span>Contatos RD (Histórico)</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1784,7 +1953,356 @@ export const Settings: React.FC = () => {
           </Card>
         </TabsContent>
 
-        {/* TAB 4: WHATSAPP RD STATION CONVERSAS */}
+        {/* TAB 4: WHATSAPP OFICIAL (META CLOUD API) */}
+        <TabsContent value="whatsapp-official" className="space-y-4 m-0">
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+            <CardHeader className="pb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+                    <MessageSquare className="w-5 h-5 text-teal-600" />
+                    <span>WhatsApp Oficial da Escola (Meta Cloud API)</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Conexão direta ao WhatsApp Business da escola via API oficial da Meta: recepção
+                    de leads com rodízio (round-robin) e envios com contingência.
+                  </CardDescription>
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={checkOfficialStatus}
+                  disabled={loadingOfficialStatus}
+                  className="h-8 text-xs font-semibold text-slate-700 border-slate-300 hover:bg-slate-50 flex items-center gap-1.5"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 text-teal-600 ${loadingOfficialStatus ? 'animate-spin' : ''}`}
+                  />
+                  <span>{loadingOfficialStatus ? 'Testando...' : 'Testar Conexão'}</span>
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-6">
+              {/* Status Banner */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Status da Conexão */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-teal-600" />
+                      Status da Conexão
+                    </span>
+                    {officialStatus?.connected ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle className="w-3 h-3" />
+                        Online & Autenticado
+                      </span>
+                    ) : officialStatus?.configured ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 flex items-center gap-1">
+                        <CheckCircle className="w-3 h-3" />
+                        Configurado
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" />
+                        Pendente
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {officialStatus?.message || 'Aguardando inserção das credenciais da Meta.'}
+                  </p>
+                  {officialStatus?.tested_at && (
+                    <div className="text-[10px] text-slate-400">
+                      Última verificação:{' '}
+                      {new Date(officialStatus.tested_at).toLocaleString('pt-BR')}
+                    </div>
+                  )}
+                </div>
+
+                {/* Número Conectado */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Phone className="w-4 h-4 text-teal-600" />
+                    Número Oficial
+                  </span>
+                  <div className="text-sm font-bold text-slate-800">
+                    {officialStatus?.display_phone_number ||
+                      officialStatus?.phone_number_id ||
+                      'Nenhum número ativo'}
+                  </div>
+                  {officialStatus?.verified_name && (
+                    <div className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      Nome verificado: {officialStatus.verified_name}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    ID do Número:{' '}
+                    <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[10px]">
+                      {officialStatus?.phone_number_id || 'Não informado'}
+                    </code>
+                  </p>
+                </div>
+
+                {/* Entrada Automática de Leads */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-teal-600" />
+                    Entrada & Rodízio
+                  </span>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Mensagens novas criam negócios na etapa <strong>Contato</strong> e são
+                    distribuídas em <strong>round-robin</strong> entre os membros ativos da equipe.
+                  </p>
+                  <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full inline-block border border-teal-200">
+                    Anti-duplicação ativo por telefone
+                  </span>
+                </div>
+              </div>
+
+              {/* Guia dos 3 Valores da Meta */}
+              <div className="p-4 bg-teal-50/60 rounded-2xl border border-teal-200/80 space-y-3">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-teal-700 shrink-0" />
+                  <span className="text-xs font-bold text-teal-900">
+                    Instruções: os 3 valores que a Meta for Developers fornece para a integração
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-teal-900">
+                  <div className="p-2.5 bg-white/80 rounded-xl border border-teal-200/60 space-y-1">
+                    <span className="font-bold flex items-center gap-1 text-teal-800">
+                      <KeyRound className="w-3.5 h-3.5 text-teal-600" /> 1. Token de Acesso
+                    </span>
+                    <p className="text-slate-600 leading-relaxed">
+                      Token permanente do Sistema ou temporário gerado no aplicativo Meta em{' '}
+                      <strong>WhatsApp &gt; Início da API</strong>. Salvo de forma segura no backend
+                      (nunca exposto no frontend).
+                    </p>
+                  </div>
+                  <div className="p-2.5 bg-white/80 rounded-xl border border-teal-200/60 space-y-1">
+                    <span className="font-bold flex items-center gap-1 text-teal-800">
+                      <Hash className="w-3.5 h-3.5 text-teal-600" /> 2. Phone Number ID
+                    </span>
+                    <p className="text-slate-600 leading-relaxed">
+                      Identificador numérico do telefone da escola gerado no painel da Meta (ex:{' '}
+                      <code className="font-mono">109283746501928</code>).
+                    </p>
+                  </div>
+                  <div className="p-2.5 bg-white/80 rounded-xl border border-teal-200/60 space-y-1">
+                    <span className="font-bold flex items-center gap-1 text-teal-800">
+                      <Globe2 className="w-3.5 h-3.5 text-teal-600" /> 3. Verify Token
+                    </span>
+                    <p className="text-slate-600 leading-relaxed">
+                      Palavra-chave secreta para validar a assinatura do webhook. Use a gerada
+                      abaixo ou defina a sua personalizada.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* URL do Webhook com Botão Copiar */}
+              <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-teal-300 flex items-center gap-1.5">
+                    <Globe2 className="w-4 h-4" />
+                    URL do Webhook da Meta (Copie e cole no painel da Meta)
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Evento obrigatório: <strong>messages</strong>
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  No painel da Meta for Developers &gt; WhatsApp &gt; Configuração &gt; Webhook,
+                  clique em <strong>Editar</strong> e cole:
+                </p>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                  <div className="flex-1 bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 font-mono text-xs text-teal-200 break-all select-all">
+                    {officialStatus?.webhook_url?.startsWith('http')
+                      ? officialStatus.webhook_url
+                      : `${typeof window !== 'undefined' ? window.location.origin : ''}${officialStatus?.webhook_url || '/backend/v1/whatsapp/webhook'}`}
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleCopyWebhookUrl}
+                    className="h-9 text-xs bg-teal-600 hover:bg-teal-500 text-white font-semibold flex items-center gap-1.5 shrink-0 rounded-xl"
+                  >
+                    {copiedWebhook ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedWebhook ? 'Copiado!' : 'Copiar URL'}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Formulário de Credenciais */}
+              {isAdmin && (
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-4 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                      <KeyRound className="w-4 h-4 text-teal-600" />
+                      Credenciais da Cloud API da Meta (Salvas com segurança no servidor)
+                    </h3>
+                    {officialStatus?.source && (
+                      <span className="text-[10px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full font-mono">
+                        Origem:{' '}
+                        {officialStatus.source === 'environment'
+                          ? 'Variável de Ambiente'
+                          : 'Coleção Segura'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                        <span>Token de Acesso da Meta (WHATSAPP_TOKEN)</span>
+                        {officialStatus?.has_token && (
+                          <span className="text-[10px] text-emerald-600 font-normal">
+                            ✓ Token já cadastrado no servidor (preencha apenas se for trocar)
+                          </span>
+                        )}
+                      </Label>
+                      <Input
+                        type="password"
+                        value={officialAccessToken}
+                        onChange={(e) => setOfficialAccessToken(e.target.value)}
+                        placeholder={
+                          officialStatus?.has_token
+                            ? '•••••••••••••••••••••••••••••••••••••••• (já configurado)'
+                            : 'Cole o token gerado na Meta (EAA...)'
+                        }
+                        className="h-9 text-xs font-mono bg-slate-50"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Phone Number ID (WHATSAPP_PHONE_NUMBER_ID)
+                      </Label>
+                      <Input
+                        value={officialPhoneNumberId}
+                        onChange={(e) => setOfficialPhoneNumberId(e.target.value)}
+                        placeholder="Ex: 109283746501928"
+                        className="h-9 text-xs font-mono bg-slate-50"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Verify Token do Webhook (WHATSAPP_VERIFY_TOKEN)
+                        </Label>
+                        <button
+                          type="button"
+                          onClick={handleCopyVerifyToken}
+                          className="text-[11px] text-teal-600 hover:text-teal-700 font-semibold flex items-center gap-1"
+                        >
+                          {copiedVerifyToken ? (
+                            <Check className="w-3 h-3" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{copiedVerifyToken ? 'Copiado!' : 'Copiar Token'}</span>
+                        </button>
+                      </div>
+                      <Input
+                        value={officialVerifyToken}
+                        onChange={(e) => setOfficialVerifyToken(e.target.value)}
+                        placeholder="Ex: nexo_whatsapp_token_2026"
+                        className="h-9 text-xs font-mono bg-slate-50"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        WhatsApp Business Account ID (Opcional)
+                      </Label>
+                      <Input
+                        value={officialBusinessAccountId}
+                        onChange={(e) => setOfficialBusinessAccountId(e.target.value)}
+                        placeholder="Ex: 102938475610293"
+                        className="h-9 text-xs font-mono bg-slate-50"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2 border-t border-slate-100">
+                    <Button
+                      onClick={handleSaveOfficialSettings}
+                      disabled={savingOfficialSettings}
+                      className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>
+                        {savingOfficialSettings ? 'Salvando...' : 'Salvar Credenciais da Meta'}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Teste Rápido de Envio Oficial */}
+              {isAdmin && (
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-4 shadow-2xs">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-teal-600" />
+                    Teste Rápido de Disparo pelo WhatsApp Oficial
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Número de Destino (com DDD)
+                      </Label>
+                      <Input
+                        value={officialTestPhone}
+                        onChange={(e) => setOfficialTestPhone(e.target.value)}
+                        placeholder="Ex: (11) 98765-4321"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Mensagem de Teste
+                      </Label>
+                      <Input
+                        value={officialTestMessage}
+                        onChange={(e) => setOfficialTestMessage(e.target.value)}
+                        placeholder="Texto da mensagem..."
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2">
+                    <p className="text-[11px] text-slate-500">
+                      💡 Dica: caso use número de teste da Meta, adicione este telefone como
+                      destinatário autorizado no painel.
+                    </p>
+                    <Button
+                      onClick={handleTestOfficialSendMessage}
+                      disabled={testingOfficialSend || !officialTestPhone.trim()}
+                      className="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        {testingOfficialSend ? 'Enviando teste...' : 'Disparar Mensagem Oficial'}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 5: WHATSAPP RD STATION CONVERSAS (LEGADO / HISTÓRICO) */}
         <TabsContent value="rdconversas" className="space-y-4 m-0">
           <Card className="rounded-2xl border-slate-200/80 shadow-xs">
             <CardHeader className="pb-4">

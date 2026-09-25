@@ -541,6 +541,57 @@ export interface RdContactsResponse {
   details?: string
 }
 
+export interface WhatsAppOfficialStatus {
+  configured: boolean
+  connected: boolean
+  status_code: 'ONLINE' | 'CONFIGURED' | 'PENDING' | 'AUTH_ERROR' | 'NETWORK_ERROR' | 'ERROR'
+  status_label: string
+  message: string
+  phone_number_id?: string
+  display_phone_number?: string
+  verified_name?: string
+  tested_at?: string
+  provider?: string
+  webhook_url?: string
+  verify_token?: string
+  has_token?: boolean
+  has_phone_number_id?: boolean
+  source?: 'environment' | 'database'
+  settings_id?: string | null
+  meta_details?: {
+    id?: string
+    display_phone_number?: string
+    verified_name?: string
+    quality_rating?: string
+  }
+}
+
+export interface WhatsAppSendMessagePayload {
+  phone: string
+  message: string
+  team_id?: string
+  name?: string
+}
+
+export interface WhatsAppSendMessageResponse {
+  success: boolean
+  provider?: string
+  phone_number_id?: string
+  recipient?: string
+  data?: any
+  code?: string
+  error?: string
+  details?: any
+}
+
+export interface WhatsAppSaveSettingsPayload {
+  team_id: string
+  access_token: string
+  phone_number_id: string
+  verify_token?: string
+  business_account_id?: string
+}
+
 export const ROLE_INFO: Record<
   UserRole,
   { label: string; badgeColor: string; description: string }

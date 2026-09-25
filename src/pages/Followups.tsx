@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { DealDetailDrawer } from '@/components/DealDetailDrawer'
 import type { Activity, PipelineStage, TeamMember } from '@/types/crm'
-import { rdConversasService } from '@/services/crm'
+import { whatsappOfficialService } from '@/services/crm'
 import { MessageSquareShare } from 'lucide-react'
 
 export const Followups: React.FC = () => {
@@ -60,26 +60,28 @@ export const Followups: React.FC = () => {
 
     setSendingActId(act.id)
     try {
-      await rdConversasService.sendMessage({
+      await whatsappOfficialService.sendMessage({
         phone,
         name: contactName,
         message: rawMessage,
       })
 
       toast({
-        title: 'Follow-up enviado via RD Conversas!',
-        description: `Mensagem enviada com sucesso para ${contactName}.`,
+        title: 'Follow-up enviado pelo WhatsApp Oficial! 💬',
+        description: `Mensagem entregue com sucesso para ${contactName}.`,
       })
     } catch (err: any) {
-      console.warn('Erro ao disparar follow-up via RD:', err)
+      console.warn('Erro ao disparar follow-up via WhatsApp Oficial:', err)
       const errorMsg =
         err?.code === 'WHATSAPP_WINDOW_CLOSED'
           ? 'Janela de 24h fechada no WhatsApp.'
-          : err?.message || 'Falha ao conectar com RD Conversas.'
+          : err?.code === 'META_CREDENTIALS_NOT_CONFIGURED'
+            ? 'Credenciais do WhatsApp Oficial da Meta ainda não configuradas.'
+            : err?.message || 'Falha ao conectar com WhatsApp Oficial.'
 
       toast({
         variant: 'destructive',
-        title: 'RD Conversas: Abrindo WhatsApp Web',
+        title: 'WhatsApp Oficial: Abrindo WhatsApp Web',
         description: `${errorMsg} Abrindo via wa.me como contingência...`,
       })
 
@@ -301,11 +303,11 @@ export const Followups: React.FC = () => {
                       disabled={sendingActId === act.id}
                       onClick={() => handleQuickWhatsAppFollowup(act)}
                       className="h-8 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 flex items-center gap-1 shadow-2xs"
-                      title="Enviar mensagem pelo RD Station Conversas"
+                      title="Enviar mensagem pelo WhatsApp Oficial da escola"
                     >
                       <MessageSquareShare className="w-3.5 h-3.5 text-emerald-600" />
                       <span className="hidden md:inline">
-                        {sendingActId === act.id ? 'Enviando...' : 'WhatsApp RD'}
+                        {sendingActId === act.id ? 'Enviando...' : 'WhatsApp'}
                       </span>
                     </Button>
                   )}

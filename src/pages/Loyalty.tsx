@@ -29,7 +29,7 @@ import {
   dealService,
   enrollmentService,
   teamService,
-  rdConversasService,
+  whatsappOfficialService,
 } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
 import type {
@@ -540,27 +540,29 @@ export const Loyalty: React.FC = () => {
 
     setSendingBirthdayRd(true)
     try {
-      await rdConversasService.sendMessage({
+      await whatsappOfficialService.sendMessage({
         phone,
         name: parentName,
         message: rawMessage,
       })
 
       toast({
-        title: 'Mensagem enviada pelo RD Conversas! 🎉',
+        title: 'Mensagem enviada pelo WhatsApp Oficial! 🎉',
         description: `Felicitação enviada com sucesso para ${parentName}.`,
       })
       setBirthdayModalOpen(false)
     } catch (err: any) {
-      console.warn('Erro ao enviar pelo RD:', err)
+      console.warn('Erro ao enviar pelo WhatsApp Oficial:', err)
       const errorMsg =
         err?.code === 'WHATSAPP_WINDOW_CLOSED'
           ? 'Janela de 24h fechada no WhatsApp.'
-          : err?.message || 'Falha na conexão com RD Conversas.'
+          : err?.code === 'META_CREDENTIALS_NOT_CONFIGURED'
+            ? 'Credenciais do WhatsApp Oficial da Meta ainda não configuradas.'
+            : err?.message || 'Falha na conexão com WhatsApp Oficial.'
 
       toast({
         variant: 'destructive',
-        title: 'RD Conversas: Abrindo WhatsApp Web',
+        title: 'WhatsApp Oficial: Abrindo WhatsApp Web',
         description: `${errorMsg} Abrindo via link direto...`,
       })
 
