@@ -22,9 +22,17 @@ routerAdd(
 
       const inputDigits = cleanPhoneDigits(phoneNumber)
 
-      // 1. Fetch Knowledge Base sections
+      // 1. Fetch Knowledge Base sections & configured exit skills (Habilidades)
       let teamName = 'Colégio Nexo'
       const kbMap = {}
+      const exitSkills = {
+        no_context: true,
+        human_request: true,
+        negative_sentiment: true,
+        conversation_end: true,
+        system_error: true,
+      }
+
       if (teamId) {
         try {
           const tRec = $app.findRecordById('teams', teamId)
@@ -43,6 +51,26 @@ routerAdd(
             const sec = kbRecords[k].getString('section')
             const content = kbRecords[k].getString('content')
             kbMap[sec] = (kbMap[sec] || '') + '\n' + content
+
+            if (sec === 'handoff_rules') {
+              const metaRaw = kbRecords[k].get('metadata')
+              if (metaRaw) {
+                try {
+                  const parsed =
+                    typeof metaRaw === 'string'
+                      ? JSON.parse(metaRaw)
+                      : JSON.parse(JSON.stringify(metaRaw))
+                  if (parsed && Array.isArray(parsed.skills)) {
+                    for (let sk = 0; sk < parsed.skills.length; sk++) {
+                      const item = parsed.skills[sk]
+                      if (item.key && typeof item.enabled === 'boolean') {
+                        exitSkills[item.key] = item.enabled
+                      }
+                    }
+                  }
+                } catch (_) {}
+              }
+            }
           }
         } catch (_) {}
       }
@@ -260,27 +288,66 @@ routerAdd(
 Digite o número da opção desejada ou escreva sua dúvida!`
         } else {
           // Tratar opções do menu ou resposta
-          if (
+          // Checagem de Habilidades de Saída (Handoff) configuradas
+          const isHumanRequest =
             lowerMsg === '1' ||
             lowerMsg.indexOf('atendente') !== -1 ||
             lowerMsg.indexOf('falar com') !== -1 ||
-            lowerMsg.indexOf('humano') !== -1
-          ) {
-            needsHandoff = true
-            handoffReason = `Família ${lastName} solicitou falar com atendente humano`
-            botReplyText = `Com certeza! Já estou transferindo a conversa para a nossa equipe pedagógica e de atendimento. Um consultor entrará em contato em instantes 💛`
+            lowerMsg.indexOf('humano') !== -1 ||
+            lowerMsg.indexOf('atendimento humano') !== -1 ||
+            lowerMsg.indexOf('quero um vendedor') !== -1 ||
+            lowerMsg.indexOf('consultor') !== -1 ||
+            lowerMsg.indexOf('vendedor') !== -1
 
-            // Notifica o membro da equipe vinculado ao deal se houver
-            if (matchedOwnerId) {
+          const isNegativeSentiment =
+            lowerMsg.indexOf('horrível') !== -1 ||
+            lowerMsg.indexOf('pessimo') !== -1 ||
+            lowerMsg.indexOf('péssimo') !== -1 ||
+            lowerMsg.indexOf('incompetente') !== -1 ||
+            lowerMsg.indexOf('palhaçada') !== -1 ||
+            lowerMsg.indexOf('absurdo') !== -1 ||
+            lowerMsg.indexOf('processar') !== -1 ||
+            lowerMsg.indexOf('procon') !== -1 ||
+            lowerMsg.indexOf('raiva') !== -1 ||
+            lowerMsg.indexOf('burro') !== -1 ||
+            lowerMsg.indexOf('lixo') !== -1 ||
+            lowerMsg.indexOf('não presta') !== -1
+
+          const isConversationEnd =
+            lowerMsg === 'sair' ||
+            lowerMsg === 'finalizar' ||
+            lowerMsg === 'encerrar' ||
+            lowerMsg === 'tchau' ||
+            lowerMsg === 'até logo' ||
+            lowerMsg === 'ate logo' ||
+            lowerMsg.indexOf('obrigado, só isso') !== -1 ||
+            lowerMsg.indexOf('obrigada, só isso') !== -1 ||
+            lowerMsg.indexOf('pode encerrar') !== -1
+
+          if (exitSkills.human_request && isHumanRequest) {
+            needsHandoff = true
+            handoffReason = `Habilidade disparada: Solicitação para falar com um humano (Família ${lastName})`
+            botReplyText = `Com certeza! Já estou transferindo a conversa para a nossa equipe pedagógica e de atendimento. Um consultor entrará em contato em instantes 💛`
+          } else if (exitSkills.negative_sentiment && isNegativeSentiment) {
+            needsHandoff = true
+            handoffReason = `Habilidade disparada: Sentimento negativo ou frustração extrema detectada (Família ${lastName})`
+            botReplyText = `Sentimos muito por qualquer desconforto! Estou direcionando este atendimento com prioridade máxima para a nossa coordenação entrar em contato agora mesmo 💛`
+          } else if (exitSkills.conversation_end && isConversationEnd) {
+            needsHandoff = true
+            handoffReason = `Habilidade disparada: Encerramento de conversa pela família (Família ${lastName})`
+            botReplyText = `Agradecemos muito pelo contato, família ${lastName}! Tenham um excelente dia e ficamos sempre à disposição 🏫💛`
+          }
+
+          if (needsHandoff) {
+            // Notifica o membro da equipe responsável (ou dono do deal)
+            const targetNotifyUser = matchedOwnerId || null
+            if (targetNotifyUser) {
               try {
                 const notifCol = $app.findCollectionByNameOrId('notifications')
                 const notifRec = new Record(notifCol)
-                notifRec.set('user', matchedOwnerId)
-                notifRec.set('title', `WhatsApp: Família ${lastName}`)
-                notifRec.set(
-                  'message',
-                  `A Família ${lastName} solicitou atendimento humano no WhatsApp.`,
-                )
+                notifRec.set('user', targetNotifyUser)
+                notifRec.set('title', `Transbordo WhatsApp: Família ${lastName}`)
+                notifRec.set('message', `${handoffReason}. Acesse o inbox para assumir o controle.`)
                 notifRec.set('link', '/whatsapp')
                 notifRec.set('read', false)
                 $app.save(notifRec)
@@ -527,6 +594,30 @@ INSTRUÇÕES:
           botReplyText =
             aiReply.choices[0]?.message?.content ||
             `Que maravilha! Será uma alegria imensa receber vocês aqui no ${teamName} 💛 Gostaria de agendar uma visita nesta semana para conhecer nossas salas e proposta pedagógica? Temos horários às 09h e 14h!`
+
+          // Checagem de regras de saída para leads novos
+          const isLeadHumanRequest =
+            lowerMsg.indexOf('atendente') !== -1 ||
+            lowerMsg.indexOf('falar com') !== -1 ||
+            lowerMsg.indexOf('humano') !== -1 ||
+            lowerMsg.indexOf('atendimento humano') !== -1 ||
+            lowerMsg.indexOf('quero um vendedor') !== -1 ||
+            lowerMsg.indexOf('consultor') !== -1
+
+          const isLeadNegative =
+            lowerMsg.indexOf('horrível') !== -1 ||
+            lowerMsg.indexOf('pessimo') !== -1 ||
+            lowerMsg.indexOf('péssimo') !== -1 ||
+            lowerMsg.indexOf('absurdo') !== -1 ||
+            lowerMsg.indexOf('processar') !== -1
+
+          if (exitSkills.human_request && isLeadHumanRequest) {
+            needsHandoff = true
+            handoffReason = 'Habilidade disparada: Lead solicitou falar com atendente humano'
+          } else if (exitSkills.negative_sentiment && isLeadNegative) {
+            needsHandoff = true
+            handoffReason = 'Habilidade disparada: Sentimento negativo em atendimento de lead'
+          }
         }
       }
 

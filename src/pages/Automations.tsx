@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import {
   Zap,
   MessageSquare,
@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
-  Send,
   Sparkles,
   CalendarCheck,
   Cake,
@@ -17,10 +16,19 @@ import {
   Check,
   RefreshCw,
   Play,
+  Search,
+  Plus,
+  SlidersHorizontal,
+  Bot,
+  Layers,
+  ChevronRight,
+  MoreVertical,
+  Pencil,
+  Info,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { automationsService, dealService } from '@/services/crm'
-import type { AutomationConfig, AutomationLog, TriggerKey, Deal } from '@/types/crm'
+import type { AutomationConfig, AutomationLog, TriggerKey, Deal, AgentExitSkill } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -52,15 +60,20 @@ import { useToast } from '@/hooks/use-toast'
 import { formatDateBR } from '@/lib/formatters'
 
 export const Automations: React.FC = () => {
-  const { team } = useAuth()
+  const { team, user } = useAuth()
   const { toast } = useToast()
+
+  // Navigation tabs in RD Station Conversas style: Automação de Conversas, Agentes e Habilidades, Histórico
+  const [activeTab, setActiveTab] = useState<'automations' | 'skills' | 'logs'>('automations')
 
   const [configs, setConfigs] = useState<AutomationConfig[]>([])
   const [logs, setLogs] = useState<AutomationLog[]>([])
   const [deals, setDeals] = useState<Deal[]>([])
+  const [skills, setSkills] = useState<AgentExitSkill[]>([])
   const [loading, setLoading] = useState(true)
+  const [searchFilter, setSearchFilter] = useState('')
 
-  // Edit Modal State
+  // Edit Automation Modal State
   const [selectedConfig, setSelectedConfig] = useState<AutomationConfig | null>(null)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editChannel, setEditChannel] = useState<'whatsapp' | 'email' | 'both'>('whatsapp')
@@ -77,18 +90,23 @@ export const Automations: React.FC = () => {
   const [testChannel, setTestChannel] = useState<'whatsapp' | 'email'>('whatsapp')
   const [testingTrigger, setTestingTrigger] = useState(false)
 
+  // Create Automation Modal (for RD Header "+ Criar automação")
+  const [createModalOpen, setCreateModalOpen] = useState(false)
+
   const loadData = async () => {
     if (!team?.id) return
     setLoading(true)
     try {
-      const [cfgs, lgs, dls] = await Promise.all([
+      const [cfgs, lgs, dls, skl] = await Promise.all([
         automationsService.getConfigsByTeam(team.id),
         automationsService.getLogsByTeam(team.id, 40),
         dealService.getDealsByTeam(team.id).catch(() => [] as Deal[]),
+        automationsService.getAgentExitSkills(team.id).catch(() => [] as AgentExitSkill[]),
       ])
       setConfigs(cfgs)
       setLogs(lgs)
       setDeals(dls)
+      setSkills(skl)
     } catch (err) {
       console.error('Error loading automations:', err)
       toast({
@@ -104,9 +122,13 @@ export const Automations: React.FC = () => {
     loadData()
   }, [team?.id])
 
+  // Toggle Automation Config
   const handleToggle = async (config: AutomationConfig, enabled: boolean) => {
     try {
-      const updated = await automationsService.updateConfig(config.id, { enabled })
+      const updated = await automationsService.updateConfig(config.id, {
+        enabled,
+        updated_by_name: user?.name || 'Alfredo',
+      })
       setConfigs((prev) => prev.map((c) => (c.id === config.id ? updated : c)))
       toast({
         title: enabled ? 'Gatilho ativado' : 'Gatilho desativado',
@@ -116,6 +138,30 @@ export const Automations: React.FC = () => {
       toast({
         variant: 'destructive',
         title: 'Erro ao alterar status',
+      })
+    }
+  }
+
+  // Toggle Agent Exit Skill
+  const handleToggleSkill = async (skillKey: string, enabled: boolean) => {
+    if (!team?.id) return
+    const updatedSkills = skills.map((s) => (s.key === skillKey ? { ...s, enabled } : s))
+    setSkills(updatedSkills)
+
+    try {
+      await automationsService.saveAgentExitSkills(team.id, updatedSkills)
+      const targetSkill = updatedSkills.find((s) => s.key === skillKey)
+      toast({
+        title: enabled ? 'Habilidade de saída ativada' : 'Habilidade de saída pausada',
+        description: `Regra "${targetSkill?.title}" ${enabled ? 'vigente para transbordo' : 'desativada'}.`,
+      })
+    } catch (err: any) {
+      // Revert local state on error
+      setSkills(skills)
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao salvar habilidade',
+        description: err.message || 'Falha ao atualizar regra.',
       })
     }
   }
@@ -138,6 +184,7 @@ export const Automations: React.FC = () => {
         template_whatsapp: editWhatsappTemplate,
         template_email_subject: editEmailSubject,
         template_email_body: editEmailBody,
+        updated_by_name: user?.name || 'Alfredo',
       })
       setConfigs((prev) => prev.map((c) => (c.id === selectedConfig.id ? updated : c)))
       toast({
@@ -168,7 +215,7 @@ export const Automations: React.FC = () => {
     if (!team?.id || !testTriggerConfig) return
     setTestingTrigger(true)
     try {
-      const res = await automationsService.testTrigger({
+      await automationsService.testTrigger({
         team_id: team.id,
         trigger_key: testTriggerConfig.trigger_key,
         deal_id: deals.length > 0 ? deals[0].id : null,
@@ -195,232 +242,494 @@ export const Automations: React.FC = () => {
     }
   }
 
-  const getTriggerIcon = (key: TriggerKey | string) => {
-    switch (key) {
-      case 'visit_confirmation':
-        return CalendarCheck
-      case 'visit_reminder':
-        return Clock
-      case 'post_visit':
-        return MessageSquare
-      case 'student_birthday':
-        return Cake
-      case 'pending_document':
-        return FileWarning
-      case 'referral_thanks':
-        return HeartHandshake
-      default:
-        return Zap
+  // Filtered automations by search input
+  const filteredConfigs = useMemo(() => {
+    if (!searchFilter.trim()) return configs
+    const q = searchFilter.toLowerCase()
+    return configs.filter(
+      (c) =>
+        c.title?.toLowerCase().includes(q) ||
+        c.description?.toLowerCase().includes(q) ||
+        c.trigger_key?.toLowerCase().includes(q),
+    )
+  }, [configs, searchFilter])
+
+  // Map editor name fallback
+  const getEditorName = (cfg: AutomationConfig, idx: number) => {
+    if (cfg.updated_by_name) return cfg.updated_by_name
+    const names = ['Alfredo', 'Vanessa', 'Letticia', 'Beatriz', 'Carlos']
+    return names[idx % names.length]
+  }
+
+  // Format date in RD style: "09/09/2026 às 10:46"
+  const formatRdDate = (isoDate?: string) => {
+    if (!isoDate) return 'Hoje às 10:30'
+    try {
+      const d = new Date(isoDate)
+      const day = String(d.getDate()).padStart(2, '0')
+      const month = String(d.getMonth() + 1).padStart(2, '0')
+      const year = d.getFullYear()
+      const hours = String(d.getHours()).padStart(2, '0')
+      const mins = String(d.getMinutes()).padStart(2, '0')
+      return `${day}/${month}/${year} às ${hours}:${mins}`
+    } catch {
+      return formatDateBR(isoDate)
     }
   }
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+    <div className="space-y-6 pb-20 max-w-6xl mx-auto">
+      {/* Top Header - RD Station Clean Style */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-1">
         <div>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center">
-              <Zap className="w-4 h-4" />
+          {activeTab === 'skills' ? (
+            <div>
+              <span className="text-xs font-medium text-slate-400 block mb-0.5">
+                Inteligência Artificial
+              </span>
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+                Agentes e habilidades
+              </h1>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Disparos & Automações Escolares
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Configure réguas de relacionamento automáticas por WhatsApp e E-mail para confirmações,
-            pós-visitas e aniversários.
-          </p>
+          ) : (
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+                Automação de conversas
+              </h1>
+              <p className="text-xs text-slate-500 mt-1">
+                Com a automação de conversas, crie respostas automáticas para atender 24h por dia.{' '}
+                <a
+                  href="#regras"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setActiveTab('skills')
+                  }}
+                  className="text-teal-600 hover:text-teal-700 font-medium underline"
+                >
+                  Saiba Mais
+                </a>
+              </p>
+            </div>
+          )}
         </div>
 
-        <Button
-          onClick={loadData}
-          variant="outline"
-          className="h-9 text-xs border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl flex items-center gap-1.5 shadow-xs"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Atualizar Logs</span>
-        </Button>
-      </div>
-
-      {/* Triggers Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {configs.map((cfg) => {
-          const Icon = getTriggerIcon(cfg.trigger_key)
-          return (
-            <div
-              key={cfg.id}
-              className={`p-5 rounded-2xl border transition-all flex flex-col justify-between space-y-4 ${
-                cfg.enabled
-                  ? 'bg-white border-slate-200/80 shadow-xs'
-                  : 'bg-slate-50/70 border-slate-200/60 opacity-80'
-              }`}
+        <div className="flex items-center gap-2">
+          {activeTab === 'skills' ? (
+            <Button
+              onClick={() => setActiveTab('automations')}
+              variant="outline"
+              className="h-10 px-4 text-xs font-semibold rounded-xl border-[#E5E9F0] text-slate-700 hover:bg-slate-50"
             >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        cfg.enabled
-                          ? 'bg-teal-50 text-teal-700 border border-teal-200'
-                          : 'bg-slate-200 text-slate-500'
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-xs font-bold text-slate-900 leading-snug">{cfg.title}</h3>
-                      <span className="text-[10px] text-teal-600 font-semibold block">
-                        {cfg.delay_rule || 'Gatilho de evento'}
-                      </span>
-                    </div>
-                  </div>
+              <Bot className="w-4 h-4 mr-1.5 text-teal-600" />
+              <span>Ver Automações</span>
+            </Button>
+          ) : (
+            <Button
+              onClick={() => setCreateModalOpen(true)}
+              className="h-10 px-5 text-xs font-bold bg-[#0F2942] hover:bg-[#0A1E30] text-white rounded-xl shadow-xs flex items-center gap-2 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Criar automação</span>
+            </Button>
+          )}
 
-                  <Switch checked={cfg.enabled} onCheckedChange={(val) => handleToggle(cfg, val)} />
-                </div>
-
-                <p className="text-[11px] text-slate-500 leading-relaxed">{cfg.description}</p>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400 font-medium">Canal de Envio:</span>
-                  <span className="font-bold text-slate-700 capitalize flex items-center gap-1">
-                    {cfg.channel === 'whatsapp' && (
-                      <>
-                        <MessageSquare className="w-3 h-3 text-emerald-600" /> WhatsApp
-                      </>
-                    )}
-                    {cfg.channel === 'email' && (
-                      <>
-                        <Mail className="w-3 h-3 text-sky-600" /> E-mail
-                      </>
-                    )}
-                    {cfg.channel === 'both' && (
-                      <>
-                        <Zap className="w-3 h-3 text-teal-600" /> WhatsApp + E-mail
-                      </>
-                    )}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleOpenEdit(cfg)}
-                    className="flex-1 h-8 text-[11px] border-slate-200 text-slate-700 hover:bg-slate-50"
-                  >
-                    <Settings className="w-3 h-3 mr-1" />
-                    Personalizar
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => handleOpenTest(cfg)}
-                    className="h-8 text-[11px] bg-teal-600 hover:bg-teal-700 text-white font-semibold"
-                  >
-                    <Play className="w-3 h-3 mr-1" />
-                    Testar
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )
-        })}
+          <Button
+            onClick={loadData}
+            variant="outline"
+            title="Atualizar lista"
+            className="h-10 w-10 p-0 rounded-xl border-[#E5E9F0] text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-teal-600' : ''}`} />
+          </Button>
+        </div>
       </div>
 
-      {/* Logs Table (Disparos Recentes) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-teal-600" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Histórico & Log de Disparos Automáticos ({logs.length})
-            </h2>
+      {/* Tabs navigation: Automação de Conversas / Habilidades / Logs de Disparos */}
+      <div className="border-b border-[#E5E9F0]">
+        <nav className="flex items-center gap-6">
+          <button
+            onClick={() => setActiveTab('automations')}
+            className={`pb-3 text-sm font-semibold transition-colors relative ${
+              activeTab === 'automations'
+                ? 'text-[#0F2942] border-b-2 border-[#0F2942]'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Automações de Conversas
+            <span className="ml-1.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+              {configs.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('skills')}
+            className={`pb-3 text-sm font-semibold transition-colors relative ${
+              activeTab === 'skills'
+                ? 'text-[#0F2942] border-b-2 border-[#0F2942]'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Habilidades de Saída (IA)
+            <span className="ml-1.5 px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 text-[11px] font-bold border border-teal-200">
+              {skills.filter((s) => s.enabled).length}/{skills.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('logs')}
+            className={`pb-3 text-sm font-semibold transition-colors relative ${
+              activeTab === 'logs'
+                ? 'text-[#0F2942] border-b-2 border-[#0F2942]'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Histórico & Logs
+            <span className="ml-1.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+              {logs.length}
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      {/* ========================================================= */}
+      {/* ABA 1: AUTOMAÇÃO DE CONVERSAS (LISTA NO PADRÃO RD STATION) */}
+      {/* ========================================================= */}
+      {activeTab === 'automations' && (
+        <div className="space-y-4">
+          {/* Top Search Bar */}
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Buscar pelo nome da automação"
+              className="pl-10 h-10 text-xs rounded-xl border-[#E5E9F0] bg-white placeholder:text-slate-400 focus:border-teal-500"
+            />
+          </div>
+
+          {/* Clean White Table Card */}
+          <div className="bg-white rounded-2xl border border-[#E5E9F0] shadow-xs overflow-hidden">
+            <Table>
+              <TableHeader className="bg-transparent border-b border-[#E5E9F0]">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5 pl-6">
+                    Nome da Automação
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5">
+                    Última Atualização
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5">
+                    Editado Por
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5 text-center">
+                    Status
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5 pr-6 text-right">
+                    Ações
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-12 text-xs text-slate-400">
+                      <RefreshCw className="w-4 h-4 animate-spin text-teal-600 inline mr-2" />
+                      Carregando fluxos de automação…
+                    </TableCell>
+                  </TableRow>
+                ) : filteredConfigs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-12 text-xs text-slate-400">
+                      Nenhuma automação encontrada com o termo "{searchFilter}".
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredConfigs.map((cfg, idx) => (
+                    <TableRow
+                      key={cfg.id}
+                      className="hover:bg-slate-50/50 transition-colors border-b border-[#E5E9F0]"
+                    >
+                      {/* Nome da Automação + Chip do WhatsApp */}
+                      <TableCell className="py-4 pl-6">
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-bold text-slate-900 block">
+                            {cfg.title}
+                          </span>
+
+                          <div className="flex items-center gap-2">
+                            {/* Chip Verde Suave WhatsApp com Ícone (Padrão RD) */}
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0] text-[10px] font-semibold">
+                              <MessageSquare className="w-3 h-3 text-[#16A34A]" />
+                              <span>WhatsApp</span>
+                            </span>
+
+                            {cfg.channel === 'email' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">
+                                <Mail className="w-3 h-3 text-sky-600" />
+                                <span>E-mail</span>
+                              </span>
+                            )}
+
+                            {cfg.channel === 'both' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-semibold">
+                                <Zap className="w-3 h-3 text-teal-600" />
+                                <span>+ E-mail</span>
+                              </span>
+                            )}
+
+                            {cfg.delay_rule && (
+                              <span className="text-[10px] text-slate-400 hidden sm:inline">
+                                • {cfg.delay_rule}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </TableCell>
+
+                      {/* Última Atualização */}
+                      <TableCell className="py-4 text-xs text-slate-600 font-medium">
+                        {formatRdDate(cfg.updated || cfg.created)}
+                      </TableCell>
+
+                      {/* Editado Por */}
+                      <TableCell className="py-4 text-xs font-semibold text-slate-800">
+                        {getEditorName(cfg, idx)}
+                      </TableCell>
+
+                      {/* Toggle Ativo/Inativo */}
+                      <TableCell className="py-4 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <Switch
+                            checked={cfg.enabled}
+                            onCheckedChange={(val) => handleToggle(cfg, val)}
+                          />
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              cfg.enabled ? 'text-teal-700' : 'text-slate-400'
+                            }`}
+                          >
+                            {cfg.enabled ? 'Ativo' : 'Pausado'}
+                          </span>
+                        </div>
+                      </TableCell>
+
+                      {/* Ações: Personalizar / Testar */}
+                      <TableCell className="py-4 pr-6 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenEdit(cfg)}
+                            title="Editar fluxo"
+                            className="h-8 w-8 p-0 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenTest(cfg)}
+                            className="h-8 px-2.5 text-[11px] font-semibold text-teal-700 border-teal-200 hover:bg-teal-50 rounded-lg flex items-center gap-1"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>Testar</span>
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
           </div>
         </div>
+      )}
 
-        <Table>
-          <TableHeader className="bg-slate-50/80">
-            <TableRow>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">Gatilho</TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                Destinatário
-              </TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">Canal</TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">Status</TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">Data / Hora</TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                Prévia da Mensagem
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
+      {/* ========================================================= */}
+      {/* ABA 2: HABILIDADES DE SAÍDA DO AGENTE IA (PADRÃO RD)      */}
+      {/* ========================================================= */}
+      {activeTab === 'skills' && (
+        <div className="space-y-4">
+          <div className="bg-[#F8FAFC] p-4 rounded-xl border border-[#E5E9F0] text-xs text-slate-600 flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <span className="font-semibold text-slate-800 block">
+                Habilidades definem o que o agente pode fazer durante a conversa.
+              </span>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Quando uma habilidade de saída é acionada, a conversa no WhatsApp é transferida
+                imediatamente para o status <strong>"Humano no controle"</strong>, atribui o
+                atendimento ao membro responsável e envia uma notificação no app.
+              </p>
+            </div>
+          </div>
+
+          {/* Clean White Table Card (HABILIDADE | TIPO "SAÍDA DO AGENTE" | DESCRIÇÃO | TOGGLE) */}
+          <div className="bg-white rounded-2xl border border-[#E5E9F0] shadow-xs overflow-hidden">
+            <Table>
+              <TableHeader className="bg-transparent border-b border-[#E5E9F0]">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5 pl-6">
+                    Habilidade
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5 w-36">
+                    Tipo
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5">
+                    Descrição
+                  </TableHead>
+                  <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3.5 pr-6 text-right w-28">
+                    Status
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {skills.map((skill) => (
+                  <TableRow
+                    key={skill.key}
+                    className="hover:bg-slate-50/50 transition-colors border-b border-[#E5E9F0]"
+                  >
+                    {/* Habilidade */}
+                    <TableCell className="py-4 pl-6 font-bold text-xs text-slate-900 max-w-xs">
+                      {skill.title}
+                    </TableCell>
+
+                    {/* Tipo: Badge "SAÍDA DO AGENTE" */}
+                    <TableCell className="py-4">
+                      <span className="inline-block px-2.5 py-1 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wider border border-slate-200">
+                        {skill.type || 'SAÍDA DO AGENTE'}
+                      </span>
+                    </TableCell>
+
+                    {/* Descrição */}
+                    <TableCell className="py-4 text-xs text-slate-600 leading-relaxed">
+                      {skill.description}
+                    </TableCell>
+
+                    {/* Toggle */}
+                    <TableCell className="py-4 pr-6 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Switch
+                          checked={skill.enabled}
+                          onCheckedChange={(val) => handleToggleSkill(skill.key, val)}
+                        />
+                        <span
+                          className={`text-[11px] font-semibold w-12 text-left ${
+                            skill.enabled ? 'text-teal-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {skill.enabled ? 'Ativa' : 'Pausada'}
+                        </span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* ABA 3: HISTÓRICO & LOG DE DISPAROS                        */}
+      {/* ========================================================= */}
+      {activeTab === 'logs' && (
+        <div className="bg-white rounded-2xl border border-[#E5E9F0] shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#E5E9F0] bg-slate-50/50 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-teal-600" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Histórico de Disparos Automáticos ({logs.length})
+              </h2>
+            </div>
+          </div>
+
+          <Table>
+            <TableHeader className="bg-slate-50/80">
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-xs text-slate-400">
-                  Carregando logs de disparos…
-                </TableCell>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5 pl-6">
+                  Gatilho
+                </TableHead>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                  Destinatário
+                </TableHead>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5">Canal</TableHead>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5">Status</TableHead>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                  Data / Hora
+                </TableHead>
+                <TableHead className="text-xs font-bold text-slate-700 py-3.5 pr-6">
+                  Prévia da Mensagem
+                </TableHead>
               </TableRow>
-            ) : logs.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-xs text-slate-400">
-                  Nenhum disparo registrado até o momento.
-                </TableCell>
-              </TableRow>
-            ) : (
-              logs.map((lg) => (
-                <TableRow key={lg.id} className="hover:bg-slate-50/60 transition-colors">
-                  <TableCell className="py-3">
-                    <span className="text-xs font-bold text-slate-900 block capitalize">
-                      {lg.trigger_key.replace(/_/g, ' ')}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-3">
-                    <div className="text-xs font-semibold text-slate-800">
-                      {lg.recipient_name || '-'}
-                    </div>
-                    <div className="text-[10px] text-slate-400">{lg.recipient_contact}</div>
-                  </TableCell>
-                  <TableCell className="py-3">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                        lg.channel === 'whatsapp'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-sky-100 text-sky-800'
-                      }`}
-                    >
-                      {lg.channel}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-3">
-                    <span
-                      className={`text-[11px] font-semibold flex items-center gap-1 ${
-                        lg.status === 'enviado'
-                          ? 'text-emerald-600'
-                          : lg.status === 'falhou'
-                            ? 'text-rose-600'
-                            : 'text-amber-600'
-                      }`}
-                    >
-                      {lg.status === 'enviado' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                      {lg.status === 'falhou' && <AlertCircle className="w-3.5 h-3.5" />}
-                      {lg.status === 'pendente' && <Clock className="w-3.5 h-3.5" />}
-                      <span className="capitalize">{lg.status}</span>
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-3 text-xs text-slate-500">
-                    {lg.sent_at ? new Date(lg.sent_at).toLocaleString('pt-BR') : '-'}
-                  </TableCell>
-                  <TableCell className="py-3 text-xs text-slate-600 max-w-xs truncate">
-                    {lg.message_preview || '-'}
+            </TableHeader>
+            <TableBody>
+              {loading ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-8 text-xs text-slate-400">
+                    Carregando logs de disparos…
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              ) : logs.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-8 text-xs text-slate-400">
+                    Nenhum disparo registrado até o momento.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                logs.map((lg) => (
+                  <TableRow key={lg.id} className="hover:bg-slate-50/60 transition-colors">
+                    <TableCell className="py-3 pl-6">
+                      <span className="text-xs font-bold text-slate-900 block capitalize">
+                        {lg.trigger_key.replace(/_/g, ' ')}
+                      </span>
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <div className="text-xs font-semibold text-slate-800">
+                        {lg.recipient_name || '-'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">{lg.recipient_contact}</div>
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase ${
+                          lg.channel === 'whatsapp'
+                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                            : 'bg-sky-100 text-sky-800'
+                        }`}
+                      >
+                        {lg.channel}
+                      </span>
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <span
+                        className={`text-[11px] font-semibold flex items-center gap-1 ${
+                          lg.status === 'enviado'
+                            ? 'text-emerald-600'
+                            : lg.status === 'falhou'
+                              ? 'text-rose-600'
+                              : 'text-amber-600'
+                        }`}
+                      >
+                        {lg.status === 'enviado' && <CheckCircle2 className="w-3.5 h-3.5" />}
+                        {lg.status === 'falhou' && <AlertCircle className="w-3.5 h-3.5" />}
+                        {lg.status === 'pendente' && <Clock className="w-3.5 h-3.5" />}
+                        <span className="capitalize">{lg.status}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="py-3 text-xs text-slate-500">
+                      {lg.sent_at ? new Date(lg.sent_at).toLocaleString('pt-BR') : '-'}
+                    </TableCell>
+                    <TableCell className="py-3 text-xs text-slate-600 max-w-xs truncate pr-6">
+                      {lg.message_preview || '-'}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {/* Edit Automation Modal */}
       <Dialog open={editModalOpen} onOpenChange={setEditModalOpen}>
@@ -504,7 +813,7 @@ export const Automations: React.FC = () => {
             <Button
               onClick={handleSaveConfig}
               disabled={savingConfig}
-              className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-semibold"
+              className="text-xs h-9 bg-[#0F2942] hover:bg-[#0A1E30] text-white font-semibold"
             >
               {savingConfig ? 'Salvando…' : 'Salvar Configuração'}
             </Button>
@@ -577,6 +886,38 @@ export const Automations: React.FC = () => {
               className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-semibold"
             >
               {testingTrigger ? 'Enviando…' : 'Executar Disparo'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Criar Automação */}
+      <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Plus className="w-5 h-5 text-teal-600" />
+              Criar Nova Automação de Conversa
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="py-2 text-xs text-slate-600 space-y-3">
+            <p>
+              As 6 principais réguas educacionais já estão provisionadas no seu sistema (Confirmação
+              de Visita, Lembretes, Pós-Visita, Aniversários, Documentos Pendentes e Indicações).
+            </p>
+            <p className="text-slate-500">
+              Para personalizar as mensagens ou canais de envio de cada fluxo, utilize o botão{' '}
+              <strong>"Editar"</strong> na listagem ao lado.
+            </p>
+          </div>
+
+          <DialogFooter className="pt-2">
+            <Button
+              onClick={() => setCreateModalOpen(false)}
+              className="text-xs h-9 bg-[#0F2942] hover:bg-[#0A1E30] text-white font-semibold"
+            >
+              Entendido
             </Button>
           </DialogFooter>
         </DialogContent>

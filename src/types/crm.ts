@@ -319,6 +319,14 @@ export type TriggerKey =
   | 'pending_document'
   | 'referral_thanks'
 
+export interface AgentExitSkill {
+  key: string
+  title: string
+  description: string
+  type: string
+  enabled: boolean
+}
+
 export interface AutomationConfig extends RecordModel {
   team: string
   trigger_key: TriggerKey
@@ -330,6 +338,7 @@ export interface AutomationConfig extends RecordModel {
   template_email_subject?: string
   template_email_body?: string
   delay_rule?: string
+  updated_by_name?: string
 }
 
 export interface AutomationLog extends RecordModel {
