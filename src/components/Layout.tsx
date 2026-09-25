@@ -23,6 +23,9 @@ import {
   ChevronDown,
   Building2,
   Plus,
+  Briefcase,
+  Sliders,
+  ChevronRight,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
@@ -49,6 +52,15 @@ interface NavItemConfig {
   badge?: number | null
   visible: boolean
   group?: 'primary' | 'crm' | 'intelligence' | 'system'
+  description?: string
+}
+
+interface NavGroupConfig {
+  id: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  items: NavItemConfig[]
+  visible: boolean
 }
 
 export const Layout: React.FC = () => {
@@ -72,11 +84,37 @@ export const Layout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null)
 
-  // Fecha o drawer mobile ao navegar
+  // Fecha o drawer mobile e qualquer painel suspenso ao navegar
   useEffect(() => {
     setMobileMenuOpen(false)
+    setOpenGroupId(null)
   }, [location.pathname])
+
+  // Fecha o menu suspenso ao pressionar Esc ou clicar fora
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenGroupId(null)
+      }
+    }
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && !target.closest('[data-floating-group-container]')) {
+        setOpenGroupId(null)
+      }
+    }
+
+    if (openGroupId) {
+      window.addEventListener('keydown', handleKeyDown)
+      window.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [openGroupId])
 
   // Atualiza o favicon dinamicamente se o logo da escola estiver presente
   useEffect(() => {
@@ -123,31 +161,36 @@ export const Layout: React.FC = () => {
   const roleKey = (role || 'member') as UserRole
   const roleBadge = ROLE_INFO[roleKey] || ROLE_INFO.member
 
-  // Itens principais do Rail (Painel, Pipeline, Negócios, WhatsApp, Follow-ups, Equipe, Configurações)
-  // + Outros módulos do CRM organizados com clean UX
-  const primaryNavItems: NavItemConfig[] = [
-    { to: '/dashboard', label: 'Painel', icon: LayoutDashboard, visible: true, group: 'primary' },
+  // 1. Itens DIRETO NO RAIL (sem menu suspenso):
+  // Painel, Pipeline, Negócios, Central WhatsApp e Follow-ups (mantendo o badge âmbar pulsante)
+  const directRailItems: NavItemConfig[] = [
+    {
+      to: '/dashboard',
+      label: 'Painel',
+      icon: LayoutDashboard,
+      visible: true,
+      description: 'Métricas gerais e conversão',
+    },
     {
       to: '/pipeline',
       label: 'Pipeline',
       icon: Kanban,
-      badge: null,
       visible: true,
-      group: 'primary',
+      description: 'Funil de matrículas visual',
     },
     {
       to: '/familias',
-      label: 'Negócios (Famílias)',
+      label: 'Negócios',
       icon: Users2,
       visible: true,
-      group: 'primary',
+      description: 'Lista completa de negócios e famílias',
     },
     {
       to: '/whatsapp',
-      label: 'WhatsApp',
+      label: 'Central WhatsApp',
       icon: MessageSquare,
       visible: canViewAssignedWhatsApp,
-      group: 'primary',
+      description: 'Atendimento e conversas com responsáveis',
     },
     {
       to: '/followups',
@@ -155,65 +198,187 @@ export const Layout: React.FC = () => {
       icon: CalendarCheck2,
       badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
       visible: true,
-      group: 'primary',
+      description: 'Tarefas e retornos pendentes',
     },
   ]
 
-  // Módulos adicionais do CRM
-  const secondaryNavItems: NavItemConfig[] = [
-    { to: '/alunos', label: 'Alunos', icon: GraduationCap, visible: true, group: 'crm' },
+  // 2. Grupos de MENUS SUSPENSOS (Estilo RD Conversas: ícone no rail -> painel flutuante navy)
+  // - Pessoas: Alunos, Famílias Fundadoras, Aniversários
+  // - Captação: Pipeline, Negócios, Importação
+  // - WhatsApp: Central WhatsApp, Automações
+  // - Gestão: Painel, Relatórios, Rematrícula, Fidelização, Base de Conhecimento
+  // - Configuração: Equipe, Configurações (só admin)
+  const navGroups: NavGroupConfig[] = [
     {
-      to: '/familias-fundadoras',
-      label: 'Famílias Fundadoras',
-      icon: Crown,
+      id: 'pessoas',
+      label: 'Pessoas',
+      icon: GraduationCap,
       visible: true,
-      group: 'crm',
+      items: [
+        {
+          to: '/alunos',
+          label: 'Alunos',
+          icon: GraduationCap,
+          visible: true,
+          description: 'Cadastro geral de matriculados e alunos',
+        },
+        {
+          to: '/familias-fundadoras',
+          label: 'Famílias Fundadoras',
+          icon: Crown,
+          visible: true,
+          description: 'Gestão dos embaixadores fundadores',
+        },
+        {
+          to: '/aniversarios',
+          label: 'Aniversários',
+          icon: Cake,
+          visible: true,
+          description: 'Calendário de aniversariantes e felicitações',
+        },
+      ],
     },
-    { to: '/aniversarios', label: 'Aniversários', icon: Cake, visible: true, group: 'crm' },
-    { to: '/rematricula', label: 'Rematrícula', icon: FileCheck2, visible: true, group: 'crm' },
-    { to: '/fidelizacao', label: 'Fidelização', icon: HeartHandshake, visible: true, group: 'crm' },
-    { to: '/relatorios', label: 'Relatórios', icon: BarChart3, visible: true, group: 'crm' },
     {
-      to: '/importacao',
-      label: 'Importação',
-      icon: Upload,
-      visible: canEditPipeline,
-      group: 'crm',
+      id: 'captacao',
+      label: 'Captação',
+      icon: Briefcase,
+      visible: true,
+      items: [
+        {
+          to: '/pipeline',
+          label: 'Pipeline',
+          icon: Kanban,
+          visible: true,
+          description: 'Funil kanban das etapas de matrícula',
+        },
+        {
+          to: '/familias',
+          label: 'Negócios',
+          icon: Users2,
+          visible: true,
+          description: 'Oportunidades e famílias em atendimento',
+        },
+        {
+          to: '/importacao',
+          label: 'Importação',
+          icon: Upload,
+          visible: canEditPipeline,
+          description: 'Planilhas CSV e importação de leads',
+        },
+      ],
     },
     {
-      to: '/knowledge-base',
-      label: 'Base de Conhecimento',
-      icon: BookOpen,
-      visible: canManageKnowledgeBase,
-      group: 'intelligence',
+      id: 'whatsapp-group',
+      label: 'WhatsApp',
+      icon: MessageSquare,
+      visible: canViewAssignedWhatsApp || canConfigureAutomations,
+      items: [
+        {
+          to: '/whatsapp',
+          label: 'Central WhatsApp',
+          icon: MessageSquare,
+          visible: canViewAssignedWhatsApp,
+          description: 'Atendimento multicanal e conversas ao vivo',
+        },
+        {
+          to: '/automacoes',
+          label: 'Automações',
+          icon: Zap,
+          visible: canConfigureAutomations,
+          description: 'Disparos automáticos e cadências de WhatsApp',
+        },
+      ],
     },
     {
-      to: '/automacoes',
-      label: 'Automações',
-      icon: Zap,
-      visible: canConfigureAutomations,
-      group: 'intelligence',
+      id: 'gestao',
+      label: 'Gestão',
+      icon: BarChart3,
+      visible: true,
+      items: [
+        {
+          to: '/dashboard',
+          label: 'Painel',
+          icon: LayoutDashboard,
+          visible: true,
+          description: 'Visão executiva e metas de matrículas',
+        },
+        {
+          to: '/relatorios',
+          label: 'Relatórios',
+          icon: BarChart3,
+          visible: true,
+          description: 'Taxas de conversão, canais e desempenho',
+        },
+        {
+          to: '/rematricula',
+          label: 'Rematrícula',
+          icon: FileCheck2,
+          visible: true,
+          description: 'Campanha de renovação e retenção de alunos',
+        },
+        {
+          to: '/fidelizacao',
+          label: 'Fidelização',
+          icon: HeartHandshake,
+          visible: true,
+          description: 'Indicações de famílias e fidelidade',
+        },
+        {
+          to: '/knowledge-base',
+          label: 'Base de Conhecimento',
+          icon: BookOpen,
+          visible: canManageKnowledgeBase,
+          description: 'Perguntas frequentes e manual da escola',
+        },
+      ],
+    },
+    {
+      id: 'configuracao',
+      label: 'Configuração',
+      icon: Sliders,
+      visible: true,
+      items: [
+        {
+          to: '/equipe',
+          label: 'Equipe',
+          icon: Users,
+          visible: true,
+          description: 'Membros, papéis e convites de acesso',
+        },
+        {
+          to: '/configuracoes',
+          label: 'Configurações',
+          icon: SettingsIcon,
+          visible: canManageSettingsAndTeam, // Apenas administradores
+          description: 'Parâmetros da escola, etapas e WhatsApp',
+        },
+      ],
     },
   ]
 
-  // Gestão e sistema
-  const systemNavItems: NavItemConfig[] = [
-    { to: '/equipe', label: 'Equipe', icon: Users, visible: true, group: 'system' },
-    {
-      to: '/configuracoes',
-      label: 'Configurações',
-      icon: SettingsIcon,
-      visible: canManageSettingsAndTeam, // Apenas administradores
-      group: 'system',
-    },
-  ]
+  // Função auxiliar para verificar rota ativa
+  const isRouteActive = (targetPath: string) => {
+    if (location.pathname === targetPath) return true
+    if (
+      targetPath === '/dashboard' &&
+      (location.pathname === '/' || location.pathname === '/painel')
+    ) {
+      return true
+    }
+    if (targetPath === '/familias' && location.pathname === '/negocios') {
+      return true
+    }
+    return false
+  }
 
-  // Todos os itens visíveis para o Rail fino
-  const railItems = [
-    ...primaryNavItems.filter((i) => i.visible),
-    ...secondaryNavItems.filter((i) => i.visible),
-    ...systemNavItems.filter((i) => i.visible),
-  ]
+  // Grupos visíveis (com ao menos um item visível)
+  const visibleGroups = navGroups
+    .filter((g) => g.visible)
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((item) => item.visible),
+    }))
+    .filter((g) => g.items.length > 0)
 
   const logoUrl = team?.logo && team?.id ? getPocketBaseFileUrl('teams', team.id, team.logo) : null
   const userInitials = getInitials(user?.name || user?.email || 'N')
@@ -311,66 +476,195 @@ export const Layout: React.FC = () => {
 
           {/* Center Navigation Icons (Slim Rail) */}
           <nav className="flex-1 flex flex-col items-center gap-1.5 w-full px-2 py-2 overflow-y-auto overflow-x-hidden custom-scrollbar">
-            {railItems.map((item) => {
-              const Icon = item.icon
-              const isMatch =
-                location.pathname === item.to ||
-                (item.to === '/dashboard' &&
-                  (location.pathname === '/' || location.pathname === '/painel')) ||
-                (item.to === '/familias' && location.pathname === '/negocios')
+            {/* 1. ITENS DIRETOS NO RAIL */}
+            {directRailItems
+              .filter((item) => item.visible)
+              .map((item) => {
+                const Icon = item.icon
+                const active = isRouteActive(item.to)
 
-              return (
-                <Tooltip key={item.to}>
-                  <TooltipTrigger asChild>
-                    <NavLink
-                      to={item.to}
-                      aria-label={item.label}
-                      className={({ isActive }) => {
-                        const active = isActive || isMatch
-                        return `relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none ${
+                return (
+                  <Tooltip key={`direct-${item.to}`}>
+                    <TooltipTrigger asChild>
+                      <NavLink
+                        to={item.to}
+                        onClick={() => setOpenGroupId(null)}
+                        aria-label={item.label}
+                        className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none ${
                           active
                             ? 'bg-teal-500/20 text-white shadow-inner font-semibold'
                             : 'text-slate-400 hover:text-white hover:bg-[#132A42]/70'
-                        }`
-                      }}
+                        }`}
+                      >
+                        {/* Teal pill/indicator on active */}
+                        {active && (
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
+                        )}
+                        <Icon
+                          className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 ${
+                            active ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
+                          }`}
+                        />
+                        {/* Follow-up pending badge (amber) */}
+                        {item.badge !== null && item.badge !== undefined && (
+                          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-black text-[10px] flex items-center justify-center shadow-md ring-2 ring-[#0B1F33] animate-pulse">
+                            {item.badge}
+                          </span>
+                        )}
+                      </NavLink>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="right"
+                      sideOffset={14}
+                      className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-2 z-50"
                     >
-                      {({ isActive }) => {
-                        const active = isActive || isMatch
-                        return (
-                          <>
-                            {/* Teal pill/indicator on active */}
-                            {active && (
-                              <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
-                            )}
-                            <Icon
-                              className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 ${
-                                active ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
-                              }`}
-                            />
-                            {/* Follow-up pending badge (amber) */}
-                            {item.badge !== null && item.badge !== undefined && (
-                              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-black text-[10px] flex items-center justify-center shadow-md ring-2 ring-[#0B1F33] animate-pulse">
-                                {item.badge}
-                              </span>
-                            )}
-                          </>
-                        )
-                      }}
-                    </NavLink>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="right"
-                    sideOffset={14}
-                    className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-2 z-50"
-                  >
-                    <span>{item.label}</span>
-                    {item.badge !== null && item.badge !== undefined && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950">
-                        {item.badge}
-                      </span>
+                      <span>{item.label}</span>
+                      {item.badge !== null && item.badge !== undefined && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950">
+                          {item.badge}
+                        </span>
+                      )}
+                    </TooltipContent>
+                  </Tooltip>
+                )
+              })}
+
+            {/* Separador sutil entre itens diretos e menus suspensos */}
+            <div className="w-8 h-[1px] bg-[#1A334F] my-1" />
+
+            {/* 2. MENUS SUSPENSOS (RD Conversas Style) */}
+            {visibleGroups.map((group) => {
+              const GroupIcon = group.icon
+              const hasChildActive = group.items.some((item) => isRouteActive(item.to))
+              const isOpen = openGroupId === group.id
+
+              return (
+                <div
+                  key={group.id}
+                  className="relative flex items-center justify-center"
+                  data-floating-group-container
+                >
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenGroupId((prev) => (prev === group.id ? null : group.id))
+                        }}
+                        aria-label={`Menu ${group.label}`}
+                        aria-expanded={isOpen}
+                        className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none ${
+                          isOpen
+                            ? 'bg-teal-500/25 text-teal-300 ring-1 ring-teal-400/50 shadow-md'
+                            : hasChildActive
+                              ? 'bg-teal-500/20 text-white shadow-inner font-semibold'
+                              : 'text-slate-400 hover:text-white hover:bg-[#132A42]/70'
+                        }`}
+                      >
+                        {/* Teal pill/indicator on active group */}
+                        {(hasChildActive || isOpen) && (
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
+                        )}
+                        <GroupIcon
+                          className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 ${
+                            hasChildActive || isOpen ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
+                          }`}
+                        />
+                        {/* Pequeno pontinho indicador no canto inferior direito para indicar menu suspenso */}
+                        <span
+                          className={`absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full transition-colors ${
+                            isOpen
+                              ? 'bg-teal-400 ring-2 ring-[#0B1F33]'
+                              : hasChildActive
+                                ? 'bg-teal-300'
+                                : 'bg-slate-500 group-hover:bg-slate-300'
+                          }`}
+                        />
+                      </button>
+                    </TooltipTrigger>
+                    {!isOpen && (
+                      <TooltipContent
+                        side="right"
+                        sideOffset={14}
+                        className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 z-50"
+                      >
+                        <span>{group.label}</span>
+                        <ChevronRight className="w-3 h-3 text-teal-400" />
+                      </TooltipContent>
                     )}
-                  </TooltipContent>
-                </Tooltip>
+                  </Tooltip>
+
+                  {/* PAINEL FLUTUANTE NAVY (Estilo RD Conversas) */}
+                  {isOpen && (
+                    <div
+                      className="absolute left-[58px] top-0 w-64 bg-[#081827] border border-[#1E3A59] text-slate-200 rounded-2xl shadow-2xl shadow-black/60 p-2 z-50 backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-150"
+                      role="menu"
+                      aria-label={`Opções de ${group.label}`}
+                    >
+                      {/* Cabeçalho do painel RD Conversas */}
+                      <div className="px-3 py-2 border-b border-[#142D45] flex items-center justify-between mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0">
+                            <GroupIcon className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="font-bold text-xs text-white uppercase tracking-wider">
+                            {group.label}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-teal-400/80 font-medium">
+                          {group.items.length} {group.items.length === 1 ? 'item' : 'itens'}
+                        </span>
+                      </div>
+
+                      {/* Lista de itens filhos */}
+                      <div className="space-y-1">
+                        {group.items.map((item) => {
+                          const ItemIcon = item.icon
+                          const isItemActive = isRouteActive(item.to)
+
+                          return (
+                            <NavLink
+                              key={item.to}
+                              to={item.to}
+                              onClick={() => setOpenGroupId(null)}
+                              className={`group/item flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-all duration-150 ${
+                                isItemActive
+                                  ? 'bg-teal-500/20 text-teal-200 font-bold border border-teal-500/40 shadow-inner'
+                                  : 'text-slate-300 hover:bg-[#122A42] hover:text-white'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                    isItemActive
+                                      ? 'bg-teal-500/30 text-teal-300'
+                                      : 'bg-[#102438] text-slate-400 group-hover/item:text-teal-300 group-hover/item:bg-teal-500/10'
+                                  }`}
+                                >
+                                  <ItemIcon className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0 text-left">
+                                  <span className="block truncate font-medium text-xs">
+                                    {item.label}
+                                  </span>
+                                  {item.description && (
+                                    <span className="block text-[10px] text-slate-400 truncate group-hover/item:text-slate-300">
+                                      {item.description}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {isItemActive && (
+                                <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)] shrink-0 ml-1.5" />
+                              )}
+                            </NavLink>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )
             })}
           </nav>
@@ -457,39 +751,34 @@ export const Layout: React.FC = () => {
               </div>
             </SheetHeader>
 
-            {/* Nav Links Lista Mobile */}
+            {/* Nav Links Lista Mobile: Reorganizado pelos mesmos grupos solicitados */}
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 custom-scrollbar text-xs">
-              {/* Principais */}
+              {/* Itens Diretos Principais */}
               <div>
-                <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                  Principal
+                <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
+                  Acesso Rápido
                 </span>
                 <nav className="space-y-0.5">
-                  {primaryNavItems
+                  {directRailItems
                     .filter((item) => item.visible)
                     .map((item) => {
                       const Icon = item.icon
-                      const isMatch =
-                        location.pathname === item.to ||
-                        (item.to === '/dashboard' &&
-                          (location.pathname === '/' || location.pathname === '/painel')) ||
-                        (item.to === '/familias' && location.pathname === '/negocios')
+                      const active = isRouteActive(item.to)
 
                       return (
                         <NavLink
-                          key={item.to}
+                          key={`mob-direct-${item.to}`}
                           to={item.to}
-                          className={({ isActive }) => {
-                            const active = isActive || isMatch
-                            return `flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-colors ${
-                              active
-                                ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
-                                : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
-                            }`
-                          }}
+                          className={`flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-colors ${
+                            active
+                              ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
+                              : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
+                          }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <Icon className="w-4 h-4 shrink-0 text-teal-400" />
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${active ? 'text-teal-300' : 'text-teal-400'}`}
+                            />
                             <span className="truncate">{item.label}</span>
                           </div>
                           {item.badge !== null && item.badge !== undefined && (
@@ -503,75 +792,51 @@ export const Layout: React.FC = () => {
                 </nav>
               </div>
 
-              {/* Módulos de Matrícula & Alunos */}
-              <div>
-                <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                  Módulos de Gestão
-                </span>
-                <nav className="space-y-0.5">
-                  {secondaryNavItems
-                    .filter((item) => item.visible)
-                    .map((item) => {
-                      const Icon = item.icon
-                      const isMatch = location.pathname === item.to
+              {/* Grupos Reorganizados: Pessoas, Captação, WhatsApp, Gestão, Configuração */}
+              {visibleGroups.map((group) => {
+                const GroupIcon = group.icon
 
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          className={({ isActive }) => {
-                            const active = isActive || isMatch
-                            return `flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors ${
+                return (
+                  <div key={`mob-group-${group.id}`}>
+                    <div className="flex items-center gap-2 px-2 mb-1.5">
+                      <GroupIcon className="w-3.5 h-3.5 text-teal-400" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {group.label}
+                      </span>
+                    </div>
+                    <nav className="space-y-0.5">
+                      {group.items.map((item) => {
+                        const ItemIcon = item.icon
+                        const active = isRouteActive(item.to)
+
+                        return (
+                          <NavLink
+                            key={`mob-${item.to}-${group.id}`}
+                            to={item.to}
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors ${
                               active
                                 ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
                                 : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
-                            }`
-                          }}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Icon className="w-4 h-4 shrink-0 text-slate-400" />
-                            <span className="truncate">{item.label}</span>
-                          </div>
-                        </NavLink>
-                      )
-                    })}
-                </nav>
-              </div>
-
-              {/* Sistema & Equipe */}
-              <div>
-                <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                  Administração
-                </span>
-                <nav className="space-y-0.5">
-                  {systemNavItems
-                    .filter((item) => item.visible)
-                    .map((item) => {
-                      const Icon = item.icon
-                      const isMatch = location.pathname === item.to
-
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          className={({ isActive }) => {
-                            const active = isActive || isMatch
-                            return `flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors ${
-                              active
-                                ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
-                                : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
-                            }`
-                          }}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Icon className="w-4 h-4 shrink-0 text-slate-400" />
-                            <span className="truncate">{item.label}</span>
-                          </div>
-                        </NavLink>
-                      )
-                    })}
-                </nav>
-              </div>
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <ItemIcon
+                                className={`w-4 h-4 shrink-0 ${
+                                  active ? 'text-teal-300' : 'text-slate-400'
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            {active && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)] shrink-0" />
+                            )}
+                          </NavLink>
+                        )
+                      })}
+                    </nav>
+                  </div>
+                )
+              })}
             </div>
 
             {/* User Footer Mobile */}
