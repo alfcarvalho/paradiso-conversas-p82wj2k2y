@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '@/context/AuthContext'
-import { aiAgentService, knowledgeService } from '@/services/crm'
+import { aiAgentService, automationsService, knowledgeService } from '@/services/crm'
 import { AiAgent, AgentExitSkill, KnowledgeItem } from '@/types/crm'
 import { useToast } from '@/hooks/use-toast'
 import { FormattedMessageRenderer } from '@/components/FormattedMessageRenderer'
@@ -96,7 +96,7 @@ export const AgentsAndSkills: React.FC = () => {
       const [agentsData, kbsData, skillsData] = await Promise.all([
         aiAgentService.getByTeam(team.id),
         knowledgeService.getByTeam(team.id),
-        knowledgeService.getAgentExitSkills(team.id),
+        automationsService.getAgentExitSkills(team.id),
       ])
       setAgents(agentsData)
       setKnowledgeBases(kbsData)
@@ -297,7 +297,7 @@ export const AgentsAndSkills: React.FC = () => {
     const updated = skills.map((s) => (s.key === key ? { ...s, enabled } : s))
     setSkills(updated)
     try {
-      await knowledgeService.saveAgentExitSkills(team.id, updated)
+      await automationsService.saveAgentExitSkills(team.id, updated)
       toast({
         title: 'Habilidade atualizada',
         description: `Regra ${enabled ? 'ativada' : 'pausada'} com sucesso.`,

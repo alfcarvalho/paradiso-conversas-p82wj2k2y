@@ -17,6 +17,7 @@ import AcceptInvite from '@/pages/AcceptInvite'
 import KnowledgeBase from '@/pages/KnowledgeBase'
 import WhatsAppSimulator from '@/pages/WhatsAppSimulator'
 import Automations from '@/pages/Automations'
+import AgentsAndSkills from '@/pages/AgentsAndSkills'
 import Importation from '@/pages/Importation'
 import Students from '@/pages/Students'
 import FoundingFamilies from '@/pages/FoundingFamilies'
@@ -92,6 +93,7 @@ export function App() {
             <Route path="/whatsapp" element={<WhatsAppSimulator />} />
             <Route path="/knowledge-base" element={<KnowledgeBase />} />
             <Route path="/automacoes" element={<Automations />} />
+            <Route path="/agentes" element={<AgentsAndSkills />} />
             <Route path="/configuracoes" element={<Settings />} />
             <Route path="/equipe" element={<Team />} />
           </Route>

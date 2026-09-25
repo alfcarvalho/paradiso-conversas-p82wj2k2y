@@ -27,6 +27,7 @@ import {
   Briefcase,
   Sliders,
   ChevronRight,
+  Bot,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
@@ -336,6 +337,13 @@ export const Layout: React.FC = () => {
           icon: MessageSquare,
           visible: canViewAssignedWhatsApp,
           description: 'Atendimento multicanal e conversas ao vivo',
+        },
+        {
+          to: '/agentes',
+          label: 'Agentes IA',
+          icon: Bot,
+          visible: canConfigureAutomations,
+          description: 'Agentes inteligentes e regras de habilidades',
         },
         {
           to: '/automacoes',
