@@ -94,11 +94,14 @@ export const Layout: React.FC = () => {
 
   // Fecha o menu suspenso ao pressionar Esc ou clicar fora
   useEffect(() => {
+    if (!openGroupId) return
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenGroupId(null)
       }
     }
+
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null
       if (target && !target.closest('[data-floating-group-container]')) {
@@ -106,11 +109,14 @@ export const Layout: React.FC = () => {
       }
     }
 
-    if (openGroupId) {
-      window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown)
+    // Usa setTimeout pequeno para que o próprio evento de mousedown que abriu o menu não o feche imediatamente
+    const timer = setTimeout(() => {
       window.addEventListener('mousedown', handleClickOutside)
-    }
+    }, 0)
+
     return () => {
+      clearTimeout(timer)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('mousedown', handleClickOutside)
     }
@@ -544,16 +550,18 @@ export const Layout: React.FC = () => {
                   className="relative flex items-center justify-center"
                   data-floating-group-container
                 >
-                  <Tooltip>
+                  <Tooltip open={isOpen ? false : undefined}>
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation()
                           setOpenGroupId((prev) => (prev === group.id ? null : group.id))
                         }}
                         aria-label={`Menu ${group.label}`}
                         aria-expanded={isOpen}
-                        className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none ${
+                        aria-haspopup="menu"
+                        className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none cursor-pointer ${
                           isOpen
                             ? 'bg-teal-500/25 text-teal-300 ring-1 ring-teal-400/50 shadow-md'
                             : hasChildActive
@@ -566,13 +574,13 @@ export const Layout: React.FC = () => {
                           <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
                         )}
                         <GroupIcon
-                          className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 ${
+                          className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 pointer-events-none ${
                             hasChildActive || isOpen ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
                           }`}
                         />
                         {/* Pequeno pontinho indicador no canto inferior direito para indicar menu suspenso */}
                         <span
-                          className={`absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full transition-colors ${
+                          className={`absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full transition-colors pointer-events-none ${
                             isOpen
                               ? 'bg-teal-400 ring-2 ring-[#0B1F33]'
                               : hasChildActive
@@ -586,7 +594,7 @@ export const Layout: React.FC = () => {
                       <TooltipContent
                         side="right"
                         sideOffset={14}
-                        className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 z-50"
+                        className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 z-50 pointer-events-none"
                       >
                         <span>{group.label}</span>
                         <ChevronRight className="w-3 h-3 text-teal-400" />
@@ -769,6 +777,7 @@ export const Layout: React.FC = () => {
                         <NavLink
                           key={`mob-direct-${item.to}`}
                           to={item.to}
+                          onClick={() => setMobileMenuOpen(false)}
                           className={`flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-colors ${
                             active
                               ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
@@ -813,12 +822,14 @@ export const Layout: React.FC = () => {
                           <NavLink
                             key={`mob-${item.to}-${group.id}`}
                             to={item.to}
+                            onClick={() => setMobileMenuOpen(false)}
                             className={`flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors ${
                               active
                                 ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
                                 : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
                             }`}
                           >
+                            {' '}
                             <div className="flex items-center gap-3 min-w-0">
                               <ItemIcon
                                 className={`w-4 h-4 shrink-0 ${
