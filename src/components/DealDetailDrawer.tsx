@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
   SelectContent,
@@ -27,17 +28,20 @@ import {
   Share2,
   Sparkles,
   UserCheck,
+  Check,
+  Plus,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import {
   dealService,
   activityService,
-  loyaltyService,
+  whatsappService,
   whatsappOfficialService,
 } from '@/services/crm'
-import { formatDateBR } from '@/lib/formatters'
+import { formatDateBR, getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import {
-  calculateGradeFromDob,
   SCHOOL_GRADES,
   LEAD_ORIGIN_LABELS,
   type Deal,
@@ -47,7 +51,10 @@ import {
   type PostVisitStatus,
   type NegotiationStatus,
   type LeadOrigin,
+  type WhatsAppConversation,
+  type WhatsAppMessage,
 } from '@/types/crm'
+import { TagChip } from '@/components/TagChip'
 import { useToast } from '@/hooks/use-toast'
 
 interface DealDetailDrawerProps {
@@ -78,11 +85,20 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
   const { team, user } = useAuth()
   const { toast } = useToast()
 
+  const [activeTab, setActiveTab] = useState<'perfil' | 'atividades' | 'mensagens'>('perfil')
+
   const [deal, setDeal] = useState<Deal | null>(null)
   const [activities, setActivities] = useState<Activity[]>([])
   const [allDeals, setAllDeals] = useState<Deal[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  // WhatsApp conversation state for this deal
+  const [conversation, setConversation] = useState<WhatsAppConversation | null>(null)
+  const [chatMessages, setChatMessages] = useState<WhatsAppMessage[]>([])
+  const [chatInput, setChatInput] = useState('')
+  const [sendingMsg, setSendingMsg] = useState(false)
+  const chatBottomRef = useRef<HTMLDivElement>(null)
 
   // Edit fields
   const [title, setTitle] = useState('')
@@ -126,8 +142,13 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
         dealService.getDeal(dealId),
         activityService.getActivitiesByDeal(dealId),
         team ? dealService.getDealsByTeam(team.id) : Promise.resolve([]),
+        team
+          ? whatsappService
+              .getConversationsByTeam(team.id)
+              .catch(() => [] as WhatsAppConversation[])
+          : Promise.resolve([]),
       ])
-        .then(([d, acts, dls]) => {
+        .then(([d, acts, dls, convs]) => {
           setDeal(d)
           setActivities(acts)
           setAllDeals(dls)
@@ -155,6 +176,21 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
           setPostVisitFeedback(d.post_visit_feedback || '')
           setNegotiationStatus(d.negotiation_status || 'pendente')
           setNegotiationNotes(d.negotiation_notes || '')
+
+          // Link WhatsApp conversation by deal or by normalized phone
+          const cleanPhone = (d.contact_phone || '').replace(/\D/g, '')
+          const matchingConv = convs.find(
+            (c) =>
+              c.deal === d.id ||
+              (cleanPhone && c.phone_number?.replace(/\D/g, '').endsWith(cleanPhone.slice(-8))),
+          )
+          if (matchingConv) {
+            setConversation(matchingConv)
+            setChatMessages(matchingConv.messages_history || [])
+          } else {
+            setConversation(null)
+            setChatMessages([])
+          }
         })
         .catch(() => {
           toast({
@@ -165,7 +201,13 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
         })
         .finally(() => setLoading(false))
     }
-  }, [dealId, team])
+  }, [dealId, isOpen, team])
+
+  useEffect(() => {
+    if (activeTab === 'mensagens') {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [activeTab, chatMessages])
 
   const handleSaveGeneral = async () => {
     if (!deal) return
@@ -207,12 +249,11 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
     }
   }
 
-  // Quick Action: Marcar visita realizada e perguntar follow-up
+  // Quick Action: Marcar visita realizada e criar follow-up
   const handleMarkVisitCompleted = async () => {
     if (!deal || !team) return
     const nowIso = new Date().toISOString()
     try {
-      // Find stage "Visita Realizada" or "Pós-Visita"
       const posVisitStage = stages.find(
         (s) =>
           s.name.toLowerCase().includes('pós-visita') ||
@@ -236,7 +277,6 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
       setDeal(updated)
       onDealUpdated(updated)
 
-      // Criar follow-up automático de pós-visita
       await activityService.createActivity({
         deal: deal.id,
         type: 'follow-up',
@@ -246,14 +286,12 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
         created_by: user?.id,
       })
 
-      // Refresh activities
       const acts = await activityService.getActivitiesByDeal(deal.id)
       setActivities(acts)
 
       toast({
         title: 'Visita confirmada!',
-        description:
-          'Visita registrada como realizada e follow-up de pós-visita agendado automaticamente.',
+        description: 'Visita registrada e follow-up de pós-visita criado com sucesso.',
       })
     } catch {
       toast({
@@ -301,57 +339,74 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
       if (!act.completed) {
         const completed = await activityService.completeActivity(act.id)
         setActivities((prev) => prev.map((a) => (a.id === act.id ? completed : a)))
+        toast({
+          title: 'Tarefa concluída!',
+        })
       }
     } catch {
-      /* intentionally ignored */
+      /* ignore */
     }
   }
 
-  // Send WhatsApp message via Meta Cloud API with wa.me fallback
-  const handleSendWhatsApp = async (forceWaMe = false) => {
-    if (!contactPhone) return
+  // Send message inside the "Mensagens" tab
+  const handleSendChatMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    const text = chatInput.trim()
+    if (!text || !contactPhone) return
+
+    setSendingMsg(true)
     const cleanPhone = contactPhone.replace(/\D/g, '')
     const parent = motherName || fatherName || contactName || 'Família'
-    const student = childName ? `do(a) ${childName}` : ''
-    const rawMsg = `Olá, ${parent}! Tudo bem? Aqui é da equipe da escola. Estamos à disposição para tirar qualquer dúvida sobre a matrícula e a proposta pedagógica ${student}. Como podemos ajudar?`
-
-    if (forceWaMe) {
-      const msg = encodeURIComponent(rawMsg)
-      window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, '_blank')
-      return
+    const newMsg: WhatsAppMessage = {
+      sender: 'human',
+      text,
+      timestamp: new Date().toISOString(),
     }
 
-    setSendingRdMessage(true)
     try {
+      // Send via Meta Cloud API
       await whatsappOfficialService.sendMessage({
         phone: cleanPhone,
         name: parent,
-        message: rawMsg,
+        message: text,
       })
 
+      const updatedHistory = [...chatMessages, newMsg]
+      setChatMessages(updatedHistory)
+      setChatInput('')
+
+      if (conversation) {
+        await whatsappService.updateConversation(conversation.id, {
+          messages_history: updatedHistory,
+          last_message: text,
+          last_message_at: new Date().toISOString(),
+          message_count: (conversation.message_count || 0) + 1,
+        })
+      }
+
       toast({
-        title: 'Mensagem enviada pelo WhatsApp Oficial! 💬',
-        description: `Mensagem entregue com sucesso para ${parent}.`,
+        title: 'Mensagem enviada!',
+        description: `Entregue via WhatsApp Oficial para ${parent}.`,
       })
     } catch (err: any) {
-      console.warn('Erro ao enviar via WhatsApp Oficial:', err)
+      console.warn('Erro envio WhatsApp:', err)
       const errorMsg =
         err?.code === 'WHATSAPP_WINDOW_CLOSED'
           ? 'Janela de 24 horas fechada para este contato no WhatsApp.'
           : err?.code === 'META_CREDENTIALS_NOT_CONFIGURED'
-            ? 'WhatsApp Oficial ainda não configurado (credenciais pendentes em Configurações).'
+            ? 'WhatsApp Oficial ainda não configurado (credenciais pendentes).'
             : err?.message || 'Falha ao conectar com WhatsApp Oficial.'
 
       toast({
         variant: 'destructive',
-        title: 'WhatsApp Oficial: abrindo WhatsApp direto',
-        description: `${errorMsg} Abrindo contingência via wa.me...`,
+        title: 'WhatsApp Oficial: abrindo wa.me',
+        description: `${errorMsg} Redirecionando...`,
       })
 
-      const msg = encodeURIComponent(rawMsg)
+      const msg = encodeURIComponent(text)
       window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, '_blank')
     } finally {
-      setSendingRdMessage(false)
+      setSendingMsg(false)
     }
   }
 
@@ -375,326 +430,529 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
     }
   }
 
+  const initials = getInitials(deal?.child_name || deal?.title || 'F')
+  const isRemat =
+    deal?.title?.toLowerCase().includes('rematr') ||
+    deal?.notes?.toLowerCase().includes('rematrícula')
+
   return (
     <Sheet open={isOpen} onOpenChange={handleOpenChange}>
-      <SheetContent className="sm:max-w-xl w-full p-0 overflow-y-auto bg-slate-50 border-l border-slate-200">
+      <SheetContent className="sm:max-w-xl w-full p-0 overflow-hidden bg-white border-l border-[#E5E9F0] shadow-lg flex flex-col">
         {loading ? (
           <div className="p-10 text-center text-xs text-slate-400">Carregando detalhes...</div>
         ) : !deal ? (
           <div className="p-10 text-center text-xs text-slate-400">Família não encontrada.</div>
         ) : (
-          <div className="flex flex-col h-full">
-            {/* Header */}
-            <SheetHeader className="p-5 bg-white border-b border-slate-200">
+          <div className="flex flex-col h-full min-h-0 bg-white">
+            {/* Header Clean - Inspiração RD Conversas */}
+            <SheetHeader className="p-4 sm:p-5 bg-white border-b border-[#E5E9F0] shrink-0">
               <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <SheetTitle className="text-lg font-bold text-slate-900 text-left">
-                    {deal.title}
-                  </SheetTitle>
-                  <p className="text-xs text-slate-500 text-left">
-                    Aluno: <strong>{deal.child_name || 'Não informado'}</strong> • Série:{' '}
-                    <strong>{deal.grade || 'Não informada'}</strong>
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  {/* Teal Gradient Rounded Avatar */}
+                  <div className="w-11 h-11 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-2xs">
+                    {initials}
+                  </div>
+
+                  <div className="min-w-0 text-left">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <SheetTitle className="text-base font-bold text-slate-900 tracking-tight truncate">
+                        {deal.title}
+                      </SheetTitle>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                      {deal.child_name && (
+                        <span className="text-[11px] font-medium text-teal-800">
+                          {deal.child_name}
+                        </span>
+                      )}
+                      {deal.grade && <TagChip label={deal.grade} variant="teal" size="xs" />}
+                      {deal.shift && (
+                        <TagChip
+                          label={deal.shift === 'matutino' ? 'Matutino' : 'Vespertino'}
+                          variant={deal.shift === 'matutino' ? 'amber' : 'indigo'}
+                          size="xs"
+                        />
+                      )}
+                      <TagChip
+                        label={isRemat ? 'Rematrícula' : 'Nova Matrícula'}
+                        variant={isRemat ? 'purple' : 'cyan'}
+                        size="xs"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {contactPhone && (
-                    <Button
-                      size="sm"
-                      onClick={() => handleSendWhatsApp(false)}
-                      disabled={sendingRdMessage}
-                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1 shadow-2xs"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>{sendingRdMessage ? 'Enviando...' : 'WhatsApp Oficial'}</span>
-                    </Button>
-                  )}
+                {/* Header Action: Excluir */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleDeleteDeal}
+                    className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                    title="Excluir Família"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
                 </div>
               </div>
             </SheetHeader>
 
-            {/* Content Body */}
-            <div className="p-5 space-y-6 flex-1">
-              {/* Quick Actions Bar & AI Suggestion */}
-              <div className="space-y-3">
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+            {/* Clean Tabs System: Perfil | Atividades | Mensagens */}
+            <Tabs
+              value={activeTab}
+              onValueChange={(v) => setActiveTab(v as any)}
+              className="flex-1 flex flex-col min-h-0 bg-white"
+            >
+              <div className="px-5 border-b border-[#E5E9F0] bg-white shrink-0">
+                <TabsList className="bg-transparent h-10 p-0 gap-6 border-0 rounded-none justify-start">
+                  <TabsTrigger
+                    value="perfil"
+                    className="rounded-none border-b-2 border-transparent px-1 pb-2 pt-2 text-xs font-medium text-slate-500 data-[state=active]:border-teal-600 data-[state=active]:text-teal-900 data-[state=active]:shadow-none data-[state=active]:bg-transparent"
+                  >
+                    Perfil da Família
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="atividades"
+                    className="rounded-none border-b-2 border-transparent px-1 pb-2 pt-2 text-xs font-medium text-slate-500 data-[state=active]:border-teal-600 data-[state=active]:text-teal-900 data-[state=active]:shadow-none data-[state=active]:bg-transparent"
+                  >
+                    Atividades ({activities.length})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="mensagens"
+                    className="rounded-none border-b-2 border-transparent px-1 pb-2 pt-2 text-xs font-medium text-slate-500 data-[state=active]:border-teal-600 data-[state=active]:text-teal-900 data-[state=active]:shadow-none data-[state=active]:bg-transparent"
+                  >
+                    Mensagens
+                    {chatMessages.length > 0 && (
+                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-teal-50 text-teal-800 border border-[#c7ede6]">
+                        {chatMessages.length}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+
+              {/* ABA 1: PERFIL */}
+              <TabsContent
+                value="perfil"
+                className="flex-1 overflow-y-auto p-5 space-y-4 m-0 data-[state=inactive]:hidden"
+              >
+                {/* Ações Rápidas & Visita */}
+                <div className="bg-[#f8fafc] p-3.5 rounded-xl border border-[#E5E9F0] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
-                      variant="outline"
                       onClick={handleMarkVisitCompleted}
-                      className="h-8 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border-teal-200 flex items-center gap-1"
+                      className="h-8 text-xs font-medium text-teal-900 bg-white hover:bg-teal-50 border border-[#c7ede6] rounded-lg shadow-2xs flex items-center gap-1.5"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
                       <span>Confirmar Visita Realizada</span>
                     </Button>
                   </div>
-
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={handleDeleteDeal}
-                    className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                  {deal.visit_date && (
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      Visita: {formatDateBR(deal.visit_date)}
+                    </span>
+                  )}
                 </div>
 
-                {/* AI Proactive Suggestion for Deal */}
-                <div className="p-3 bg-gradient-to-r from-teal-500/10 via-emerald-500/10 to-teal-500/5 rounded-2xl border border-teal-200/70 flex items-start gap-2.5">
+                {/* Sugestão Proativa do Agente */}
+                <div className="p-3 bg-teal-50/60 rounded-xl border border-[#c7ede6] flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0 text-xs">
-                    <span className="font-bold text-teal-900 block">
-                      Sugestão Inteligente do Agente Nexo:
+                    <span className="font-semibold text-teal-950 block">
+                      Sugestão do Agente Nexo
                     </span>
-                    <p className="text-slate-600 text-[11px] mt-0.5">
+                    <p className="text-slate-600 text-[11px] mt-0.5 leading-relaxed">
                       {deal.visit_date
-                        ? 'Que tal enviar uma mensagem de pós-visita? Famílias que recebem acolhimento nas primeiras 48h têm taxa de conversão 40% superior.'
-                        : 'A família está sem visita agendada. Sugira 2 opções de horários no WhatsApp para conhecerem o espaço Maker!'}
+                        ? 'Envie uma mensagem de pós-visita para reforçar a proposta pedagógica e tirar dúvidas sobre a matrícula.'
+                        : 'A família ainda não agendou visita. Convide-a para conhecer o colégio e a proposta pedagógica.'}
                     </p>
                   </div>
                 </div>
-              </div>
 
-              {/* Seção 1: Dados do Aluno & Responsáveis */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Baby className="w-4 h-4 text-teal-600" />
-                  <span>Informações do Aluno & Família</span>
-                </h3>
+                {/* Bloco 1: Dados do Aluno & Contatos */}
+                <div className="bg-white p-4 rounded-xl border border-[#E5E9F0] shadow-2xs space-y-3">
+                  <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Baby className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Dados do Aluno & Contatos</span>
+                  </h3>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Nome da Criança</Label>
-                    <Input
-                      value={childName}
-                      onChange={(e) => setChildName(e.target.value)}
-                      className="h-8.5 text-xs"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">
+                        Nome do Card / Família
+                      </Label>
+                      <Input
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Série Letiva</Label>
-                    <Select value={grade} onValueChange={setGrade}>
-                      <SelectTrigger className="h-8.5 text-xs">
-                        <SelectValue placeholder="Selecione a série" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-56">
-                        {SCHOOL_GRADES.map((g) => (
-                          <SelectItem key={g} value={g}>
-                            {g}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Nome da Criança</Label>
+                      <Input
+                        value={childName}
+                        onChange={(e) => setChildName(e.target.value)}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Data de Nascimento</Label>
-                    <Input
-                      type="date"
-                      value={childDob}
-                      onChange={(e) => setChildDob(e.target.value)}
-                      className="h-8.5 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Turno</Label>
-                    <Select value={shift} onValueChange={(v: SchoolShift) => setShift(v)}>
-                      <SelectTrigger className="h-8.5 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="matutino">Matutino</SelectItem>
-                        <SelectItem value="vespertino">Vespertino</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Nome da Mãe</Label>
-                    <Input
-                      value={motherName}
-                      onChange={(e) => setMotherName(e.target.value)}
-                      className="h-8.5 text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Nome do Pai</Label>
-                    <Input
-                      value={fatherName}
-                      onChange={(e) => setFatherName(e.target.value)}
-                      className="h-8.5 text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Telefone</Label>
-                    <Input
-                      value={contactPhone}
-                      onChange={(e) => setContactPhone(e.target.value)}
-                      className="h-8.5 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">E-mail</Label>
-                    <Input
-                      value={contactEmail}
-                      onChange={(e) => setContactEmail(e.target.value)}
-                      className="h-8.5 text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Seção 2: Pilar 1 - Visita, Origem & Indicação */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-teal-600" />
-                  <span>Visita Pedagógica & Origem do Lead</span>
-                </h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Origem do Lead</Label>
-                    <Select value={origin} onValueChange={(v: LeadOrigin) => setOrigin(v)}>
-                      <SelectTrigger className="h-8.5 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(LEAD_ORIGIN_LABELS).map(([k, label]) => (
-                          <SelectItem key={k} value={k}>
-                            {label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs text-indigo-700 flex items-center gap-1">
-                      <Share2 className="w-3.5 h-3.5" /> Indicado por
-                    </Label>
-                    <Select value={referredBy} onValueChange={setReferredBy}>
-                      <SelectTrigger className="h-8.5 text-xs bg-indigo-50/50 border-indigo-200">
-                        <SelectValue placeholder="Nenhuma indicação" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-56">
-                        <SelectItem value="none">Nenhuma indicação</SelectItem>
-                        {allDeals
-                          .filter((d) => d.id !== deal.id)
-                          .map((d) => (
-                            <SelectItem key={d.id} value={d.id}>
-                              {d.title}
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Série Letiva</Label>
+                      <Select value={grade} onValueChange={setGrade}>
+                        <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
+                          <SelectValue placeholder="Selecione a série" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-56">
+                          {SCHOOL_GRADES.map((g) => (
+                            <SelectItem key={g} value={g}>
+                              {g}
                             </SelectItem>
                           ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Data da Visita</Label>
-                    <Input
-                      type="date"
-                      value={visitDate}
-                      onChange={(e) => setVisitDate(e.target.value)}
-                      className="h-8.5 text-xs font-mono"
-                    />
-                  </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Turno</Label>
+                      <Select value={shift} onValueChange={(v: SchoolShift) => setShift(v)}>
+                        <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="matutino">Matutino</SelectItem>
+                          <SelectItem value="vespertino">Vespertino</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs text-slate-600">Condutor da Visita</Label>
-                    <Input
-                      value={visitConductor}
-                      onChange={(e) => setVisitConductor(e.target.value)}
-                      placeholder="Ex: Profa. Ana Paula"
-                      className="h-8.5 text-xs"
-                    />
-                  </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">
+                        Data de Nascimento
+                      </Label>
+                      <Input
+                        type="date"
+                        value={childDob}
+                        onChange={(e) => setChildDob(e.target.value)}
+                        className="h-8 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
 
-                  <div className="space-y-1 sm:col-span-2">
-                    <Label className="text-xs text-slate-600">
-                      Observações da Visita & Destaques da Educação Personalizada
-                    </Label>
-                    <Textarea
-                      value={visitNotes}
-                      onChange={(e) => setVisitNotes(e.target.value)}
-                      placeholder="Pontos de maior interesse, acolhimento, virtudes enfatizadas..."
-                      className="text-xs min-h-[70px]"
-                    />
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">
+                        Telefone / WhatsApp
+                      </Label>
+                      <Input
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        className="h-8 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Nome da Mãe</Label>
+                      <Input
+                        value={motherName}
+                        onChange={(e) => setMotherName(e.target.value)}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Nome do Pai</Label>
+                      <Input
+                        value={fatherName}
+                        onChange={(e) => setFatherName(e.target.value)}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">
+                        Contato Principal
+                      </Label>
+                      <Input
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">E-mail</Label>
+                      <Input
+                        value={contactEmail}
+                        onChange={(e) => setContactEmail(e.target.value)}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
                   </div>
                 </div>
 
+                {/* Bloco 2: Visita Pedagógica & Origem */}
+                <div className="bg-white p-4 rounded-xl border border-[#E5E9F0] shadow-2xs space-y-3">
+                  <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Visita Pedagógica & Origem</span>
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Origem do Lead</Label>
+                      <Select value={origin} onValueChange={(v: LeadOrigin) => setOrigin(v)}>
+                        <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(LEAD_ORIGIN_LABELS).map(([k, label]) => (
+                            <SelectItem key={k} value={k}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-slate-600 font-normal">Data da Visita</Label>
+                      <Input
+                        type="date"
+                        value={visitDate}
+                        onChange={(e) => setVisitDate(e.target.value)}
+                        className="h-8 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label className="text-xs text-slate-600 font-normal">
+                        Condutor da Visita
+                      </Label>
+                      <Input
+                        value={visitConductor}
+                        onChange={(e) => setVisitConductor(e.target.value)}
+                        placeholder="Ex: Profa. Ana Paula"
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label className="text-xs text-slate-600 font-normal">
+                        Anotações da Visita & Observações Pedagógicas
+                      </Label>
+                      <Textarea
+                        value={visitNotes}
+                        onChange={(e) => setVisitNotes(e.target.value)}
+                        placeholder="Pontos de maior interesse da família, proposta pedagógica, acolhimento..."
+                        className="text-xs min-h-[70px] border-[#E5E9F0] rounded-lg"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Save button */}
                 <Button
                   onClick={handleSaveGeneral}
                   disabled={saving}
-                  className="w-full h-8.5 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl"
+                  className="w-full h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg shadow-2xs"
                 >
                   {saving ? 'Salvando...' : 'Salvar Alterações'}
                 </Button>
-              </div>
+              </TabsContent>
 
-              {/* Seção 3: Atividades & Tarefas */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-teal-600" />
-                    <span>Tarefas & Follow-ups ({activities.length})</span>
-                  </h3>
-                </div>
-
-                <form onSubmit={handleAddActivity} className="space-y-2.5 pt-1">
+              {/* ABA 2: ATIVIDADES */}
+              <TabsContent
+                value="atividades"
+                className="flex-1 overflow-y-auto p-5 space-y-4 m-0 data-[state=inactive]:hidden"
+              >
+                {/* Form para nova tarefa */}
+                <form
+                  onSubmit={handleAddActivity}
+                  className="bg-[#f8fafc] p-3.5 rounded-xl border border-[#E5E9F0] space-y-2.5"
+                >
+                  <span className="text-xs font-semibold text-slate-800 block">
+                    Agendar Nova Tarefa ou Follow-up
+                  </span>
                   <Input
                     value={newActivityTitle}
                     onChange={(e) => setNewActivityTitle(e.target.value)}
-                    placeholder="Adicionar lembrete ou tarefa..."
-                    className="h-8.5 text-xs"
+                    placeholder="Ex: Ligar para confirmar envio de documentos..."
+                    className="h-8 text-xs bg-white border-[#E5E9F0] rounded-lg"
                   />
                   <div className="flex items-center gap-2">
+                    <Select
+                      value={newActivityType}
+                      onValueChange={(v: any) => setNewActivityType(v)}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white border-[#E5E9F0] rounded-lg w-36">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="follow-up">Follow-up</SelectItem>
+                        <SelectItem value="call">Ligação</SelectItem>
+                        <SelectItem value="meeting">Reunião</SelectItem>
+                        <SelectItem value="note">Anotação</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <Input
                       type="date"
                       value={newActivityDate}
                       onChange={(e) => setNewActivityDate(e.target.value)}
-                      className="h-8 text-xs font-mono w-40"
+                      className="h-8 text-xs font-mono bg-white border-[#E5E9F0] rounded-lg w-36"
                     />
                     <Button
                       type="submit"
                       size="sm"
-                      className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800 ml-auto"
+                      className="h-8 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium ml-auto rounded-lg px-3"
                     >
-                      Adicionar
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      Agendar
                     </Button>
                   </div>
                 </form>
 
-                <div className="space-y-2 max-h-48 overflow-y-auto pt-2">
-                  {activities.map((act) => (
-                    <div
-                      key={act.id}
-                      onClick={() => handleToggleActivity(act)}
-                      className={`p-2.5 rounded-xl border flex items-center justify-between text-xs cursor-pointer transition-all ${
-                        act.completed
-                          ? 'bg-slate-50 border-slate-200 text-slate-400 line-through'
-                          : 'bg-white border-slate-200 hover:border-teal-300'
-                      }`}
-                    >
-                      <span className="truncate">{act.title}</span>
-                      {act.due_at && (
-                        <span className="text-[10px] font-mono text-slate-400 shrink-0 ml-2">
-                          {formatDateBR(act.due_at)}
-                        </span>
-                      )}
+                {/* Lista de atividades clean */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-700 block">
+                    Histórico & Tarefas ({activities.length})
+                  </span>
+
+                  {activities.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-[#E5E9F0] rounded-xl">
+                      Nenhuma atividade registrada para esta família.
                     </div>
-                  ))}
+                  ) : (
+                    activities.map((act) => (
+                      <div
+                        key={act.id}
+                        onClick={() => handleToggleActivity(act)}
+                        className={`p-3 rounded-xl border flex items-center justify-between text-xs cursor-pointer transition-all ${
+                          act.completed
+                            ? 'bg-slate-50 border-[#E5E9F0] text-slate-400 line-through'
+                            : 'bg-white border-[#E5E9F0] hover:border-teal-400'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                              act.completed
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-slate-300 hover:border-teal-600'
+                            }`}
+                          >
+                            {act.completed && <Check className="w-3 h-3" />}
+                          </button>
+                          <span className="truncate text-slate-800">{act.title}</span>
+                        </div>
+                        {act.due_at && (
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0 ml-2">
+                            {formatDateBR(act.due_at)}
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>
-              </div>
-            </div>
+              </TabsContent>
+
+              {/* ABA 3: MENSAGENS (WhatsApp Oficial / Histórico RD Conversas) */}
+              <TabsContent
+                value="mensagens"
+                className="flex-1 flex flex-col min-h-0 p-0 m-0 data-[state=inactive]:hidden bg-slate-50"
+              >
+                {/* Top subheader */}
+                <div className="px-5 py-3 bg-white border-b border-[#E5E9F0] flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span className="text-xs font-semibold text-slate-800">Conversa WhatsApp</span>
+                    {contactPhone && (
+                      <span className="text-[11px] font-mono text-slate-400">({contactPhone})</span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-teal-800 font-medium bg-teal-50 px-2 py-0.5 rounded-full border border-[#c7ede6]">
+                    Meta Cloud API Oficial
+                  </span>
+                </div>
+
+                {/* Messages Body */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
+                  {chatMessages.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400 space-y-2">
+                      <div className="w-10 h-10 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center border border-[#c7ede6]">
+                        <MessageCircle className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-medium text-slate-700">
+                        Nenhuma mensagem trocada ainda
+                      </p>
+                      <p className="text-[11px] text-slate-400 max-w-xs">
+                        Envie uma mensagem pelo WhatsApp Oficial para iniciar o atendimento desta
+                        família.
+                      </p>
+                    </div>
+                  ) : (
+                    chatMessages.map((m, idx) => {
+                      const isFamily = m.sender === 'family'
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex flex-col ${isFamily ? 'items-start' : 'items-end'}`}
+                        >
+                          <div
+                            className={`max-w-[85%] p-3 rounded-2xl text-xs leading-relaxed shadow-2xs whitespace-pre-wrap ${
+                              isFamily
+                                ? 'bg-white border border-[#E5E9F0] text-slate-800 rounded-bl-xs'
+                                : 'bg-teal-600 text-white rounded-br-xs'
+                            }`}
+                          >
+                            <p>{m.text}</p>
+                            <span
+                              className={`text-[9px] block text-right mt-1 ${
+                                isFamily ? 'text-slate-400' : 'text-teal-100'
+                              }`}
+                            >
+                              {m.timestamp ? formatRelativeTimeBR(m.timestamp) : ''}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                  <div ref={chatBottomRef} />
+                </div>
+
+                {/* Chat Input */}
+                <div className="p-3 bg-white border-t border-[#E5E9F0] shrink-0">
+                  <form onSubmit={handleSendChatMessage} className="flex items-center gap-2">
+                    <Input
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={
+                        contactPhone
+                          ? 'Digite a mensagem para a família...'
+                          : 'Adicione um telefone no perfil para enviar WhatsApp'
+                      }
+                      disabled={!contactPhone || sendingMsg}
+                      className="h-9 text-xs border-[#E5E9F0] rounded-lg focus-visible:ring-1 focus-visible:ring-teal-500"
+                    />
+                    <Button
+                      type="submit"
+                      disabled={!contactPhone || !chatInput.trim() || sendingMsg}
+                      size="sm"
+                      className="h-9 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg shrink-0 shadow-2xs font-medium"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1" />
+                      <span>{sendingMsg ? 'Enviando...' : 'Enviar'}</span>
+                    </Button>
+                  </form>
+                </div>
+              </TabsContent>
+            </Tabs>
           </div>
         )}
       </SheetContent>
     </Sheet>
   )
 }
+export default DealDetailDrawer
