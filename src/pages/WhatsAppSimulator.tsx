@@ -82,6 +82,10 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { getInitials, formatDateBR, formatRelativeTimeBR } from '@/lib/formatters'
 import { SCHOOL_GRADES, LEAD_ORIGIN_LABELS } from '@/types/crm'
+import {
+  FormattedMessageRenderer,
+  formatToWhatsAppMarkers,
+} from '@/components/FormattedMessageRenderer'
 
 export const WhatsAppSimulator: React.FC = () => {
   const { team, user } = useAuth()
@@ -448,6 +452,18 @@ export const WhatsAppSimulator: React.FC = () => {
           })
           setSelectedConv(updated)
           setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+
+          // Se a Meta Cloud API oficial estiver configurada, enviar também mensagem com marcadores
+          try {
+            const formattedForMeta = formatToWhatsAppMarkers(text)
+            await whatsappOfficialService.sendMessage({
+              phone: selectedConv.phone_number,
+              message: formattedForMeta,
+              team_id: team.id,
+            })
+          } catch (_) {
+            // Se o WhatsApp oficial não estiver ativo na sessão local, prosseguir normalmente
+          }
         }
       } else {
         // If bot is active, simulate incoming through agent backend hook
@@ -1244,7 +1260,10 @@ export const WhatsAppSimulator: React.FC = () => {
                                     : 'bg-teal-50/90 border border-[#c7ede6] text-slate-900 rounded-tr-xs'
                                 }`}
                               >
-                                <p>{m.text}</p>
+                                <FormattedMessageRenderer
+                                  content={m.text}
+                                  bubbleType={isFamily ? 'received' : 'sent'}
+                                />
 
                                 {/* Bubble Footer: Relative time + Delivery Check */}
                                 <div

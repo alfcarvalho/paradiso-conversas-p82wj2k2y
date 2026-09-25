@@ -98,20 +98,20 @@ routerAdd(
             top_5_pendencias_reais: topPending,
           })
 
-          // Knowledge Base context - truncated per section (max 600 chars each)
+          // Knowledge Base context - items and multi-content knowledge_base_items
           const kbItems = $app.findRecordsByFilter(
             'knowledge_base',
             `team = '${teamId}'`,
             'order',
-            10,
+            20,
             0,
           )
           const kbTexts = []
           for (let k = 0; k < kbItems.length; k++) {
             const title = kbItems[k].getString('title') || 'Seção'
             let content = (kbItems[k].getString('content') || '').trim()
-            if (content.length > 600) {
-              content = content.substring(0, 600) + '... [resumo]'
+            if (content.length > 800) {
+              content = content.substring(0, 800) + '... [resumo]'
             }
             // Check for metadata FAQs or links
             const metadataStr = kbItems[k].getString('metadata')
@@ -120,13 +120,44 @@ routerAdd(
                 const parsed = JSON.parse(metadataStr)
                 if (Array.isArray(parsed) && parsed.length > 0) {
                   const faqSummary = parsed
-                    .slice(0, 3)
+                    .slice(0, 5)
                     .map((f) => `P: ${f.question} -> R: ${f.answer}`)
                     .join('\n')
                   content += '\n' + faqSummary
                 }
               } catch (_) {}
             }
+
+            // Check multi-content items from knowledge_base_items
+            try {
+              const subItems = $app.findRecordsByFilter(
+                'knowledge_base_items',
+                `team = '${teamId}' && knowledge_base = '${kbItems[k].id}'`,
+                'order',
+                20,
+                0,
+              )
+              for (let si = 0; si < subItems.length; si++) {
+                const sub = subItems[si]
+                const stype = sub.getString('item_type')
+                if (stype === 'qa') {
+                  const q = sub.getString('question')
+                  const a = sub.getString('answer')
+                  if (q && a) {
+                    content += `\n[P&R]: ${q} -> ${a}`
+                  }
+                } else {
+                  const sContent = sub.getString('content')
+                  const sTitle = sub.getString('title')
+                  if (sContent) {
+                    const truncated =
+                      sContent.length > 400 ? sContent.substring(0, 400) + '...' : sContent
+                    content += `\n[${sTitle || stype}]: ${truncated}`
+                  }
+                }
+              }
+            } catch (_) {}
+
             if (content) {
               kbTexts.push(`[${title}]: ${content}`)
             }
@@ -158,9 +189,8 @@ routerAdd(
 Seu papel é apoiar a equipe comercial e pedagógica com respostas ágeis, precisas e objetivas.
 
 DIRETRIZES DE RESPOSTA E QUALIDADE:
-- Responda em no MÁXIMO 3 parágrafos curtos.
-- Use bullets APENAS quando estritamente necessário (máximo 3 a 4 itens).
-- NUNCA faça dump de informações ou despeje tudo de uma vez.
+- FORMATO LIMPO E ESTRUTURADO: use parágrafos curtos, bullets claros ("• " ou "- ") para listar itens e **negrito** nos pontos-chave (valores, datas, horários, regras).
+- No máximo 3 parágrafos curtos. NUNCA faça dump de textos longos.
 - Faça apenas UMA pergunta de follow-up por vez ao final, direcionada à próxima ação.
 - Se houver links úteis (como tours virtuais, apresentações, vídeos ou links de agendamento) na Base de Conhecimento relevantes à pergunta, compartilhe-os como links/URLs clicáveis.
 - Se o usuário pedir para cadastrar uma nova família ou se a mensagem contiver dados explícitos de uma nova família (pai/mãe/aluno/telefone), responda confirmando os dados e anexe ao final um bloco json no formato:

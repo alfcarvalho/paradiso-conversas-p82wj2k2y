@@ -49,6 +49,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/hooks/use-toast'
 import { formatDateBR } from '@/lib/formatters'
+import { RdKnowledgeFormModal } from '@/components/RdKnowledgeFormModal'
+import { FormattedMessageRenderer } from '@/components/FormattedMessageRenderer'
 
 interface SectionMeta {
   id: KnowledgeSection
@@ -111,15 +113,9 @@ export const KnowledgeBase: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [searchFilter, setSearchFilter] = useState('')
 
-  // View mode: 'list' (RD Station clean table) or 'editor' (detailed section view)
-  const [activeSection, setActiveSection] = useState<KnowledgeSection | null>(null)
-  const [editorModalOpen, setEditorModalOpen] = useState(false)
-
-  // Section editor state
-  const [currentContent, setCurrentContent] = useState('')
-  const [currentTitle, setCurrentTitle] = useState('')
-  const [currentFaq, setCurrentFaq] = useState<Array<{ question: string; answer: string }>>([])
-  const [saving, setSaving] = useState(false)
+  // RD-style Knowledge Modal (Create / Edit Base)
+  const [rdFormOpen, setRdFormOpen] = useState(false)
+  const [selectedBaseForEdit, setSelectedBaseForEdit] = useState<KnowledgeItem | null>(null)
 
   // AI Preview Simulator
   const [previewPrompt, setPreviewPrompt] = useState(
@@ -144,12 +140,13 @@ export const KnowledgeBase: React.FC = () => {
   >([])
   const [savingImported, setSavingImported] = useState(false)
 
-  // New Knowledge Base Modal
-  const [createBaseModalOpen, setCreateBaseModalOpen] = useState(false)
-  const [newBaseTitle, setNewBaseTitle] = useState('')
-  const [newBaseSection, setNewBaseSection] = useState<KnowledgeSection>('about_school')
-  const [newBaseContent, setNewBaseContent] = useState('')
-  const [creatingBase, setCreatingBase] = useState(false)
+  // Legacy quick edit fallback
+  const [activeSection, setActiveSection] = useState<KnowledgeSection | null>(null)
+  const [editorModalOpen, setEditorModalOpen] = useState(false)
+  const [currentContent, setCurrentContent] = useState('')
+  const [currentTitle, setCurrentTitle] = useState('')
+  const [currentFaq, setCurrentFaq] = useState<Array<{ question: string; answer: string }>>([])
+  const [saving, setSaving] = useState(false)
 
   const loadData = async () => {
     if (!team?.id) return
@@ -172,38 +169,48 @@ export const KnowledgeBase: React.FC = () => {
     loadData()
   }, [team?.id])
 
-  // Open editor for a section
-  const handleOpenEditor = (sectionId: KnowledgeSection) => {
-    setActiveSection(sectionId)
-    const existing = items.find((i) => i.section === sectionId)
-    const sectionMeta = SECTIONS.find((s) => s.id === sectionId)
+  // Open RD-style Create Base Form
+  const handleOpenCreateBase = () => {
+    setSelectedBaseForEdit(null)
+    setRdFormOpen(true)
+  }
 
-    if (existing) {
-      setCurrentTitle(existing.title || sectionMeta?.label || 'Seção da Base')
-      setCurrentContent(existing.content || '')
-      if (existing.metadata) {
-        try {
-          const parsed =
-            typeof existing.metadata === 'string'
-              ? JSON.parse(existing.metadata)
-              : existing.metadata
-          if (Array.isArray(parsed)) {
-            setCurrentFaq(parsed)
-          } else {
-            setCurrentFaq([])
-          }
-        } catch {
-          setCurrentFaq([])
-        }
-      } else {
-        setCurrentFaq([])
-      }
+  // Open RD-style Edit Base Form
+  const handleOpenEditBase = (rowOrBase: any) => {
+    let target = items.find((i) => i.id === rowOrBase.recordId || i.id === rowOrBase.id)
+    if (!target && rowOrBase.sectionId) {
+      target = items.find((i) => i.section === rowOrBase.sectionId)
+    }
+    if (target) {
+      setSelectedBaseForEdit(target)
     } else {
-      setCurrentTitle(sectionMeta?.label || 'Nova Seção')
-      setCurrentContent('')
-      setCurrentFaq([])
+      setSelectedBaseForEdit({
+        id: '',
+        team: team?.id || '',
+        section: (rowOrBase.sectionId || 'about_school') as KnowledgeSection,
+        title: rowOrBase.title || 'Nova Base',
+        content: '',
+        order: items.length + 1,
+        created: '',
+        updated: '',
+      } as any)
+    }
+    setRdFormOpen(true)
+  }
+
+  // Open legacy section editor
+  const handleOpenEditor = (sectionId: KnowledgeSection) => {
+    const existing = items.find((i) => i.section === sectionId)
+    if (existing) {
+      handleOpenEditBase(existing)
+      return
     }
 
+    setActiveSection(sectionId)
+    const sectionMeta = SECTIONS.find((s) => s.id === sectionId)
+    setCurrentTitle(sectionMeta?.label || 'Nova Seção')
+    setCurrentContent('')
+    setCurrentFaq([])
     setEditorModalOpen(true)
   }
 
@@ -242,38 +249,6 @@ export const KnowledgeBase: React.FC = () => {
       })
     } finally {
       setSaving(false)
-    }
-  }
-
-  // Create new custom base item
-  const handleCreateNewBase = async () => {
-    if (!team?.id || !newBaseTitle.trim()) return
-    setCreatingBase(true)
-    try {
-      const created = await knowledgeService.createItem({
-        team: team.id,
-        section: newBaseSection,
-        title: newBaseTitle.trim(),
-        content: newBaseContent.trim() || 'Conteúdo inicial da base.',
-        order: items.length + 1,
-      })
-
-      setItems((prev) => [...prev, created])
-      toast({
-        title: 'Base criada com sucesso!',
-        description: `"${created.title}" adicionada à base de conhecimento.`,
-      })
-      setCreateBaseModalOpen(false)
-      setNewBaseTitle('')
-      setNewBaseContent('')
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Erro ao criar base',
-        description: err.message,
-      })
-    } finally {
-      setCreatingBase(false)
     }
   }
 
@@ -511,7 +486,7 @@ export const KnowledgeBase: React.FC = () => {
 
           {/* "+ Criar base" Primary Navy Button (Padrão RD) */}
           <Button
-            onClick={() => setCreateBaseModalOpen(true)}
+            onClick={handleOpenCreateBase}
             className="h-10 px-5 text-xs font-bold bg-[#0F2942] hover:bg-[#0A1E30] text-white rounded-xl shadow-xs flex items-center gap-2 transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -604,13 +579,13 @@ export const KnowledgeBase: React.FC = () => {
                     <div className="flex items-center justify-end gap-2">
                       <Button
                         size="sm"
-                        onClick={() => handleOpenEditor(row.sectionId)}
+                        onClick={() => handleOpenEditBase(row)}
                         className="h-8 px-4 text-xs font-semibold bg-[#B9E6FE] hover:bg-[#A3DAF8] text-[#026AA2] border border-[#7CD4FD] rounded-lg shadow-none"
                       >
                         Editar
                       </Button>
                       <button
-                        onClick={() => handleOpenEditor(row.sectionId)}
+                        onClick={() => handleOpenEditBase(row)}
                         title="Opções"
                         className="text-slate-400 hover:text-slate-600 p-1"
                       >
@@ -690,13 +665,13 @@ export const KnowledgeBase: React.FC = () => {
                 <span className="text-teal-400 font-semibold">Nexo Agente</span>
               </div>
               {previewReply ? (
-                <p className="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
-                  {previewReply}
-                </p>
+                <div className="text-xs text-slate-200 leading-relaxed">
+                  <FormattedMessageRenderer content={previewReply} bubbleType="sent" />
+                </div>
               ) : (
                 <p className="text-xs text-slate-500 italic pt-6 text-center">
                   Digite uma pergunta ao lado e clique em "Simular Resposta" para conferir o
-                  atendimento automatizado.
+                  atendimento automatizado com formatação limpa e marcadores.
                 </p>
               )}
             </div>
@@ -830,76 +805,20 @@ export const KnowledgeBase: React.FC = () => {
       </Dialog>
 
       {/* ========================================================= */}
-      {/* MODAL CRIAR BASE ("+ Criar base")                         */}
+      {/* MODAL RD CONVERSAS: CRIAR / EDITAR BASE COM MÚLTIPLOS ITENS */}
       {/* ========================================================= */}
-      <Dialog open={createBaseModalOpen} onOpenChange={setCreateBaseModalOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Plus className="w-5 h-5 text-teal-600" />
-              Criar Nova Base de Conhecimento
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-3 py-2 text-xs">
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">
-                Nome / Descrição da Base
-              </Label>
-              <Input
-                value={newBaseTitle}
-                onChange={(e) => setNewBaseTitle(e.target.value)}
-                placeholder="Ex: Política de Descontos Famílias Fundadoras"
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Categoria Vinculada</Label>
-              <select
-                value={newBaseSection}
-                onChange={(e) => setNewBaseSection(e.target.value as KnowledgeSection)}
-                className="w-full h-9 px-3 rounded-md border border-slate-200 text-xs bg-white text-slate-800"
-              >
-                {SECTIONS.map((sec) => (
-                  <option key={sec.id} value={sec.id}>
-                    {sec.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Conteúdo Inicial</Label>
-              <Textarea
-                value={newBaseContent}
-                onChange={(e) => setNewBaseContent(e.target.value)}
-                placeholder="Insira as regras, orientações ou valores..."
-                rows={4}
-                className="text-xs resize-none"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCreateBaseModalOpen(false)}
-              className="text-xs h-9"
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleCreateNewBase}
-              disabled={creatingBase || !newBaseTitle.trim()}
-              className="text-xs h-9 bg-[#0F2942] hover:bg-[#0A1E30] text-white font-semibold"
-            >
-              {creatingBase ? 'Criando…' : 'Salvar Base'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {team?.id && (
+        <RdKnowledgeFormModal
+          open={rdFormOpen}
+          onClose={() => {
+            setRdFormOpen(false)
+            setSelectedBaseForEdit(null)
+          }}
+          onSaved={loadData}
+          editingBase={selectedBaseForEdit}
+          teamId={team.id}
+        />
+      )}
 
       {/* ========================================================= */}
       {/* MODAL DE IMPORTAÇÃO E CLASSIFICAÇÃO COM IA                */}

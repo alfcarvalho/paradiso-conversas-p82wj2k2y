@@ -16,6 +16,7 @@ import type {
   SatisfactionSurvey,
   Referral,
   KnowledgeItem,
+  KnowledgeBaseItemEntry,
   KnowledgeSection,
   WhatsAppConversation,
   AutomationConfig,
@@ -1016,6 +1017,63 @@ export const knowledgeService = {
   async deleteItem(id: string): Promise<boolean> {
     return await pb.collection('knowledge_base').delete(id)
   },
+
+  // Multi-content items per Knowledge Base (RD Conversas style)
+  async getBaseItems(knowledgeBaseId: string): Promise<KnowledgeBaseItemEntry[]> {
+    return await pb.collection('knowledge_base_items').getFullList<KnowledgeBaseItemEntry>({
+      filter: `knowledge_base = '${knowledgeBaseId}'`,
+      sort: 'order,created',
+    })
+  },
+  async createBaseItem(
+    data: FormData | Partial<KnowledgeBaseItemEntry>,
+  ): Promise<KnowledgeBaseItemEntry> {
+    return await pb.collection('knowledge_base_items').create<KnowledgeBaseItemEntry>(data as any)
+  },
+  async updateBaseItem(
+    id: string,
+    data: FormData | Partial<KnowledgeBaseItemEntry>,
+  ): Promise<KnowledgeBaseItemEntry> {
+    return await pb
+      .collection('knowledge_base_items')
+      .update<KnowledgeBaseItemEntry>(id, data as any)
+  },
+  async deleteBaseItem(id: string): Promise<boolean> {
+    return await pb.collection('knowledge_base_items').delete(id)
+  },
+
+  // Fetch external webpage content via server-side hook
+  async fetchPageContent(url: string): Promise<{
+    success: boolean
+    url: string
+    title: string
+    content: string
+    error?: string
+  }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/knowledge/fetch-page`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify({ url }),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) {
+      return {
+        success: false,
+        url,
+        title: url,
+        content: '',
+        error: payload?.error || 'Erro ao consultar a página',
+      }
+    }
+    return payload
+  },
+
   async extractDocument(file: File, teamId?: string): Promise<{ text: string; fileName: string }> {
     // Client-side extraction via documentExtractor service
     const { extractTextFromFile } = await import('@/services/documentExtractor')

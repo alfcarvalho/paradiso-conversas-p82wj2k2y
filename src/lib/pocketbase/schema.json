@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-25T21:29:02.898Z",
+  "generatedAt": "2026-09-25T21:38:02.140Z",
   "collections": [
     {
       "name": "users",
@@ -2258,6 +2258,115 @@
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_whatsapp_settings_team ON whatsapp_settings (team)"]
+    },
+    {
+      "name": "knowledge_base_items",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        },
+        {
+          "name": "knowledge_base",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "knowledge_base"
+        },
+        {
+          "name": "item_type",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["qa", "document", "page", "youtube", "audio"]
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "question",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "answer",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "file",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "content",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "extraction_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["extracted", "not_extracted", "pending", "failed"]
+        },
+        {
+          "name": "metadata",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "order",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_kb_items_team ON knowledge_base_items (team)",
+        "CREATE INDEX idx_kb_items_kb ON knowledge_base_items (knowledge_base)",
+        "CREATE INDEX idx_kb_items_type ON knowledge_base_items (item_type)",
+        "CREATE INDEX idx_kb_items_order ON knowledge_base_items (order)"
+      ]
     }
   ]
 }

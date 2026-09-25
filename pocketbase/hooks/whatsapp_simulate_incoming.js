@@ -49,7 +49,36 @@ routerAdd(
           )
           for (let k = 0; k < kbRecords.length; k++) {
             const sec = kbRecords[k].getString('section')
-            const content = kbRecords[k].getString('content')
+            let content = kbRecords[k].getString('content')
+
+            // Incorporate sub items from knowledge_base_items
+            try {
+              const subItems = $app.findRecordsByFilter(
+                'knowledge_base_items',
+                `team = '${teamId}' && knowledge_base = '${kbRecords[k].id}'`,
+                'order',
+                20,
+                0,
+              )
+              for (let si = 0; si < subItems.length; si++) {
+                const sub = subItems[si]
+                const stype = sub.getString('item_type')
+                if (stype === 'qa') {
+                  const q = sub.getString('question')
+                  const a = sub.getString('answer')
+                  if (q && a) {
+                    content += `\n[P&R]: ${q} -> ${a}`
+                  }
+                } else {
+                  const sContent = sub.getString('content')
+                  const sTitle = sub.getString('title')
+                  if (sContent) {
+                    content += `\n[${sTitle || stype}]: ${sContent.substring(0, 400)}`
+                  }
+                }
+              }
+            } catch (_) {}
+
             kbMap[sec] = (kbMap[sec] || '') + '\n' + content
 
             if (sec === 'handoff_rules') {
@@ -622,9 +651,24 @@ INSTRUÇÕES:
       }
 
       // Add bot reply to history
+      // Conversão da resposta da IA para formatação amigável do WhatsApp (*negrito*, bullets •)
+      const formatForWhatsApp = (raw) => {
+        if (!raw) return ''
+        let out = raw
+        // Normalizar marcadores Markdown **texto** para *texto* do WhatsApp
+        out = out.replace(/\*\*(.*?)\*\*/g, '*$1*')
+        // Normalizar marcadores de lista markdown (- item ou * item) no início de linha para bullet WhatsApp
+        out = out.replace(/^[ \t]*[-*][ \t]+/gm, '• ')
+        // Limpar múltiplos pulos de linha excessivos
+        out = out.replace(/\n{3,}/g, '\n\n').trim()
+        return out
+      }
+
+      const formattedBotReply = formatForWhatsApp(botReplyText)
+
       messageHistory.push({
         sender: 'bot',
-        text: botReplyText,
+        text: formattedBotReply,
         timestamp: new Date().toISOString(),
       })
       messageCount++
@@ -641,7 +685,7 @@ INSTRUÇÕES:
       }
 
       if (convRecord) {
-        convRecord.set('last_message', botReplyText)
+        convRecord.set('last_message', formattedBotReply)
         convRecord.set('last_message_at', new Date().toISOString())
         convRecord.set('status', updatedStatus)
         if (matchedDealId) convRecord.set('deal', matchedDealId)
@@ -667,7 +711,7 @@ INSTRUÇÕES:
       } catch (_) {}
 
       return e.json(200, {
-        reply: botReplyText,
+        reply: formattedBotReply,
         status: updatedStatus,
         handoff: needsHandoff,
         handoff_reason: handoffReason,

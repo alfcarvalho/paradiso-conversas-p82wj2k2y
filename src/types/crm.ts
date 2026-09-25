@@ -276,11 +276,29 @@ export type KnowledgeSection =
   | 'message_templates'
   | 'handoff_rules'
 
+export type KnowledgeItemType = 'qa' | 'document' | 'page' | 'youtube' | 'audio'
+export type KnowledgeExtractionStatus = 'extracted' | 'not_extracted' | 'pending' | 'failed'
+
 export interface KnowledgeItem extends RecordModel {
   team: string
   section: KnowledgeSection
   title: string
   content?: string
+  metadata?: any
+  order?: number
+}
+
+export interface KnowledgeBaseItemEntry extends RecordModel {
+  team: string
+  knowledge_base: string
+  item_type: KnowledgeItemType
+  title?: string
+  question?: string
+  answer?: string
+  url?: string
+  file?: string
+  content?: string
+  extraction_status?: KnowledgeExtractionStatus
   metadata?: any
   order?: number
 }
