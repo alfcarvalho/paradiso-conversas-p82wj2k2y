@@ -13,38 +13,38 @@ routerAdd(
       let phoneNumberId = $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
       let verifyToken = $os.getenv('WHATSAPP_VERIFY_TOKEN') || ''
       let businessAccountId = $os.getenv('WHATSAPP_BUSINESS_ACCOUNT_ID') || ''
+      let appSecret = $os.getenv('WHATSAPP_APP_SECRET') || ''
 
       let source = 'environment'
       let settingsRecordId = null
 
-      if (!token || !phoneNumberId) {
-        try {
-          let settingsRec = null
-          if (teamId) {
-            const list = $app.findRecordsByFilter(
-              'whatsapp_settings',
-              `team = '${teamId}'`,
-              '-updated',
-              1,
-              0,
-            )
-            if (list.length > 0) settingsRec = list[0]
-          }
-          if (!settingsRec) {
-            const listAll = $app.findRecordsByFilter('whatsapp_settings', '', '-updated', 1, 0)
-            if (listAll.length > 0) settingsRec = listAll[0]
-          }
+      try {
+        let settingsRec = null
+        if (teamId) {
+          const list = $app.findRecordsByFilter(
+            'whatsapp_settings',
+            `team = '${teamId}'`,
+            '-updated',
+            1,
+            0,
+          )
+          if (list.length > 0) settingsRec = list[0]
+        }
+        if (!settingsRec && (!token || !phoneNumberId)) {
+          const listAll = $app.findRecordsByFilter('whatsapp_settings', '', '-updated', 1, 0)
+          if (listAll.length > 0) settingsRec = listAll[0]
+        }
 
-          if (settingsRec) {
-            settingsRecordId = settingsRec.id
-            source = 'database'
-            if (!token) token = settingsRec.getString('access_token')
-            if (!phoneNumberId) phoneNumberId = settingsRec.getString('phone_number_id')
-            if (!verifyToken) verifyToken = settingsRec.getString('verify_token')
-            if (!businessAccountId) businessAccountId = settingsRec.getString('business_account_id')
-          }
-        } catch (_) {}
-      }
+        if (settingsRec) {
+          settingsRecordId = settingsRec.id
+          if (!token || !phoneNumberId) source = 'database'
+          if (!token) token = settingsRec.getString('access_token')
+          if (!phoneNumberId) phoneNumberId = settingsRec.getString('phone_number_id')
+          if (!verifyToken) verifyToken = settingsRec.getString('verify_token')
+          if (!businessAccountId) businessAccountId = settingsRec.getString('business_account_id')
+          if (!appSecret) appSecret = settingsRec.getString('app_secret')
+        }
+      } catch (_) {}
 
       const isConfigured = Boolean(token && phoneNumberId)
 
@@ -66,6 +66,7 @@ routerAdd(
           verify_token: verifyToken || 'nexo_whatsapp_token_2026',
           has_token: Boolean(token),
           has_phone_number_id: Boolean(phoneNumberId),
+          has_app_secret: Boolean(appSecret),
           source: source,
           settings_id: settingsRecordId,
         })
@@ -141,6 +142,9 @@ routerAdd(
         provider: 'Meta WhatsApp Cloud API (Oficial)',
         webhook_url: webhookUrl,
         verify_token: verifyToken || 'nexo_whatsapp_token_2026',
+        has_token: Boolean(token),
+        has_phone_number_id: Boolean(phoneNumberId),
+        has_app_secret: Boolean(appSecret),
         meta_details: metaDetails,
         source: source,
         settings_id: settingsRecordId,

@@ -124,6 +124,7 @@ export const Settings: React.FC = () => {
   const [testingOfficialSend, setTestingOfficialSend] = useState(false)
   const [officialAccessToken, setOfficialAccessToken] = useState('')
   const [officialPhoneNumberId, setOfficialPhoneNumberId] = useState('')
+  const [officialAppSecret, setOfficialAppSecret] = useState('')
   const [officialVerifyToken, setOfficialVerifyToken] = useState('nexo_whatsapp_token_2026')
   const [officialBusinessAccountId, setOfficialBusinessAccountId] = useState('')
   const [officialTestPhone, setOfficialTestPhone] = useState('')
@@ -203,6 +204,7 @@ export const Settings: React.FC = () => {
         team_id: team.id,
         access_token: officialAccessToken.trim(),
         phone_number_id: officialPhoneNumberId.trim(),
+        app_secret: officialAppSecret.trim(),
         verify_token: officialVerifyToken.trim() || 'nexo_whatsapp_token_2026',
         business_account_id: officialBusinessAccountId.trim(),
       })
@@ -2063,15 +2065,15 @@ export const Settings: React.FC = () => {
                 </div>
               </div>
 
-              {/* Guia dos 3 Valores da Meta */}
+              {/* Guia dos 4 Valores da Meta */}
               <div className="p-4 bg-teal-50/60 rounded-2xl border border-teal-200/80 space-y-3">
                 <div className="flex items-center gap-2">
                   <HelpCircle className="w-4 h-4 text-teal-700 shrink-0" />
                   <span className="text-xs font-bold text-teal-900">
-                    Instruções: os 3 valores que a Meta for Developers fornece para a integração
+                    Instruções: parâmetros da Meta for Developers para a integração e segurança
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-teal-900">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-[11px] text-teal-900">
                   <div className="p-2.5 bg-white/80 rounded-xl border border-teal-200/60 space-y-1">
                     <span className="font-bold flex items-center gap-1 text-teal-800">
                       <KeyRound className="w-3.5 h-3.5 text-teal-600" /> 1. Token de Acesso
@@ -2088,7 +2090,8 @@ export const Settings: React.FC = () => {
                     </span>
                     <p className="text-slate-600 leading-relaxed">
                       Identificador numérico do telefone da escola gerado no painel da Meta (ex:{' '}
-                      <code className="font-mono">109283746501928</code>).
+                      <code className="font-mono">109283746501928</code>). Mensagens só entram se
+                      houver match exato deste ID.
                     </p>
                   </div>
                   <div className="p-2.5 bg-white/80 rounded-xl border border-teal-200/60 space-y-1">
@@ -2096,8 +2099,18 @@ export const Settings: React.FC = () => {
                       <Globe2 className="w-3.5 h-3.5 text-teal-600" /> 3. Verify Token
                     </span>
                     <p className="text-slate-600 leading-relaxed">
-                      Palavra-chave secreta para validar a assinatura do webhook. Use a gerada
-                      abaixo ou defina a sua personalizada.
+                      Palavra-chave secreta para validar o handshake GET do webhook na configuração
+                      da Meta.
+                    </p>
+                  </div>
+                  <div className="p-2.5 bg-white/80 rounded-xl border border-teal-200/60 space-y-1">
+                    <span className="font-bold flex items-center gap-1 text-teal-800">
+                      <ShieldCheck className="w-3.5 h-3.5 text-teal-600" /> 4. App Secret (Meta)
+                    </span>
+                    <p className="text-slate-600 leading-relaxed">
+                      Chave secreta do app em <strong>Configurações do App &gt; Básico</strong>.
+                      Quando preenchida, o webhook exige assinatura HMAC-SHA256 (rejeita 401 se
+                      inválida). Se vazia, aceita com aviso nos logs.
                     </p>
                   </div>
                 </div>
@@ -2190,6 +2203,33 @@ export const Settings: React.FC = () => {
                         placeholder="Ex: 109283746501928"
                         className="h-9 text-xs font-mono bg-slate-50"
                       />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                        <span>App Secret da Meta (HMAC-SHA256)</span>
+                        {officialStatus?.has_app_secret && (
+                          <span className="text-[10px] text-emerald-600 font-normal">
+                            ✓ App Secret ativo (validação HMAC 256 ligada)
+                          </span>
+                        )}
+                      </Label>
+                      <Input
+                        type="password"
+                        value={officialAppSecret}
+                        onChange={(e) => setOfficialAppSecret(e.target.value)}
+                        placeholder={
+                          officialStatus?.has_app_secret
+                            ? '•••••••••••••••••••••••••••••••• (validação ativa)'
+                            : 'Opcional: cole o App Secret da Meta para endurecer'
+                        }
+                        className="h-9 text-xs font-mono bg-slate-50"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        {officialStatus?.has_app_secret
+                          ? 'Segurança reforçada: requisições POST sem assinatura válida da Meta são rejeitadas com 401.'
+                          : 'Ainda sem App Secret? O webhook funcionará aceitando mensagens da Meta. Ao colar aqui, a validação criptográfica entra em vigor.'}
+                      </p>
                     </div>
 
                     <div className="space-y-1.5">

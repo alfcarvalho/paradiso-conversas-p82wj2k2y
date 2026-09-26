@@ -2,7 +2,81 @@
 // Receives POST notifications from Meta Cloud API when incoming messages arrive
 routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   try {
-    const body = e.requestInfo().body || {}
+    const info = e.requestInfo() || {}
+    const body = info.body || {}
+
+    // 1. Obtain raw body for signature verification
+    let rawBody = ''
+    try {
+      if (e.request && e.request.body) {
+        if (typeof toString === 'function') {
+          rawBody = toString(e.request.body)
+        } else if (typeof readerToString === 'function') {
+          rawBody = readerToString(e.request.body)
+        }
+      }
+    } catch (_) {}
+
+    if (!rawBody) {
+      try {
+        rawBody = JSON.stringify(body)
+      } catch (_) {
+        rawBody = ''
+      }
+    }
+
+    // 2. Read headers for X-Hub-Signature-256
+    const reqHeaders = info.headers || {}
+    let signatureHeader =
+      reqHeaders['x_hub_signature_256'] ||
+      reqHeaders['x-hub-signature-256'] ||
+      (e.request && e.request.header ? e.request.header.get('X-Hub-Signature-256') : '') ||
+      ''
+
+    // Resolve configured App Secret (env or whatsapp_settings)
+    let configuredAppSecret = ($os.getenv('WHATSAPP_APP_SECRET') || '').trim()
+    if (!configuredAppSecret) {
+      try {
+        const records = $app.findRecordsByFilter(
+          'whatsapp_settings',
+          "app_secret != ''",
+          '-updated',
+          1,
+          0,
+        )
+        if (records.length > 0) {
+          configuredAppSecret = (records[0].getString('app_secret') || '').trim()
+        }
+      } catch (_) {}
+    }
+
+    // 3. Signature verification logic
+    if (configuredAppSecret) {
+      if (!signatureHeader) {
+        console.log(
+          'Meta Webhook rejeitado (401): Cabeçalho X-Hub-Signature-256 ausente enquanto App Secret está configurado.',
+        )
+        return e.string(401, 'Unauthorized: Missing X-Hub-Signature-256')
+      }
+
+      // Format is sha256=<hash>
+      let expectedHash = signatureHeader
+      if (expectedHash.startsWith('sha256=')) {
+        expectedHash = expectedHash.substring(7)
+      }
+      expectedHash = expectedHash.toLowerCase().trim()
+
+      const computedHash = ($security.hs256(rawBody, configuredAppSecret) || '').toLowerCase()
+
+      if (!computedHash || computedHash !== expectedHash) {
+        console.log('Meta Webhook rejeitado (401): Assinatura HMAC-SHA256 inválida.')
+        return e.string(401, 'Unauthorized: Invalid signature')
+      }
+    } else {
+      console.log(
+        'Meta Webhook aviso: App Secret não configurado; validação HMAC-SHA256 ignorada temporariamente.',
+      )
+    }
 
     // Meta sends { object: "whatsapp_business_account", entry: [...] }
     const entry = Array.isArray(body.entry) ? body.entry : []
@@ -28,7 +102,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         const messages = Array.isArray(val.messages) ? val.messages : []
         const contacts = Array.isArray(val.contacts) ? val.contacts : []
 
-        // Resolve team for this webhook message
+        // Resolve team for this webhook message: ONLY by matching phone_number_id
         let resolvedTeamId = ''
         if (phoneNumberId) {
           try {
@@ -45,17 +119,13 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           } catch (_) {}
         }
 
-        // If not found by phone_number_id, fallback to first active team in database
+        // Sem match de phone_number_id: IGNORAR SEM FALLBACK DE PRIMEIRA EQUIPE
         if (!resolvedTeamId) {
-          try {
-            const allTeams = $app.findRecordsByFilter('teams', '', 'created', 1, 0)
-            if (allTeams.length > 0) {
-              resolvedTeamId = allTeams[0].id
-            }
-          } catch (_) {}
+          console.log(
+            `Meta Webhook: ignorando mensagem - nenhum time encontrado com phone_number_id="${phoneNumberId}".`,
+          )
+          continue
         }
-
-        if (!resolvedTeamId) continue
 
         // Map contact profiles (wa_id -> profile.name)
         const profileMap = {}

@@ -1,6 +1,6 @@
 // Endpoint to save or update WhatsApp credentials for a team
 // POST /backend/v1/whatsapp/save-settings
-// Body: { team_id: string, access_token: string, phone_number_id: string, verify_token?: string, business_account_id?: string }
+// Body: { team_id: string, access_token: string, phone_number_id: string, verify_token?: string, business_account_id?: string, app_secret?: string }
 routerAdd(
   'POST',
   '/backend/v1/whatsapp/save-settings',
@@ -12,6 +12,10 @@ routerAdd(
       const phoneNumberId = (body.phone_number_id || '').trim()
       const verifyToken = (body.verify_token || 'nexo_whatsapp_token_2026').trim()
       const businessAccountId = (body.business_account_id || '').trim()
+      const appSecret =
+        body.app_secret !== undefined && body.app_secret !== null
+          ? ('' + body.app_secret).trim()
+          : null
 
       if (!teamId) {
         return e.badRequestError('team_id é obrigatório')
@@ -42,6 +46,9 @@ routerAdd(
       if (phoneNumberId) settingsRec.set('phone_number_id', phoneNumberId)
       if (verifyToken) settingsRec.set('verify_token', verifyToken)
       if (businessAccountId) settingsRec.set('business_account_id', businessAccountId)
+      if (appSecret !== null && appSecret !== '') {
+        settingsRec.set('app_secret', appSecret)
+      }
       settingsRec.set('is_active', true)
 
       $app.save(settingsRec)
@@ -52,6 +59,7 @@ routerAdd(
         settings_id: settingsRec.id,
         phone_number_id: phoneNumberId || settingsRec.getString('phone_number_id'),
         has_token: Boolean(accessToken || settingsRec.getString('access_token')),
+        has_app_secret: Boolean(settingsRec.getString('app_secret')),
         verify_token: verifyToken,
       })
     } catch (err) {

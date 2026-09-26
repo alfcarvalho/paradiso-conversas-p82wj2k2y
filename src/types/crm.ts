@@ -594,6 +594,7 @@ export interface WhatsAppOfficialStatus {
   verify_token?: string
   has_token?: boolean
   has_phone_number_id?: boolean
+  has_app_secret?: boolean
   source?: 'environment' | 'database'
   settings_id?: string | null
   meta_details?: {
@@ -628,6 +629,7 @@ export interface WhatsAppSaveSettingsPayload {
   phone_number_id: string
   verify_token?: string
   business_account_id?: string
+  app_secret?: string
 }
 
 export const ROLE_INFO: Record<

@@ -14,6 +14,119 @@ routerAdd(
         targetUrl = 'https://' + targetUrl
       }
 
+      // Restringir a apenas http ou https
+      if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+        return e.json(200, {
+          success: false,
+          url: targetUrl,
+          title: '',
+          content: '',
+          error: 'Apenas URLs com protocolo http:// ou https:// são permitidas.',
+        })
+      }
+
+      // Validação SSRF: extrair host e verificar IPs privados / metadata / localhost
+      let hostname = ''
+      try {
+        const afterProto = targetUrl.replace(/^https?:\/\//i, '')
+        const hostPort = afterProto.split('/')[0].split('?')[0].split('#')[0]
+        if (hostPort.startsWith('[') && hostPort.indexOf(']') !== -1) {
+          // IPv6 literal syntax [::1] or [fe80::1]
+          hostname = hostPort.substring(1, hostPort.indexOf(']')).toLowerCase()
+        } else {
+          hostname = hostPort.split(':')[0].toLowerCase()
+        }
+      } catch (_) {
+        hostname = ''
+      }
+
+      if (!hostname) {
+        return e.json(200, {
+          success: false,
+          url: targetUrl,
+          title: '',
+          content: '',
+          error: 'URL inválida ou formato de host não reconhecido.',
+        })
+      }
+
+      // 1. Bloquear nomes reservados e cloud metadata
+      const blockedHostnames = [
+        'localhost',
+        'ip6-localhost',
+        'ip6-loopback',
+        'instance-data',
+        'metadata.google.internal',
+        'metadata',
+      ]
+      if (
+        blockedHostnames.indexOf(hostname) !== -1 ||
+        hostname.endsWith('.localhost') ||
+        hostname.endsWith('.local') ||
+        hostname.endsWith('.internal')
+      ) {
+        return e.json(200, {
+          success: false,
+          url: targetUrl,
+          title: '',
+          content: '',
+          error: 'Acesso bloqueado por segurança: host local ou de metadados não permitido.',
+        })
+      }
+
+      // 2. Bloquear endereços IPv6 restritos (::1, loopback, link-local, etc.)
+      if (
+        hostname === '::1' ||
+        hostname === '0000:0000:0000:0000:0000:0000:0000:0001' ||
+        hostname === '::' ||
+        hostname.startsWith('fe80:') ||
+        hostname.startsWith('fc00:') ||
+        hostname.startsWith('fd00:')
+      ) {
+        return e.json(200, {
+          success: false,
+          url: targetUrl,
+          title: '',
+          content: '',
+          error: 'Acesso bloqueado por segurança: endereço IPv6 privado ou de loopback.',
+        })
+      }
+
+      // 3. Bloquear endereços IPv4 privados, loopback, link-local e metadata
+      const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+      const match = hostname.match(ipv4Regex)
+      if (match) {
+        const o1 = parseInt(match[1], 10)
+        const o2 = parseInt(match[2], 10)
+        const o3 = parseInt(match[3], 10)
+        const o4 = parseInt(match[4], 10)
+
+        const isPrivateOrLoopback =
+          o1 === 0 || // 0.0.0.0/8
+          o1 === 127 || // 127.0.0.0/8 (Loopback / 127.0.0.1)
+          o1 === 10 || // 10.0.0.0/8 (Private Class A)
+          (o1 === 172 && o2 >= 16 && o2 <= 31) || // 172.16.0.0/12 (Private Class B)
+          (o1 === 192 && o2 === 168) || // 192.168.0.0/16 (Private Class C)
+          (o1 === 169 && o2 === 254) || // 169.254.0.0/16 (Link-local & AWS/GCP/Azure Metadata 169.254.169.254)
+          (o1 === 100 && o2 >= 64 && o2 <= 127) || // 100.64.0.0/10 (Carrier-grade NAT)
+          (o1 === 198 && (o2 === 18 || o2 === 19)) || // 198.18.0.0/15 (Benchmarking)
+          (o1 === 192 && o2 === 0 && o3 === 2) || // TEST-NET-1
+          (o1 === 198 && o2 === 51 && o3 === 100) || // TEST-NET-2
+          (o1 === 203 && o2 === 0 && o3 === 113) || // TEST-NET-3
+          o1 >= 224 // 224.0.0.0+ (Multicast / Reserved)
+
+        if (isPrivateOrLoopback) {
+          return e.json(200, {
+            success: false,
+            url: targetUrl,
+            title: '',
+            content: '',
+            error:
+              'Acesso bloqueado por segurança: endereço IP restrito (privado, loopback ou de metadados).',
+          })
+        }
+      }
+
       let res = null
       try {
         res = $http.send({
