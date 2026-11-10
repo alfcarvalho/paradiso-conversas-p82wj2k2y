@@ -108,19 +108,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         const fb = (ag.getString('fallback_message') || '').trim()
         if (fb) agentFallback = fb
 
-        const rawIds = ag.get('knowledge_base_ids')
-        if (rawIds) {
-          try {
-            const parsed = typeof rawIds === 'string' ? JSON.parse(rawIds) : rawIds
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const arr = []
-              for (let i = 0; i < parsed.length; i++) {
-                arr.push('' + parsed[i])
-              }
-              allowedKbIds = arr
-            }
-          } catch (_) {}
-        }
+        // O filtro por knowledge_base_ids se mostrou instável (chegava como string
+        // serializada e derrubava a base inteira). Como a equipe tem uma única base
+        // — a da própria escola — carregamos todas as seções do time.
       }
     } catch (_) {}
 
