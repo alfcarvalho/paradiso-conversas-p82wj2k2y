@@ -336,17 +336,21 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       /horrivel|horrível|pessimo|péssimo|absurdo|recla|processar|procon|raiva|incompetente|descaso|nao respondem|não respondem/.test(
         lower,
       )
-    const wantsDiscount =
-      /desconto|bolsa|descontinho|abater|abatimento|condicao especial|condição especial|negociar/.test(
+    // Pedido de desconto NÃO é motivo de transferência: o documento manda
+    // simular (irmãos, pontualidade, anuidade) antes de qualquer transbordo.
+    // Só transfere quando a família pede algo fora da tabela.
+    const wantsOffTable =
+      /bolsa|bolsa de estudo|desconto especial|condicao especial|condição especial|negociar valor|abater|abatimento|descontinho/.test(
         lower,
       )
 
-    const needsHandoff = askHuman || negative || wantsDiscount
+    const needsHandoff = askHuman || negative || wantsOffTable
     let handoffReason = ''
     if (askHuman) handoffReason = 'Família pediu para falar com uma pessoa da secretaria'
     else if (negative) handoffReason = 'Família demonstrou insatisfação — atendimento prioritário'
-    else if (wantsDiscount)
-      handoffReason = 'Família pediu desconto ou condição especial — decisão da secretaria'
+    else if (wantsOffTable)
+      handoffReason =
+        'Família pediu condição fora da tabela (bolsa/negociação) — decisão da secretaria'
 
     // -------------------------------------------------------------------
     // 4. Monta a resposta
@@ -365,8 +369,8 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           'que vai te responder com prioridade 💛'
       } else {
         reply =
-          'Essa parte de condições e descontos é com a secretaria, que já vai te chamar por aqui. ' +
-          'Enquanto isso, posso te ajudar com outra dúvida?'
+          'Para bolsa de estudo ou uma condição fora da nossa tabela, quem trata é a secretaria — ' +
+          'já pedi que continuem o atendimento com você por aqui. Enquanto isso, posso te ajudar em outra dúvida?'
       }
     } else {
       // ---- Contexto de conversa para a IA (últimas 12 mensagens) ----
