@@ -10,12 +10,12 @@ routerAdd('POST', '/backend/v1/leads/import-batch', (e) => {
   try {
     const body = (e.requestInfo() || {}).body || {}
     const teamId = (body.team_id || '').trim()
-    const stageId = (body.stage_id || '').trim()
+    let stageId = (body.stage_id || '').trim()
     const leads = Array.isArray(body.leads) ? body.leads : []
     const dryRun = body.dry_run === true
 
-    if (!teamId || !stageId) {
-      return e.badRequestError('team_id e stage_id são obrigatórios')
+    if (!teamId) {
+      return e.badRequestError('team_id é obrigatório')
     }
 
     // Só a equipe logada pode importar
@@ -33,6 +33,31 @@ routerAdd('POST', '/backend/v1/leads/import-batch', (e) => {
     }
     if (leads.length === 0) {
       return e.badRequestError('leads vazio')
+    }
+
+    // Sem stage informado, usa o primeiro estágio aberto do funil
+    if (!stageId) {
+      try {
+        const stages = $app.findRecordsByFilter(
+          'pipeline_stages',
+          'team = {:team}',
+          'position',
+          10,
+          0,
+          { team: teamId },
+        )
+        for (let i = 0; i < stages.length; i++) {
+          if (!stages[i].getBool('is_closed')) {
+            stageId = stages[i].id
+            break
+          }
+        }
+      } catch (errSt) {
+        console.log('import: erro ao resolver estágio:', errSt.message)
+      }
+    }
+    if (!stageId) {
+      return e.badRequestError('Nenhum estágio de funil encontrado para a equipe')
     }
 
     const digits = (p) => (p ? ('' + p).replace(/\D/g, '') : '')
