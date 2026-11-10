@@ -244,6 +244,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     const allQa = qaPool.map((x) => '\nP: ' + x.q + '\nR: ' + x.a).join('')
 
+    const dbgSections = []
+    try {
+      const rr = $app.findRecordsByFilter('knowledge_base', 'team = {:team}', 'order', 50, 0, {
+        team: teamId,
+      })
+      for (let i = 0; i < rr.length; i++) {
+        dbgSections.push(rr[i].getString('section') + ':' + rr[i].getString('content').length)
+      }
+    } catch (_) {}
+
     // -------------------------------------------------------------------
     // 2. Encontra a conversa e o lead pelo telefone
     // -------------------------------------------------------------------
@@ -632,6 +642,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       first_contact: isFirstContact,
       sent: sent,
       send_error: sendError,
+      debug: {
+        sections: dbgSections,
+        kb_chars: kbText.length,
+        qa_pool: qaPool.length,
+        relevant_qa_chars: relevantQa.length,
+        prompt_chars: typeof userPrompt !== 'undefined' ? userPrompt.length : -1,
+      },
       messages: history,
     })
   } catch (err) {
