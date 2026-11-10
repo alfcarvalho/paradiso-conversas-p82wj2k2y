@@ -113,8 +113,11 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           try {
             const parsed = typeof rawIds === 'string' ? JSON.parse(rawIds) : rawIds
             if (Array.isArray(parsed) && parsed.length > 0) {
-              allowedKbIds = {}
-              for (let i = 0; i < parsed.length; i++) allowedKbIds[parsed[i]] = true
+              const arr = []
+              for (let i = 0; i < parsed.length; i++) {
+                arr.push('' + parsed[i])
+              }
+              allowedKbIds = arr
             }
           } catch (_) {}
         }
@@ -130,6 +133,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     let kbText = ''
     let qaPool = []
 
+    let kbError = ''
+    let kbFound = -1
+    let kbKept = 0
+
     try {
       const kbRecords = $app.findRecordsByFilter(
         'knowledge_base',
@@ -139,10 +146,12 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         0,
         { team: teamId },
       )
+      kbFound = kbRecords.length
 
       for (let k = 0; k < kbRecords.length; k++) {
         const rec = kbRecords[k]
-        if (allowedKbIds && !allowedKbIds[rec.id]) continue
+        if (allowedKbIds && allowedKbIds.indexOf(rec.id) === -1) continue
+        kbKept++
         const section = rec.getString('section')
         let content = (rec.getString('content') || '').trim()
         if (!content) continue
@@ -174,6 +183,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         kbText += '\n\n### ' + rec.getString('title') + '\n' + content
       }
     } catch (errKb) {
+      kbError = errKb.message
       console.log('bot: erro ao carregar base:', errKb.message)
     }
 
@@ -647,7 +657,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         kb_chars: kbText.length,
         qa_pool: qaPool.length,
         relevant_qa_chars: relevantQa.length,
-        prompt_chars: typeof userPrompt !== 'undefined' ? userPrompt.length : -1,
+        kb_error: kbError,
+        kb_found: kbFound,
+        kb_kept: kbKept,
+        allowed: allowedKbIds ? allowedKbIds.length : -1,
       },
       messages: history,
     })
