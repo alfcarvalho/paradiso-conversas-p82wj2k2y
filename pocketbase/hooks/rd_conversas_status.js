@@ -3,7 +3,11 @@ routerAdd(
   '/backend/v1/rd-conversas/status',
   (e) => {
     try {
-      const token = $os.getenv('RD_CONVERSAS_TOKEN') || ''
+      let token = ''
+      try {
+        token = $secrets.get('RD_CONVERSAS_TOKEN') || ''
+      } catch (_) {}
+      if (!token) token = $os.getenv('RD_CONVERSAS_TOKEN') || ''
       const isConfigured = Boolean(token && token.length > 20)
 
       if (!isConfigured) {

@@ -3,7 +3,11 @@ routerAdd(
   '/backend/v1/rd-conversas/send-message',
   (e) => {
     try {
-      const token = $os.getenv('RD_CONVERSAS_TOKEN') || ''
+      let token = ''
+      try {
+        token = $secrets.get('RD_CONVERSAS_TOKEN') || ''
+      } catch (_) {}
+      if (!token) token = $os.getenv('RD_CONVERSAS_TOKEN') || ''
       if (!token) {
         return e.json(400, {
           success: false,
