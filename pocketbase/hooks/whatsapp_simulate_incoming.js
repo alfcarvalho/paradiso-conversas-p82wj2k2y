@@ -123,10 +123,6 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     let kbText = ''
     let qaPool = []
 
-    let kbError = ''
-    let kbFound = -1
-    let kbKept = 0
-
     try {
       const kbRecords = $app.findRecordsByFilter(
         'knowledge_base',
@@ -136,12 +132,8 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         0,
         { team: teamId },
       )
-      kbFound = kbRecords.length
-
       for (let k = 0; k < kbRecords.length; k++) {
         const rec = kbRecords[k]
-        if (allowedKbIds && allowedKbIds.indexOf(rec.id) === -1) continue
-        kbKept++
         const section = rec.getString('section')
         let content = (rec.getString('content') || '').trim()
         if (!content) continue
@@ -173,7 +165,6 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         kbText += '\n\n### ' + rec.getString('title') + '\n' + content
       }
     } catch (errKb) {
-      kbError = errKb.message
       console.log('bot: erro ao carregar base:', errKb.message)
     }
 
@@ -243,16 +234,6 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
 
     const allQa = qaPool.map((x) => '\nP: ' + x.q + '\nR: ' + x.a).join('')
-
-    const dbgSections = []
-    try {
-      const rr = $app.findRecordsByFilter('knowledge_base', 'team = {:team}', 'order', 50, 0, {
-        team: teamId,
-      })
-      for (let i = 0; i < rr.length; i++) {
-        dbgSections.push(rr[i].getString('section') + ':' + rr[i].getString('content').length)
-      }
-    } catch (_) {}
 
     // -------------------------------------------------------------------
     // 2. Encontra a conversa e o lead pelo telefone
@@ -642,16 +623,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       first_contact: isFirstContact,
       sent: sent,
       send_error: sendError,
-      debug: {
-        sections: dbgSections,
-        kb_chars: kbText.length,
-        qa_pool: qaPool.length,
-        relevant_qa_chars: relevantQa.length,
-        kb_error: kbError,
-        kb_found: kbFound,
-        kb_kept: kbKept,
-        allowed: allowedKbIds ? allowedKbIds.length : -1,
-      },
+
       messages: history,
     })
   } catch (err) {
