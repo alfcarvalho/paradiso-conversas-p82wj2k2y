@@ -532,20 +532,25 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           'A familia ja e da casa. Va direto a prazos, valores, condicoes e documentos.'
       } else if (!videoEnviado) {
         regraVideo =
-          '\n\nVIDEO: inclua o link do video de apresentacao da escola no fim da mensagem, assim: ' +
-          'Veja um pouco da nossa escola: ' +
-          VIDEO_URL
+          '\n\nVIDEO — PASSO 2 DA JORNADA (obrigatorio agora): inclua o link do video de apresentacao ' +
+          'no fim da mensagem, exatamente assim: Veja um pouco da nossa escola: ' +
+          VIDEO_URL +
+          '\nSe a familia ainda nao viu o video, NAO convide para visita sem antes mandar o video.'
       }
 
+      // Horários: o bot NÃO pode inventar. A agenda real é a do Google Calendar
+      // e ela tem horários próprios (8h, 9h10, 10h20, 12h, 13h, 14h...).
+      // Oferecer "terça às 10h" quando na terça não há vaga gera frustração.
       let regraVisita = ''
       if (ehRematricula) {
         regraVisita =
           '\n\nNAO convide para visita e NAO pergunte se a familia quer conhecer a escola — ela ja conhece.'
       } else if (!visitaOfertada || falaDeVisita) {
         regraVisita =
-          '\n\nVISITA: convide para conhecer a escola e proponha dois horarios concretos. ' +
-          'O link de agendamento, se precisar, e este: ' +
-          VISITA_URL
+          '\n\nVISITA: convide a familia para conhecer a escola e envie o link da agenda para ela escolher o horario: ' +
+          VISITA_URL +
+          '\nPROIBIDO inventar dia e horario ("terca as 10h", "quinta as 15h"). Voce NAO sabe a disponibilidade. ' +
+          'Diga que ela escolhe o melhor horario direto no link, e que a secretaria confirma.'
       }
 
       const userPrompt =
