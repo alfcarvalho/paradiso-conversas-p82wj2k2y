@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   MessageSquare,
   Send,
@@ -100,7 +101,10 @@ export const WhatsAppSimulator: React.FC = () => {
   const [fetching, setFetching] = useState(true)
 
   // Filters & Search
-  const [searchTerm, setSearchTerm] = useState('')
+  // A tela de Contatos manda ?telefone=... quando o atendente clica em
+  // "abrir na Central"; aqui isso vira o termo de busca da lista.
+  const [urlParams] = useSearchParams()
+  const [searchTerm, setSearchTerm] = useState(() => urlParams.get('telefone') || '')
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('all')
   const [selectedAttendantFilter, setSelectedAttendantFilter] = useState<string>('all')
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all')

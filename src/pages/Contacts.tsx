@@ -17,7 +17,12 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, whatsappService, whatsappOfficialService } from '@/services/crm'
+import {
+  dealService,
+  whatsappService,
+  whatsappOfficialService,
+  walletsService,
+} from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -95,6 +100,7 @@ export const Contacts: React.FC = () => {
 
   const [deals, setDeals] = useState<Deal[]>([])
   const [conversas, setConversas] = useState<WhatsAppConversation[]>([])
+  const [carteiras, setCarteiras] = useState<Record<string, string>>({})
   const [carregando, setCarregando] = useState(true)
 
   // Busca e filtros
@@ -118,12 +124,18 @@ export const Contacts: React.FC = () => {
     if (!team) return
     setCarregando(true)
     try {
-      const [dls, convs] = await Promise.all([
+      const [dls, convs, wal] = await Promise.all([
         dealService.getDealsByTeam(team.id),
         whatsappService.getConversationsByTeam(team.id),
+        walletsService.getByTeam(team.id).catch(() => []),
       ])
       setDeals(dls)
       setConversas(convs)
+      const mapaCarteiras: Record<string, string> = {}
+      for (const w of wal as Array<{ id: string; name?: string }>) {
+        mapaCarteiras[w.id] = w.name || ''
+      }
+      setCarteiras(mapaCarteiras)
     } catch {
       toast({
         variant: 'destructive',
@@ -160,7 +172,32 @@ export const Contacts: React.FC = () => {
     const linhas: ContatoRow[] = []
     const telefonesUsados = new Set<string>()
 
+    // O bot cria um deal próprio para cada número que escreve, mesmo quando a
+    // pessoa já existe na base importada. Isso fazia o mesmo telefone aparecer
+    // duas vezes (uma como "Lead WhatsApp", outra com o nome real).
+    // Aqui a base é consolidada por telefone, ficando o cadastro com nome.
+    const porTelefone = new Map<string, Deal>()
+    const semTelefone: Deal[] = []
     for (const d of deals) {
+      const k = chaveTelefone(d.contact_phone)
+      if (!k) {
+        semTelefone.push(d)
+        continue
+      }
+      const atual = porTelefone.get(k)
+      if (!atual) {
+        porTelefone.set(k, d)
+        continue
+      }
+      const nomeAtual = (atual.contact_name || '').trim()
+      const nomeNovo = (d.contact_name || '').trim()
+      const atualGenerico = !nomeAtual || /^Lead WhatsApp/i.test(atual.title || '')
+      const novoGenerico = !nomeNovo || /^Lead WhatsApp/i.test(d.title || '')
+      if (atualGenerico && !novoGenerico) porTelefone.set(k, d)
+    }
+    const dealsConsolidados = [...porTelefone.values(), ...semTelefone]
+
+    for (const d of dealsConsolidados) {
       const k = chaveTelefone(d.contact_phone)
       if (k) telefonesUsados.add(k)
       const conversa = k ? conversaPorTelefone.get(k) : undefined
@@ -568,10 +605,10 @@ export const Contacts: React.FC = () => {
                           </span>
                         )}
                         {c.deal?.grade && <TagChip label={c.deal.grade} variant="teal" size="xs" />}
-                        {c.deal?.wallet && (
+                        {c.deal?.wallet && carteiras[c.deal.wallet] && (
                           <span className="text-[10px] text-slate-500 inline-flex items-center gap-0.5">
                             <WalletIcon className="w-2.5 h-2.5" />
-                            {c.deal.wallet}
+                            {carteiras[c.deal.wallet]}
                           </span>
                         )}
                       </div>
