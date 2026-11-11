@@ -24,6 +24,9 @@ import FoundingFamilies from '@/pages/FoundingFamilies'
 import Birthdays from '@/pages/Birthdays'
 import TagsPage from '@/pages/Tags'
 import Wallets from '@/pages/Wallets'
+import TemplateMessages from '@/pages/TemplateMessages'
+import Segments from '@/pages/Segments'
+import Campaigns from '@/pages/Campaigns'
 import NotFound from '@/pages/NotFound'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -89,6 +92,9 @@ export function App() {
             <Route path="/aniversarios" element={<Birthdays />} />
             <Route path="/etiquetas" element={<TagsPage />} />
             <Route path="/carteiras" element={<Wallets />} />
+            <Route path="/templates" element={<TemplateMessages />} />
+            <Route path="/segmentacoes" element={<Segments />} />
+            <Route path="/campanhas" element={<Campaigns />} />
             <Route path="/alunos" element={<Students />} />
             <Route path="/rematricula" element={<Rematricula />} />
             <Route path="/importacao" element={<Importation />} />

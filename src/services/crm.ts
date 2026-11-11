@@ -25,6 +25,12 @@ import type {
   SchoolGrade,
   Tag,
   Wallet,
+  TemplateCategory,
+  MessageTemplate,
+  Segment,
+  SegmentFilters,
+  SegmentContact,
+  Campaign,
   SchoolClass,
   AgentAuditLog,
   UserRole,
@@ -1985,6 +1991,127 @@ export const walletsService = {
   },
   async delete(id: string): Promise<boolean> {
     return await pb.collection('wallets').delete(id)
+  },
+}
+
+// --- TEMPLATES DE MENSAGEM ---
+export const templatesService = {
+  async getCategories(teamId: string): Promise<TemplateCategory[]> {
+    return await pb.collection('template_categories').getFullList<TemplateCategory>({
+      filter: `team = '${teamId}'`,
+      sort: 'name',
+    })
+  },
+  async createCategory(data: Partial<TemplateCategory>): Promise<TemplateCategory> {
+    return await pb.collection('template_categories').create<TemplateCategory>(data)
+  },
+  async deleteCategory(id: string): Promise<boolean> {
+    return await pb.collection('template_categories').delete(id)
+  },
+  async getByTeam(teamId: string): Promise<MessageTemplate[]> {
+    return await pb.collection('message_templates').getFullList<MessageTemplate>({
+      filter: `team = '${teamId}'`,
+      sort: '-created',
+      expand: 'category',
+    })
+  },
+  async create(data: Partial<MessageTemplate>): Promise<MessageTemplate> {
+    return await pb.collection('message_templates').create<MessageTemplate>(data)
+  },
+  async update(id: string, data: Partial<MessageTemplate>): Promise<MessageTemplate> {
+    return await pb.collection('message_templates').update<MessageTemplate>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('message_templates').delete(id)
+  },
+  /** Envia o template para um número de teste. */
+  async testSend(
+    teamId: string,
+    templateId: string,
+    phone: string,
+    variableValues: string[],
+  ): Promise<{ success: boolean; error?: string }> {
+    return await pb.send('/backend/v1/campaigns/test', {
+      method: 'POST',
+      body: { team_id: teamId, template_id: templateId, phone, variable_values: variableValues },
+    })
+  },
+}
+
+// --- SEGMENTAÇÕES ---
+export const segmentsService = {
+  async getByTeam(teamId: string): Promise<Segment[]> {
+    return await pb.collection('segments').getFullList<Segment>({
+      filter: `team = '${teamId}'`,
+      sort: '-created',
+    })
+  },
+  async create(data: Partial<Segment>): Promise<Segment> {
+    return await pb.collection('segments').create<Segment>(data)
+  },
+  async update(id: string, data: Partial<Segment>): Promise<Segment> {
+    return await pb.collection('segments').update<Segment>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('segments').delete(id)
+  },
+  /** Resolve os filtros em contatos reais. */
+  async resolve(
+    teamId: string,
+    filters: SegmentFilters,
+    segmentId?: string,
+    preview = false,
+  ): Promise<{ count: number; sample: SegmentContact[] }> {
+    return await pb.send('/backend/v1/segments/resolve', {
+      method: 'POST',
+      body: { team_id: teamId, filters, segment_id: segmentId, preview },
+    })
+  },
+}
+
+// --- CAMPANHAS ---
+export const campaignsService = {
+  async getByTeam(teamId: string): Promise<Campaign[]> {
+    return await pb.collection('campaigns').getFullList<Campaign>({
+      filter: `team = '${teamId}'`,
+      sort: '-created',
+      expand: 'template,segment',
+    })
+  },
+  async create(data: Partial<Campaign>): Promise<Campaign> {
+    return await pb.collection('campaigns').create<Campaign>(data)
+  },
+  async update(id: string, data: Partial<Campaign>): Promise<Campaign> {
+    return await pb.collection('campaigns').update<Campaign>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('campaigns').delete(id)
+  },
+  /** Simula o disparo: monta os destinatários e diz quantos seriam atingidos. */
+  async dryRun(
+    teamId: string,
+    campaignId: string,
+  ): Promise<{ total_recipients: number; message: string }> {
+    return await pb.send('/backend/v1/campaigns/start', {
+      method: 'POST',
+      body: { team_id: teamId, campaign_id: campaignId, dry_run: true },
+    })
+  },
+  /** Dispara de verdade. */
+  async start(
+    teamId: string,
+    campaignId: string,
+  ): Promise<{ total_recipients: number; sent: number; failed: number }> {
+    return await pb.send('/backend/v1/campaigns/start', {
+      method: 'POST',
+      body: { team_id: teamId, campaign_id: campaignId },
+    })
+  },
+  async countRecipients(campaignId: string): Promise<number> {
+    const res = await pb
+      .collection('campaign_recipients')
+      .getList(1, 1, { filter: `campaign = '${campaignId}'` })
+    return res.totalItems
   },
 }
 

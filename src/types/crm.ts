@@ -540,6 +540,104 @@ export interface Wallet extends RecordModel {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Templates, Segmentações e Campanhas
+// ---------------------------------------------------------------------------
+export type TemplateStatus = 'approved' | 'pending' | 'rejected' | 'draft' | 'paused'
+export type TemplateChannel = 'whatsapp' | 'rd_station' | 'gupshup' | 'dialogflow' | 'messenger'
+export type MetaCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
+
+export interface TemplateCategory extends RecordModel {
+  team: string
+  name: string
+  created_by_name?: string
+}
+
+export interface TemplateVariable {
+  index: number
+  label: string
+  example?: string
+}
+
+export interface MessageTemplate extends RecordModel {
+  team: string
+  category?: string
+  name: string
+  channel?: TemplateChannel
+  status?: TemplateStatus
+  meta_category?: MetaCategory
+  language?: string
+  meta_template_name?: string
+  meta_template_id?: string
+  header_type?: 'none' | 'text' | 'image' | 'video' | 'document'
+  header_text?: string
+  header_media_url?: string
+  body?: string
+  footer?: string
+  buttons?: { type: string; text: string; url?: string; phone?: string }[]
+  variables?: TemplateVariable[]
+  synced_at?: string
+  created_by_name?: string
+  expand?: {
+    category?: TemplateCategory
+  }
+}
+
+export interface SegmentFilters {
+  tags?: string[]
+  exclude_tags?: string[]
+  wallets?: string[]
+  states?: string[]
+  cities?: string[]
+  created_from?: string
+  created_to?: string
+  grade?: string
+  only_opt_in?: boolean
+}
+
+export interface Segment extends RecordModel {
+  team: string
+  name: string
+  filters?: SegmentFilters
+  contacts_count?: number
+  legal_basis?: string
+  created_by_name?: string
+  last_resolved_at?: string
+}
+
+export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'paused' | 'failed'
+
+export interface Campaign extends RecordModel {
+  team: string
+  name: string
+  template?: string
+  segment?: string
+  status?: CampaignStatus
+  scheduled_at?: string
+  started_at?: string
+  finished_at?: string
+  total_recipients?: number
+  sent_count?: number
+  delivered_count?: number
+  read_count?: number
+  failed_count?: number
+  variable_values?: { values?: string[] }
+  notes?: string
+  created_by_name?: string
+  expand?: {
+    template?: MessageTemplate
+    segment?: Segment
+  }
+}
+
+export interface SegmentContact {
+  id: string
+  name: string
+  phone: string
+  wallet?: string
+  tags?: string[]
+}
+
 export interface BirthdayRecord extends RecordModel {
   team: string
   person_name: string
