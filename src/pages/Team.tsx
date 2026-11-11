@@ -213,7 +213,7 @@ export const Team: React.FC = () => {
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Controle granular de permissões para Administrador, Secretaria, Financeiro e Coordenação
+            Cada funcionária vê só a área que usa: Conversas, CRM e Funil, Marketing ou Direção
           </p>
         </div>
 
@@ -241,31 +241,36 @@ export const Team: React.FC = () => {
             Matriz de Perfis e Permissões do Sistema
           </CardTitle>
           <CardDescription className="text-xs">
-            Cada perfil possui escopo restrito conforme exigências de governança e LGPD
+            A maioria das funcionárias precisa apenas de <strong>Conversas</strong>. Libere CRM,
+            Marketing e Direção só para quem realmente usa.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            {(['admin', 'secretaria', 'financeiro', 'coordenador'] as UserRole[]).map((r) => {
-              const info = ROLE_INFO[r]
-              return (
-                <div
-                  key={r}
-                  className="p-3.5 bg-white rounded-xl border border-slate-200/80 flex flex-col justify-between space-y-2 shadow-2xs"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span
-                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${info.badgeColor}`}
-                      >
-                        {info.label}
-                      </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            {(['admin', 'secretaria', 'coordenador', 'financeiro', 'member'] as UserRole[]).map(
+              (r) => {
+                const info = ROLE_INFO[r]
+                return (
+                  <div
+                    key={r}
+                    className="p-3.5 bg-white rounded-xl border border-slate-200/80 flex flex-col justify-between space-y-2 shadow-2xs"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${info.badgeColor}`}
+                        >
+                          {info.label}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        {info.description}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">{info.description}</p>
                   </div>
-                </div>
-              )
-            })}
+                )
+              },
+            )}
           </div>
         </CardContent>
       </Card>
