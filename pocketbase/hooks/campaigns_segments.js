@@ -128,9 +128,58 @@ routerAdd('POST', '/backend/v1/segments/resolve', (e) => {
     // Normaliza: campo JSON do PocketBase pode chegar como objeto do Go, no qual
     // Array.isArray() devolve false — e aí os filtros seriam silenciosamente
     // ignorados, devolvendo a base inteira. Passar por JSON sempre resolve.
+    // O campo JSON do PocketBase chega como []byte (array de números), não como
+    // objeto: JSON.stringify produziria "[123,34,...]". Aqui decodificamos os
+    // bytes (UTF-8) antes de interpretar.
+    const bytesParaTexto = (arr) => {
+      let s = ''
+      let i = 0
+      while (i < arr.length) {
+        const b = arr[i]
+        if (b < 0x80) {
+          s += String.fromCharCode(b)
+          i += 1
+        } else if (b >= 0xc0 && b < 0xe0 && i + 1 < arr.length) {
+          s += String.fromCharCode(((b & 0x1f) << 6) | (arr[i + 1] & 0x3f))
+          i += 2
+        } else if (b >= 0xe0 && b < 0xf0 && i + 2 < arr.length) {
+          s += String.fromCharCode(
+            ((b & 0x0f) << 12) | ((arr[i + 1] & 0x3f) << 6) | (arr[i + 2] & 0x3f),
+          )
+          i += 3
+        } else if (b >= 0xf0 && i + 3 < arr.length) {
+          const cp =
+            ((b & 0x07) << 18) |
+            ((arr[i + 1] & 0x3f) << 12) |
+            ((arr[i + 2] & 0x3f) << 6) |
+            (arr[i + 3] & 0x3f)
+          const off = cp - 0x10000
+          s += String.fromCharCode(0xd800 + (off >> 10), 0xdc00 + (off & 0x3ff))
+          i += 4
+        } else {
+          i += 1
+        }
+      }
+      return s
+    }
+
     const normalizar = (obj) => {
-      if (!obj) return {}
+      if (obj === null || obj === undefined || obj === '') return {}
       try {
+        // []byte vindo do Go
+        if (Array.isArray(obj)) {
+          if (obj.length === 0) return {}
+          let soNumeros = true
+          for (let i = 0; i < obj.length; i++) {
+            if (typeof obj[i] !== 'number') {
+              soNumeros = false
+              break
+            }
+          }
+          if (!soNumeros) return {}
+          return JSON.parse(bytesParaTexto(obj))
+        }
+        if (typeof obj === 'string') return JSON.parse(obj)
         return JSON.parse(JSON.stringify(obj))
       } catch (_) {
         return {}
@@ -401,8 +450,34 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
       if (segId) {
         try {
           const seg = $app.findRecordById('segments', segId)
-          // JSON do PocketBase vem como objeto Go: normaliza por JSON.stringify
-          segFilters = JSON.parse(JSON.stringify(seg.get('filters') || {}))
+          // O campo JSON chega como []byte — decodifica os bytes UTF-8.
+          const bruto = seg.get('filters')
+          if (Array.isArray(bruto) && bruto.length > 0 && typeof bruto[0] === 'number') {
+            let s = ''
+            let i = 0
+            while (i < bruto.length) {
+              const b = bruto[i]
+              if (b < 0x80) {
+                s += String.fromCharCode(b)
+                i += 1
+              } else if (b >= 0xc0 && b < 0xe0 && i + 1 < bruto.length) {
+                s += String.fromCharCode(((b & 0x1f) << 6) | (bruto[i + 1] & 0x3f))
+                i += 2
+              } else if (b >= 0xe0 && b < 0xf0 && i + 2 < bruto.length) {
+                s += String.fromCharCode(
+                  ((b & 0x0f) << 12) | ((bruto[i + 1] & 0x3f) << 6) | (bruto[i + 2] & 0x3f),
+                )
+                i += 3
+              } else {
+                i += 1
+              }
+            }
+            segFilters = JSON.parse(s)
+          } else if (typeof bruto === 'string') {
+            segFilters = JSON.parse(bruto)
+          } else {
+            segFilters = JSON.parse(JSON.stringify(bruto || {}))
+          }
         } catch (_) {
           segFilters = {}
         }
