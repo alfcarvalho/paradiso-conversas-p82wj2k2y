@@ -451,3 +451,101 @@
     animation: spotlight 2s ease forwards;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   PONTE DE CORES DA MARCA VÍNCULO
+   ---------------------------------------------------------------------------
+   As telas (menu lateral, listas, chat) ainda declaram cores fixas do template
+   direto no markup, como `bg-[#0B1F33]`. São classes de valor arbitrário do
+   Tailwind, então trocar a escala no tailwind.config.ts não as alcança.
+
+   Este bloco fica FORA do @layer utilities e usa !important de propósito: as
+   classes utilitárias geradas pelo Tailwind vêm depois e, sem !important, a
+   ponte perde na cascata (foi o que aconteceu na primeira tentativa).
+
+   O navy do template virou verde-petróleo mantendo a profundidade:
+     #0B1F33 (fundo do rail)      -> #062E32
+     #081726 / #081827            -> #041D20
+     #0E243A / #102438 / #142D45  -> #083F44
+     #132A42 / #122A42 / #1E3A59  -> #0A454B
+     #1A334F / #1A3755            -> #0F727B
+     #E5E9F0 (linhas)             -> #DDE8E9
+     #F8FAFC (fundo claro)        -> #F6FAFB
+     #C7EDE6 (verde claro)        -> #B2F0F5
+
+   Pode ser removido quando as telas migrarem para os tokens semânticos
+   (ink-900, ink-800, ink-line, hairline, paper).
+   --------------------------------------------------------------------------- */
+.bg-\[\#0B1F33\],
+.bg-\[\#0b1f33\] {
+  background-color: #062e32 !important;
+}
+.bg-\[\#081726\],
+.bg-\[\#081827\] {
+  background-color: #041d20 !important;
+}
+.bg-\[\#0E243A\],
+.bg-\[\#0e243a\],
+.bg-\[\#102438\],
+.bg-\[\#142D45\],
+.bg-\[\#142d45\] {
+  background-color: #083f44 !important;
+}
+.bg-\[\#132A42\],
+.bg-\[\#132a42\],
+.bg-\[\#122A42\],
+.bg-\[\#122a42\],
+.bg-\[\#1E3A59\],
+.bg-\[\#1e3a59\] {
+  background-color: #0a454b !important;
+}
+.bg-\[\#1A334F\],
+.bg-\[\#1a334f\],
+.bg-\[\#1A3755\],
+.bg-\[\#1a3755\] {
+  background-color: #0f727b !important;
+}
+.bg-\[\#E5E9F0\],
+.bg-\[\#e5e9f0\] {
+  background-color: #dde8e9 !important;
+}
+.bg-\[\#F8FAFC\],
+.bg-\[\#f8fafc\] {
+  background-color: #f6fafb !important;
+}
+.bg-\[\#C7EDE6\],
+.bg-\[\#c7ede6\] {
+  background-color: #b2f0f5 !important;
+}
+
+.border-\[\#1E3A59\],
+.border-\[\#1e3a59\],
+.border-\[\#132A42\],
+.border-\[\#132a42\],
+.border-\[\#122A42\],
+.border-\[\#122a42\] {
+  border-color: #0a454b !important;
+}
+.border-\[\#E5E9F0\],
+.border-\[\#e5e9f0\] {
+  border-color: #dde8e9 !important;
+}
+.border-\[\#C7EDE6\],
+.border-\[\#c7ede6\] {
+  border-color: #b2f0f5 !important;
+}
+
+.text-\[\#0B1F33\],
+.text-\[\#0b1f33\] {
+  color: #062e32 !important;
+}
+
+.hover\:bg-\[\#132A42\]:hover,
+.hover\:bg-\[\#132a42\]:hover,
+.hover\:bg-\[\#1E3A59\]:hover {
+  background-color: #0f727b !important;
+}
+.hover\:bg-\[\#1A334F\]:hover,
+.hover\:bg-\[\#1a334f\]:hover {
+  background-color: #0f727b !important;
+}
