@@ -209,7 +209,7 @@ export const Dashboard: React.FC = () => {
               Ciclo Completo de Relacionamento Escolar
             </span>
           </div>
-          <h1 className="text-xl font-bold tracking-tight">Nexo CRM — 3 Pilares Integrados</h1>
+          <h1 className="text-xl font-bold tracking-tight">Vínculo — 3 Pilares Integrados</h1>
           <p className="text-xs text-slate-300 max-w-2xl">
             Acompanhamento contínuo da captação de novas famílias, janela prioritária de rematrícula
             e programa de fidelização & indicações.

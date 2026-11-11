@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { GraduationCap, Sparkles, Building2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { teamService } from '@/services/crm'
+import { VinculoMark } from '@/components/VinculoBrand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -46,8 +46,8 @@ export const CreateTeam: React.FC = () => {
     <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border border-slate-100">
         <div className="text-center space-y-2 mb-8">
-          <div className="w-14 h-14 rounded-2xl bg-teal-600 flex items-center justify-center text-white mx-auto shadow-lg shadow-teal-900/30">
-            <GraduationCap className="w-8 h-8" />
+          <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center mx-auto shadow-lg shadow-slate-900/10">
+            <VinculoMark size={34} />
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
             Configure sua Escola
@@ -65,7 +65,7 @@ export const CreateTeam: React.FC = () => {
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ex: Colégio Horizonte"
+              placeholder="Ex: Escola Jardim das Acácias"
               required
               className="h-10 text-sm"
               autoFocus

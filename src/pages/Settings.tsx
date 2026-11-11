@@ -140,7 +140,7 @@ export const Settings: React.FC = () => {
   const [testingRdSend, setTestingRdSend] = useState(false)
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState(
-    'Olá! Mensagem de teste enviada pelo Nexo CRM via RD Station Conversas.',
+    'Olá! Mensagem de teste enviada pelo Vínculo via RD Station Conversas.',
   )
 
   // Tab 6: RD Contacts Download & Import (Histórico)
