@@ -137,15 +137,19 @@ routerAdd('POST', '/backend/v1/segments/resolve', (e) => {
       }
     }
 
-    if (segmentId && !f) {
+    // A segmentação salva manda: se veio segment_id, os filtros dela é que valem.
+    // (antes, um `filters` vazio vindo do cliente bloqueava a leitura da segmentação
+    //  e a base inteira era devolvida)
+    if (segmentId) {
       try {
         const seg = $app.findRecordById('segments', segmentId)
         f = normalizar(seg.get('filters'))
       } catch (_) {
-        f = {}
+        f = normalizar(f)
       }
+    } else {
+      f = normalizar(f)
     }
-    f = normalizar(f)
 
     const tagIds = Array.isArray(f.tags) ? f.tags : []
     const walletIds = Array.isArray(f.wallets) ? f.wallets : []
