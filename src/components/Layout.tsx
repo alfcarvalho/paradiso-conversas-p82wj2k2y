@@ -530,7 +530,7 @@ export const Layout: React.FC = () => {
                       className="w-full h-full object-contain p-1 rounded-2xl bg-white"
                     />
                   ) : (
-                    <VinculoMark size={30} variant="branco" />
+                    <VinculoMark size={28} variant="branco" />
                   )}
                   {/* Subtle school switcher badge */}
                   <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#081726] border border-[#1E3A59] text-[9px] flex items-center justify-center text-teal-300 group-hover:text-white transition-colors">
