@@ -449,6 +449,25 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         .replace(/^[ \t]*[-*][ \t]+/gm, '• ')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
+
+      // Aviso obrigatório de IA só quando a mensagem traz valor em R$.
+      // A IA às vezes cola o aviso em respostas que não têm número nenhum.
+      const AVISO =
+        'Esta é uma simulação realizada por IA; os valores deverão ser confirmados com a secretaria no momento do fechamento da matrícula.'
+      const temValor = /R\$\s*[\d.]/.test(reply)
+      const temAviso = reply.indexOf('simulação realizada por IA') !== -1
+
+      if (temAviso && !temValor) {
+        // Remove o aviso (com a formatação que vier) de respostas sem valores
+        reply = reply
+          .replace(/\n*\**\s*Esta é uma simulação realizada por IA[^\n]*/gi, '')
+          .replace(/\s*Esta é uma simulação realizada por IA[\s\S]*$/i, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      } else if (temValor && !temAviso) {
+        // Garante o aviso quando há valor e a IA esqueceu
+        reply = reply + '\n\n' + AVISO
+      }
     }
 
     // -------------------------------------------------------------------
