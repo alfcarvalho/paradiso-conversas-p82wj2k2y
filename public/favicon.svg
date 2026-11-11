@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48" width="64" height="48" role="img" aria-label="Vínculo">
+  <!--
+    Marca do Vínculo: dois traços que se curvam um para o outro e se encontram
+    embaixo, formando um "v". Um lado é a escola (verde), o outro é a família
+    (âmbar) — a marca é o encontro entre os dois.
+    Legível até 16px: só dois traços grossos, cantos arredondados, sem detalhe.
+  -->
+  <rect width="64" height="48" fill="none"/>
+  <path
+    d="M15 9 C15 20, 19 27, 32 34"
+    fill="none"
+    stroke="#0F766E"
+    stroke-width="7"
+    stroke-linecap="round"
+  />
+  <path
+    d="M49 9 C49 20, 45 27, 32 34"
+    fill="none"
+    stroke="#D97706"
+    stroke-width="7"
+    stroke-linecap="round"
+  />
+</svg>

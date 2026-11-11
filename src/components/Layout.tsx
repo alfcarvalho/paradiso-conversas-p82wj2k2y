@@ -38,6 +38,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
 import { NexoAssistant } from '@/components/NexoAssistant'
+import { VinculoMark } from '@/components/VinculoBrand'
 import { getInitials } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { ROLE_INFO, type Notification, type UserRole } from '@/types/crm'
@@ -517,9 +518,11 @@ export const Layout: React.FC = () => {
                 <button
                   type="button"
                   className="group relative flex items-center justify-center w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 text-white shadow-md shadow-teal-950/40 hover:shadow-teal-500/20 hover:scale-105 active:scale-95 transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F33]"
-                  title={team?.name || 'Nexo CRM'}
+                  title={team?.name || 'Vínculo'}
                   aria-label="Menu da Escola"
                 >
+                  {/* Logo da escola, se a escola enviou um. Sem logo, a marca
+                      do Vínculo (dois traços que se encontram) em vez do "N". */}
                   {logoUrl ? (
                     <img
                       src={logoUrl}
@@ -527,7 +530,7 @@ export const Layout: React.FC = () => {
                       className="w-full h-full object-contain p-1 rounded-2xl bg-white"
                     />
                   ) : (
-                    <span className="font-black text-xl tracking-wider select-none">N</span>
+                    <VinculoMark size={30} variant="branco" />
                   )}
                   {/* Subtle school switcher badge */}
                   <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#081726] border border-[#1E3A59] text-[9px] flex items-center justify-center text-teal-300 group-hover:text-white transition-colors">
@@ -548,7 +551,7 @@ export const Layout: React.FC = () => {
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="font-bold text-xs text-white block truncate">
-                        {team?.name || 'Nexo CRM Escolar'}
+                        {team?.name || 'Vínculo'}
                       </span>
                       <span className="text-[10px] text-teal-300 block truncate font-medium">
                         {roleBadge.label}
@@ -783,12 +786,12 @@ export const Layout: React.FC = () => {
                       className="w-full h-full object-contain p-1 rounded-xl bg-white"
                     />
                   ) : (
-                    'N'
+                    <VinculoMark size={26} variant="branco" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <SheetTitle className="font-bold text-sm text-white tracking-tight truncate leading-tight">
-                    {team?.name || 'Nexo CRM Escolar'}
+                    {team?.name || 'Vínculo'}
                   </SheetTitle>
                   <span className="text-[11px] text-teal-400 font-semibold flex items-center gap-1.5 mt-0.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse" />
@@ -937,7 +940,7 @@ export const Layout: React.FC = () => {
 
               <div className="flex items-center gap-2.5">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  {team?.name || 'Nexo CRM'}
+                  {team?.name || 'Vínculo'}
                 </span>
                 <span className="text-slate-300 hidden sm:inline">•</span>
                 <span

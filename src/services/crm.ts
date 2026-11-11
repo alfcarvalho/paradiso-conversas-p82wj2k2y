@@ -1548,7 +1548,7 @@ export const agentService = {
       },
     )
     const payload = await res.json()
-    if (!res.ok) throw new Error(payload?.error || 'Erro ao falar com o Assistente Nexo')
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao falar com o Assistente Vínculo')
     return payload as { reply: string; timestamp: string }
   },
 }

@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { CheckCircle2, AlertTriangle, User, Lock, Mail, ArrowRight, Shield } from 'lucide-react'
 import { invitationService } from '@/services/crm'
 import { useAuth } from '@/context/AuthContext'
+import { VinculoMark } from '@/components/VinculoBrand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -137,10 +138,10 @@ export const AcceptInvite: React.FC = () => {
       <div className="bg-white rounded-2xl p-8 max-w-[430px] w-full shadow-2xl border border-slate-100 relative">
         {/* Top Logo */}
         <div className="flex items-center justify-center gap-2.5 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-teal-400 flex items-center justify-center shadow-md">
-            <span className="text-white font-black text-xl">N</span>
+          <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-sm">
+            <VinculoMark size={26} />
           </div>
-          <span className="text-lg font-bold text-slate-900 tracking-tight">Nexo CRM</span>
+          <span className="text-lg font-bold text-slate-900 tracking-tight">Vínculo</span>
         </div>
 
         <div className="text-center mb-6">

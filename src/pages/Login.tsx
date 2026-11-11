@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { authService, getPocketBaseFileUrl } from '@/services/crm'
 import { useAuth } from '@/context/AuthContext'
+import { VinculoMark } from '@/components/VinculoBrand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -49,7 +50,7 @@ export const Login: React.FC = () => {
         await authService.register(email.trim(), password, password, name.trim())
         toast({
           title: 'Conta criada com sucesso!',
-          description: 'Bem-vindo ao Nexo CRM.',
+          description: 'Bem-vindo ao Vínculo.',
         })
       } else {
         await authService.login(email.trim(), password)
@@ -90,16 +91,16 @@ export const Login: React.FC = () => {
                 />
               </div>
             ) : (
-              <div className="w-12 h-12 rounded-2xl bg-teal-600 flex items-center justify-center text-white font-black text-2xl shadow-lg shadow-teal-900/40">
-                N
+              <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center shadow-lg shadow-teal-900/40">
+                <VinculoMark size={32} variant="branco" />
               </div>
             )}
             <div>
               <span className="font-extrabold text-xl tracking-tight text-white block">
-                {team?.name || 'Nexo CRM Escolar'}
+                {team?.name || 'Vínculo'}
               </span>
               <span className="text-xs text-teal-400 font-semibold tracking-wider uppercase">
-                Plataforma de Matrículas & Relacionamento
+                Relacionamento Escolar
               </span>
             </div>
           </div>
@@ -132,7 +133,7 @@ export const Login: React.FC = () => {
         </div>
 
         <div className="relative z-10 text-xs text-slate-400 border-t border-slate-800/60 pt-4 flex items-center justify-between">
-          <span>© {new Date().getFullYear()} Nexo CRM Escolar</span>
+          <span>© {new Date().getFullYear()} Vínculo</span>
           <span>Suporte & Segurança LGPD</span>
         </div>
       </div>
@@ -147,13 +148,11 @@ export const Login: React.FC = () => {
                 <img src={logoUrl} alt="Escola" className="w-full h-full object-contain" />
               </div>
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold text-xl shadow-xs">
-                N
+              <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
+                <VinculoMark size={26} />
               </div>
             )}
-            <span className="font-bold text-lg text-slate-900">
-              {team?.name || 'Nexo CRM Escolar'}
-            </span>
+            <span className="font-bold text-lg text-slate-900">{team?.name || 'Vínculo'}</span>
           </div>
 
           <Card className="border-slate-200/80 shadow-md rounded-2xl bg-white">

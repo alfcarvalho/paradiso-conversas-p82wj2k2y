@@ -64,9 +64,7 @@ export const NexoAssistant: React.FC = () => {
       const initialGreeting: MessageItem = {
         id: 'welcome-init',
         role: 'assistant',
-        content: `Olá, ${user?.name?.split(' ')[0] || 'Coordenador(a)'}! 💛 Sou o **Assistente Nexo**, seu co-piloto de inteligência artificial.
-
-Como posso te apoiar agora? Você pode consultar métricas do funil, tirar dúvidas sobre a escola ou me pedir para cadastrar uma nova família por texto.`,
+        content: `Olá, ${user?.name?.split(' ')[0] || 'Coordenador(a)'}! 💛 Sou o **Assistente Vínculo**, seu co-piloto de inteligência artificial.  Como posso te apoiar agora? Você pode consultar métricas do funil, tirar dúvidas sobre a escola ou me pedir para cadastrar uma nova família por texto.`,
         created_at: new Date().toISOString(),
       }
       setMessages([initialGreeting])
@@ -150,7 +148,7 @@ Como posso te apoiar agora? Você pode consultar métricas do funil, tirar dúvi
         mother_name: dealData.mother_name || '',
         contact_phone: dealData.contact_phone || '',
         origin: dealData.origin || 'indicacao',
-        notes: dealData.notes || 'Cadastrado pelo Assistente Nexo AI',
+        notes: dealData.notes || 'Cadastrado pelo Assistente Vínculo',
         owner: user.id,
       })
 
@@ -205,13 +203,13 @@ Como posso te apoiar agora? Você pode consultar métricas do funil, tirar dúvi
         {!isOpen && (
           <div className="hidden sm:flex items-center gap-2 bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-full border border-teal-200/80 shadow-lg text-xs font-semibold text-slate-800 animate-in fade-in slide-in-from-right-4 duration-300">
             <Sparkles className="w-3.5 h-3.5 text-teal-600 animate-spin-slow" />
-            <span>Assistente Nexo</span>
+            <span>Assistente Vínculo</span>
           </div>
         )}
 
         <button
           onClick={() => setIsOpen(!isOpen)}
-          aria-label="Abrir Assistente Nexo"
+          aria-label="Abrir Assistente Vínculo"
           className="relative group w-14 h-14 rounded-2xl bg-gradient-to-tr from-teal-600 via-teal-500 to-emerald-500 text-white shadow-xl shadow-teal-700/30 hover:scale-105 active:scale-95 flex items-center justify-center transition-all duration-200 border-2 border-white/20"
         >
           {isOpen ? (
@@ -239,7 +237,7 @@ Como posso te apoiar agora? Você pode consultar métricas do funil, tirar dúvi
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="font-bold text-sm tracking-tight">Assistente Nexo</h3>
+                  <h3 className="font-bold text-sm tracking-tight">Assistente Vínculo</h3>
                   <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-teal-500/30 text-teal-300 font-bold uppercase tracking-wider">
                     IA Ativa
                   </span>
