@@ -28,6 +28,7 @@ import TemplateMessages from '@/pages/TemplateMessages'
 import Segments from '@/pages/Segments'
 import Campaigns from '@/pages/Campaigns'
 import Marketing from '@/pages/Marketing'
+import Contacts from '@/pages/Contacts'
 import NotFound from '@/pages/NotFound'
 
 /**
@@ -140,6 +141,14 @@ export function App() {
               element={
                 <AreaGuard area="conversas">
                   <WhatsAppSimulator />
+                </AreaGuard>
+              }
+            />
+            <Route
+              path="/contatos"
+              element={
+                <AreaGuard area="conversas">
+                  <Contacts />
                 </AreaGuard>
               }
             />

@@ -278,6 +278,13 @@ export const Layout: React.FC = () => {
       // Aqui ficam só os complementos de quem atende.
       items: [
         {
+          to: '/contatos',
+          label: 'Contatos',
+          icon: Users2,
+          visible: canViewConversations,
+          description: 'Toda a base da escola — buscar e iniciar conversa',
+        },
+        {
           to: '/followups',
           label: 'Retornos pendentes',
           icon: CalendarCheck2,
