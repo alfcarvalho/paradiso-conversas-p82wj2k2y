@@ -160,21 +160,19 @@ export const teamService = {
     name: string,
     description?: string,
   ): Promise<{ team: Team; membership: TeamMember }> {
-    // 1. Create team
-    const team = await pb.collection('teams').create<Team>({
-      name,
-      description: description || '',
-      creator: userId,
-      automations_enabled: true,
+    // Time + vínculo admin são criados pelo hook do backend: depois do
+    // isolamento por escola (migração 0032), a criação direta é negada porque
+    // o vínculo ainda não existe no momento do create.
+    const res = await pb.send<{
+      team: { id: string; name: string }
+      membership: { id: string; role: string }
+    }>('/backend/v1/teams/create', {
+      method: 'POST',
+      body: { name, description: description || '' },
     })
 
-    // 2. Create admin membership
-    const membership = await pb.collection('team_members').create<TeamMember>({
-      team: team.id,
-      user: userId,
-      role: 'admin',
-      status: 'active',
-    })
+    const team = { ...res.team } as Team
+    const membership = { ...res.membership } as unknown as TeamMember
 
     // 3. Create default school pipeline stages
     const defaultStages = [
@@ -303,9 +301,31 @@ export const invitationService = {
     })
   },
   async getByToken(token: string): Promise<Invitation> {
-    return await pb.collection('invitations').getFirstListItem<Invitation>(`token = '${token}'`, {
-      expand: 'team,invited_by',
-    })
+    // Lido pelo hook: quem aceita um convite ainda não é membro da escola, e a
+    // regra de acesso (migração 0032) exige vínculo ativo.
+    const res = await pb.send<{
+      id: string
+      email: string
+      role: UserRole
+      status: string
+      expires_at: string
+      team_name: string
+      invited_by_name: string
+    }>('/backend/v1/invites/read', { method: 'POST', body: { token } })
+
+    return {
+      id: res.id,
+      email: res.email,
+      role: res.role,
+      status: res.status,
+      expires_at: res.expires_at,
+      team: '',
+      token,
+      expand: {
+        team: { id: '', name: res.team_name } as Team,
+        invited_by: { id: '', name: res.invited_by_name } as User,
+      },
+    } as unknown as Invitation
   },
   async revokeInvitation(id: string): Promise<Invitation> {
     return await pb.collection('invitations').update<Invitation>(id, { status: 'revoked' })
@@ -316,50 +336,31 @@ export const invitationService = {
     email: string,
     password: string,
   ): Promise<{ user: User; teamId: string }> {
-    const inv = await pb
-      .collection('invitations')
-      .getOne<Invitation>(invitationId, { expand: 'team' })
-    if (inv.status !== 'pending') {
-      throw new Error('Este convite não está mais pendente.')
-    }
-    if (new Date(inv.expires_at) < new Date()) {
-      throw new Error('Este convite expirou.')
-    }
+    // Tudo pelo hook: quem aceita ainda não é membro, e as regras de acesso
+    // (migração 0032) passaram a exigir vínculo ativo para ler convite e
+    // criar/atualizar o próprio vínculo.
+    const res = await pb.send<{
+      success: boolean
+      user_id: string
+      team_id: string
+      role: string
+      token: string
+    }>('/backend/v1/invites/accept', {
+      method: 'POST',
+      body: { token: invitationId, name, password },
+    })
 
-    let userRecord: User
+    if (!res.success) throw new Error('Não foi possível aceitar o convite.')
+
+    // Entra já autenticado, com o token devolvido pelo hook.
+    if (res.token) {
+      pb.authStore.save(res.token, null)
+    }
     try {
-      userRecord = await pb.collection('users').getFirstListItem<User>(`email = '${email}'`)
-    } catch (_) {
-      userRecord = await pb.collection('users').create<User>({
-        email,
-        password,
-        passwordConfirm: password,
-        name,
-      })
-    }
+      await pb.collection('users').authRefresh()
+    } catch (_) {}
 
-    await pb.collection('users').authWithPassword(email, password)
-
-    try {
-      const existingMember = await pb
-        .collection('team_members')
-        .getFirstListItem<TeamMember>(`team = '${inv.team}' && user = '${userRecord.id}'`)
-      await pb.collection('team_members').update(existingMember.id, {
-        role: inv.role,
-        status: 'active',
-      })
-    } catch (_) {
-      await pb.collection('team_members').create({
-        team: inv.team,
-        user: userRecord.id,
-        role: inv.role,
-        status: 'active',
-      })
-    }
-
-    await pb.collection('invitations').update(inv.id, { status: 'accepted' })
-
-    return { user: userRecord, teamId: inv.team }
+    return { user: { id: res.user_id, email, name } as User, teamId: res.team_id }
   },
 }
 
