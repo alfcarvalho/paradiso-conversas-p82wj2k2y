@@ -125,6 +125,9 @@ routerAdd('POST', '/backend/v1/contacts/import-batch', (e) => {
     const teamId = (body.team_id || '').trim()
     const walletName = (body.wallet_name || '').trim()
     const contatos = Array.isArray(body.contacts) ? body.contacts : []
+    // update_only: enriquece só quem já está no funil, sem criar contato novo.
+    // Usado para trazer etiquetas de um relatório mais completo sem inflar a base.
+    const somenteAtualizar = body.update_only === true
 
     if (!teamId) return e.badRequestError('team_id é obrigatório')
     if (contatos.length === 0) return e.badRequestError('contacts está vazio')
@@ -193,6 +196,7 @@ routerAdd('POST', '/backend/v1/contacts/import-batch', (e) => {
     let criados = 0
     let atualizados = 0
     let semTelefone = 0
+    let ignorados = 0
     const erros = []
 
     // ---------------- laço de importação ----------------
@@ -265,6 +269,9 @@ routerAdd('POST', '/backend/v1/contacts/import-batch', (e) => {
           if (!jaExiste.getString('contact_email') && email) jaExiste.set('contact_email', email)
           $app.save(jaExiste)
           atualizados++
+        } else if (somenteAtualizar) {
+          // não cria: só enriquece quem já está no funil
+          ignorados++
         } else {
           const rec = new Record(dealsCol)
           rec.set('team', teamId)
@@ -336,6 +343,7 @@ routerAdd('POST', '/backend/v1/contacts/import-batch', (e) => {
       success: true,
       criados: criados,
       atualizados: atualizados,
+      ignorados: ignorados,
       sem_telefone: semTelefone,
       total_recebido: contatos.length,
       total_contatos_funil: dealsDepois.length,
