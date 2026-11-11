@@ -281,6 +281,13 @@ routerAdd('POST', '/backend/v1/segments/resolve', (e) => {
       success: true,
       count: contatos.length,
       sample: amostra,
+      _debug: {
+        recebeu_filters: JSON.stringify(body.filters || null),
+        recebeu_segment: segmentId || null,
+        filtros_usados: JSON.stringify(f),
+        tags: tagIds.length,
+        wallets: walletIds.length,
+      },
     })
   } catch (err) {
     console.log('segments/resolve erro:', err.message)
