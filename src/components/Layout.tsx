@@ -274,14 +274,9 @@ export const Layout: React.FC = () => {
       label: 'Conversas',
       icon: MessageSquare,
       visible: canViewConversations,
+      // A tela principal de atendimento fica no rail (1 clique).
+      // Aqui ficam só os complementos de quem atende.
       items: [
-        {
-          to: '/whatsapp',
-          label: 'Atendimento',
-          icon: MessageSquare,
-          visible: canViewConversations,
-          description: 'Conversas do WhatsApp com as famílias',
-        },
         {
           to: '/followups',
           label: 'Retornos pendentes',
