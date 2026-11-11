@@ -330,19 +330,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
     }
 
+    // Já falaram de visita?
+    const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
+    const diaDaSemana = /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower)
+    const horaCitada = /(as |às |hora|manha|manhã|tarde|\d{1,2}h)/.test(lower)
+
     // Informar o preço só quando a VISITA JÁ ESTIVER AGENDADA
     // (a família escolheu dia/horário) OU quando já insistiu (2º pedido em diante).
     // Ter recebido a apresentação, o vídeo ou o convite NÃO libera o preço.
     const visitaAgendada =
-      etapa === 'visita_agendada' ||
-      (falaDeVisita &&
-        /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower) &&
-        /(as |às |hora|manha|manhã|tarde|\d{1,2}h)/.test(lower))
+      etapa === 'visita_agendada' || (falaDeVisita && diaDaSemana && horaCitada)
 
     const podeInformarPreco = visitaAgendada || priceAsks >= 2
-
-    // Já falaram de visita?
-    const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
 
     // Lead vinculado
     let dealId = conv ? conv.getString('deal') : ''
@@ -636,11 +635,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       else if (etapa === 'novo') novaEtapa = 'apresentado'
 
       // Visita confirmada: a família disse dia e horário
-      try {
-        const diaSemana = /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower)
-        const horario = /(as |às |hora|manha|manhã|tarde|\d{1,2}h)/.test(lower)
-        if (falaDeVisita && diaSemana && horario) novaEtapa = 'visita_agendada'
-      } catch (_) {}
+      if (falaDeVisita && diaDaSemana && horaCitada) novaEtapa = 'visita_agendada'
 
       conv.set('journey_stage', novaEtapa)
     } catch (errJourney) {
