@@ -122,18 +122,30 @@ routerAdd('POST', '/backend/v1/segments/resolve', (e) => {
     }
 
     // filtros: explícitos ou os da segmentação salva
-    let f = body.filters
+    let f = body.filters || null
     let segmentId = (body.segment_id || '').trim()
-    if (segmentId && !f) {
-      const seg = $app.findRecordById('segments', segmentId)
-      let raw = seg.get('filters')
+
+    // Normaliza: campo JSON do PocketBase pode chegar como objeto do Go, no qual
+    // Array.isArray() devolve false — e aí os filtros seriam silenciosamente
+    // ignorados, devolvendo a base inteira. Passar por JSON sempre resolve.
+    const normalizar = (obj) => {
+      if (!obj) return {}
       try {
-        f = typeof raw === 'string' ? JSON.parse(raw) : raw
+        return JSON.parse(JSON.stringify(obj))
+      } catch (_) {
+        return {}
+      }
+    }
+
+    if (segmentId && !f) {
+      try {
+        const seg = $app.findRecordById('segments', segmentId)
+        f = normalizar(seg.get('filters'))
       } catch (_) {
         f = {}
       }
     }
-    if (!f) f = {}
+    f = normalizar(f)
 
     const tagIds = Array.isArray(f.tags) ? f.tags : []
     const walletIds = Array.isArray(f.wallets) ? f.wallets : []
@@ -378,9 +390,11 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
       if (segId) {
         try {
           const seg = $app.findRecordById('segments', segId)
-          const raw = seg.get('filters')
-          segFilters = typeof raw === 'string' ? JSON.parse(raw) : raw || {}
-        } catch (_) {}
+          // JSON do PocketBase vem como objeto Go: normaliza por JSON.stringify
+          segFilters = JSON.parse(JSON.stringify(seg.get('filters') || {}))
+        } catch (_) {
+          segFilters = {}
+        }
       }
 
       const tagIds = Array.isArray(segFilters.tags) ? segFilters.tags : []
