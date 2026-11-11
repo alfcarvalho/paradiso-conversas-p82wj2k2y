@@ -335,9 +335,6 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     // Já falaram de visita?
     const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
-    const jaTemVisita = /visita|visitar|conhecer|agendar/.test(
-      (deal && deal.getString('notes')) || '',
-    )
 
     // Lead vinculado
     let dealId = conv ? conv.getString('deal') : ''
@@ -614,10 +611,12 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       else if (enviouVideoAgora || videoEnviado) novaEtapa = 'apresentado'
       else if (etapa === 'novo') novaEtapa = 'apresentado'
 
-      // Visita confirmada: a família disse dia/horário
-      if (jaTemVisita || /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower))
-        if (falaDeVisita && /(as |às |hora|manha|manhã|tarde)/.test(lower))
-          novaEtapa = 'visita_agendada'
+      // Visita confirmada: a família disse dia e horário
+      try {
+        const diaSemana = /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower)
+        const horario = /(as |às |hora|manha|manhã|tarde|\d{1,2}h)/.test(lower)
+        if (falaDeVisita && diaSemana && horario) novaEtapa = 'visita_agendada'
+      } catch (_) {}
 
       conv.set('journey_stage', novaEtapa)
     } catch (errJourney) {
