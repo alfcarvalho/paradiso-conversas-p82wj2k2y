@@ -330,10 +330,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
     }
 
-    // Informar o preço só quando a família JÁ RECEBEU o convite da visita
-    // (visitaOfertada) OU quando já insistiu (2º pedido em diante).
-    // Só ter recebido a apresentação/vídeo NÃO libera o preço.
-    const podeInformarPreco = visitaOfertada || priceAsks >= 2
+    // Informar o preço só quando a VISITA JÁ ESTIVER AGENDADA
+    // (a família escolheu dia/horário) OU quando já insistiu (2º pedido em diante).
+    // Ter recebido a apresentação, o vídeo ou o convite NÃO libera o preço.
+    const visitaAgendada =
+      etapa === 'visita_agendada' ||
+      (falaDeVisita &&
+        /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower) &&
+        /(as |às |hora|manha|manhã|tarde|\d{1,2}h)/.test(lower))
+
+    const podeInformarPreco = visitaAgendada || priceAsks >= 2
 
     // Já falaram de visita?
     const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
