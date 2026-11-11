@@ -26,6 +26,11 @@ interface AuthContextType {
   canManageSettingsAndTeam: boolean
   canManageKnowledgeBase: boolean
   canConfigureAutomations: boolean
+  // Áreas do sistema (navegação simplificada em 4 blocos)
+  canViewConversations: boolean
+  canViewCRM: boolean
+  canViewMarketing: boolean
+  canViewDirection: boolean
   refreshAuth: () => Promise<void>
   refreshFollowupsCount: () => Promise<void>
   switchTeam: (teamId: string) => Promise<void>
@@ -54,6 +59,10 @@ const AuthContext = createContext<AuthContextType>({
   canManageSettingsAndTeam: false,
   canManageKnowledgeBase: false,
   canConfigureAutomations: false,
+  canViewConversations: false,
+  canViewCRM: false,
+  canViewMarketing: false,
+  canViewDirection: false,
   refreshAuth: async () => {},
   refreshFollowupsCount: async () => {},
   switchTeam: async () => {},
@@ -194,6 +203,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canManageKnowledgeBase = role === 'admin'
   const canConfigureAutomations = role === 'admin'
 
+  // ---------------------------------------------------------------------
+  // ÁREAS DO SISTEMA — navegação simplificada em 4 blocos
+  //
+  //  Conversas  : quem atende. É o único bloco da maioria das funcionárias.
+  //  CRM        : funil de vendas, famílias, alunos, matrículas.
+  //  Marketing  : captação, campanhas, conteúdo, relatórios de mídia.
+  //  Direção    : visão geral, relatórios, financeiro, configurações.
+  //
+  // A Direção (admin) vê tudo. Secretaria vê Conversas + CRM.
+  // Coordenação vê Conversas + CRM (leitura) + Direção (relatórios).
+  // Financeiro vê Direção (financeiro) + CRM (leitura).
+  // Atendente (member) vê apenas Conversas.
+  // ---------------------------------------------------------------------
+  const canViewConversations =
+    role === 'admin' || role === 'secretaria' || role === 'coordenador' || role === 'member'
+
+  const canViewCRM =
+    role === 'admin' || role === 'secretaria' || role === 'coordenador' || role === 'financeiro'
+
+  const canViewMarketing = role === 'admin' || role === 'secretaria' || role === 'coordenador'
+
+  const canViewDirection = role === 'admin' || role === 'coordenador' || role === 'financeiro'
+
   return (
     <AuthContext.Provider
       value={{
@@ -218,6 +250,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canManageSettingsAndTeam,
         canManageKnowledgeBase,
         canConfigureAutomations,
+        canViewConversations,
+        canViewCRM,
+        canViewMarketing,
+        canViewDirection,
         refreshAuth,
         refreshFollowupsCount,
         switchTeam,

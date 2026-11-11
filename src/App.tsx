@@ -27,6 +27,7 @@ import Wallets from '@/pages/Wallets'
 import TemplateMessages from '@/pages/TemplateMessages'
 import Segments from '@/pages/Segments'
 import Campaigns from '@/pages/Campaigns'
+import Marketing from '@/pages/Marketing'
 import NotFound from '@/pages/NotFound'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -95,6 +96,7 @@ export function App() {
             <Route path="/templates" element={<TemplateMessages />} />
             <Route path="/segmentacoes" element={<Segments />} />
             <Route path="/campanhas" element={<Campaigns />} />
+            <Route path="/marketing" element={<Marketing />} />
             <Route path="/alunos" element={<Students />} />
             <Route path="/rematricula" element={<Rematricula />} />
             <Route path="/importacao" element={<Importation />} />

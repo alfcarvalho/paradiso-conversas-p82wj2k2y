@@ -22,6 +22,7 @@ import {
   MessageSquareText,
   Filter as FilterIcon,
   Send,
+  Megaphone,
   Upload,
   LogOut,
   Bell,
@@ -84,6 +85,10 @@ export const Layout: React.FC = () => {
     canManageKnowledgeBase,
     canConfigureAutomations,
     canEditPipeline,
+    canViewConversations,
+    canViewCRM,
+    canViewMarketing,
+    canViewDirection,
   } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -224,44 +229,30 @@ export const Layout: React.FC = () => {
   const roleKey = (role || 'member') as UserRole
   const roleBadge = ROLE_INFO[roleKey] || ROLE_INFO.member
 
-  // 1. Itens DIRETO NO RAIL (sem menu suspenso):
-  // Painel, Pipeline, Negócios, Central WhatsApp e Follow-ups (mantendo o badge âmbar pulsante)
+  // 1. Itens DIRETO NO RAIL — no máximo 3, para a navegação ficar simples.
+  // Conversas é o item principal: é o que quase todas as funcionárias usam.
   const directRailItems: NavItemConfig[] = [
     {
-      to: '/dashboard',
-      label: 'Painel',
-      icon: LayoutDashboard,
-      visible: true,
-      description: 'Métricas gerais e conversão',
+      to: '/whatsapp',
+      label: 'Conversas',
+      icon: MessageSquare,
+      badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
+      visible: canViewConversations,
+      description: 'Atendimento no WhatsApp com as famílias',
     },
     {
       to: '/pipeline',
-      label: 'Pipeline',
+      label: 'Funil de vendas',
       icon: Kanban,
-      visible: true,
-      description: 'Funil de matrículas visual',
+      visible: canViewCRM,
+      description: 'Etapas da matrícula, do primeiro contato ao fechamento',
     },
     {
-      to: '/familias',
-      label: 'Negócios',
-      icon: Users2,
-      visible: true,
-      description: 'Lista completa de negócios e famílias',
-    },
-    {
-      to: '/whatsapp',
-      label: 'Central WhatsApp',
-      icon: MessageSquare,
-      visible: canViewAssignedWhatsApp,
-      description: 'Atendimento e conversas com responsáveis',
-    },
-    {
-      to: '/followups',
-      label: 'Follow-ups',
-      icon: CalendarCheck2,
-      badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
-      visible: true,
-      description: 'Tarefas e retornos pendentes',
+      to: '/dashboard',
+      label: 'Visão geral',
+      icon: LayoutDashboard,
+      visible: canViewDirection,
+      description: 'Números da escola num só lugar',
     },
   ]
 
@@ -271,191 +262,210 @@ export const Layout: React.FC = () => {
   // - WhatsApp: Central WhatsApp, Automações
   // - Gestão: Painel, Relatórios, Rematrícula, Fidelização, Base de Conhecimento
   // - Configuração: Equipe, Configurações (só admin)
+  // ---------------------------------------------------------------------
+  // 4 ÁREAS DO SISTEMA — a navegação inteira cabe aqui.
+  // Antes eram 5 grupos com 21 itens; agora são 4 grupos com o essencial,
+  // e cada perfil vê só o que precisa.
+  // ---------------------------------------------------------------------
   const navGroups: NavGroupConfig[] = [
+    // ---------------- CONVERSAS ----------------
     {
-      id: 'pessoas',
-      label: 'Pessoas',
-      icon: GraduationCap,
-      visible: true,
+      id: 'conversas',
+      label: 'Conversas',
+      icon: MessageSquare,
+      visible: canViewConversations,
       items: [
+        {
+          to: '/whatsapp',
+          label: 'Atendimento',
+          icon: MessageSquare,
+          visible: canViewConversations,
+          description: 'Conversas do WhatsApp com as famílias',
+        },
+        {
+          to: '/followups',
+          label: 'Retornos pendentes',
+          icon: CalendarCheck2,
+          badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
+          visible: canViewConversations,
+          description: 'Quem ficou de responder e ainda não respondeu',
+        },
+        {
+          to: '/templates',
+          label: 'Mensagens prontas',
+          icon: MessageSquareText,
+          visible: canViewConversations,
+          description: 'Textos aprovados para enviar às famílias',
+        },
+      ],
+    },
+
+    // ---------------- CRM / FUNIL ----------------
+    {
+      id: 'crm',
+      label: 'CRM e Funil',
+      icon: Briefcase,
+      visible: canViewCRM,
+      items: [
+        {
+          to: '/pipeline',
+          label: 'Funil de vendas',
+          icon: Kanban,
+          visible: canViewCRM,
+          description: 'Etapas da matrícula em quadro visual',
+        },
+        {
+          to: '/familias',
+          label: 'Famílias',
+          icon: Users2,
+          visible: canViewCRM,
+          description: 'Todos os contatos e negócios em aberto',
+        },
         {
           to: '/alunos',
           label: 'Alunos',
           icon: GraduationCap,
-          visible: true,
-          description: 'Cadastro geral de matriculados e alunos',
+          visible: canViewCRM,
+          description: 'Matriculados, série e turma',
         },
         {
-          to: '/familias-fundadoras',
-          label: 'Famílias Fundadoras',
-          icon: Crown,
-          visible: true,
-          description: 'Gestão dos embaixadores fundadores',
-        },
-        {
-          to: '/aniversarios',
-          label: 'Aniversários',
-          icon: Cake,
-          visible: true,
-          description: 'Calendário de aniversariantes e felicitações',
+          to: '/rematricula',
+          label: 'Rematrícula',
+          icon: FileCheck2,
+          visible: canViewCRM,
+          description: 'Renovação dos alunos atuais',
         },
         {
           to: '/etiquetas',
           label: 'Etiquetas',
           icon: Tags,
-          visible: true,
-          description: 'Etiquetas dos contatos por turma, plano e situação',
+          visible: canViewCRM,
+          description: 'Marcações por turma, plano e situação',
         },
         {
           to: '/carteiras',
           label: 'Carteiras',
           icon: WalletIcon,
-          visible: true,
-          description: 'Carteiras de clientes com responsável e expediente',
-        },
-      ],
-    },
-    {
-      id: 'captacao',
-      label: 'Captação',
-      icon: Briefcase,
-      visible: true,
-      items: [
-        {
-          to: '/pipeline',
-          label: 'Pipeline',
-          icon: Kanban,
-          visible: true,
-          description: 'Funil kanban das etapas de matrícula',
-        },
-        {
-          to: '/familias',
-          label: 'Negócios',
-          icon: Users2,
-          visible: true,
-          description: 'Oportunidades e famílias em atendimento',
+          visible: canViewCRM,
+          description: 'Grupos de contatos por responsável',
         },
         {
           to: '/importacao',
-          label: 'Importação',
+          label: 'Importar contatos',
           icon: Upload,
           visible: canEditPipeline,
-          description: 'Planilhas CSV e importação de leads',
+          description: 'Trazer planilhas de contatos',
         },
       ],
     },
+
+    // ---------------- MARKETING ----------------
     {
-      id: 'whatsapp-group',
-      label: 'WhatsApp',
-      icon: MessageSquare,
-      visible: canViewAssignedWhatsApp || canConfigureAutomations,
+      id: 'marketing',
+      label: 'Marketing',
+      icon: Megaphone,
+      visible: canViewMarketing,
       items: [
         {
-          to: '/whatsapp',
-          label: 'Central WhatsApp',
-          icon: MessageSquare,
-          visible: canViewAssignedWhatsApp,
-          description: 'Atendimento multicanal e conversas ao vivo',
+          to: '/marketing',
+          label: 'Ações de marketing',
+          icon: Megaphone,
+          visible: canViewMarketing,
+          description: 'Posts, anúncios, páginas e automações',
+        },
+        {
+          to: '/segmentacoes',
+          label: 'Públicos',
+          icon: FilterIcon,
+          visible: canViewMarketing,
+          description: 'Grupos de contatos por etiqueta e região',
+        },
+        {
+          to: '/campanhas',
+          label: 'Campanhas',
+          icon: Send,
+          visible: canViewMarketing,
+          description: 'Disparo de mensagem para um público',
+        },
+        {
+          to: '/fidelizacao',
+          label: 'Indicações',
+          icon: HeartHandshake,
+          visible: canViewMarketing,
+          description: 'Famílias que trouxeram outras famílias',
+        },
+        {
+          to: '/aniversarios',
+          label: 'Aniversários',
+          icon: Cake,
+          visible: canViewMarketing,
+          description: 'Datas para mensagem de carinho',
+        },
+      ],
+    },
+
+    // ---------------- DIREÇÃO ----------------
+    {
+      id: 'direcao',
+      label: 'Direção',
+      icon: BarChart3,
+      visible: canViewDirection,
+      items: [
+        {
+          to: '/dashboard',
+          label: 'Visão geral',
+          icon: LayoutDashboard,
+          visible: canViewDirection,
+          description: 'Números da escola num só lugar',
+        },
+        {
+          to: '/relatorios',
+          label: 'Relatórios',
+          icon: BarChart3,
+          visible: canViewDirection,
+          description: 'Conversão, canais e desempenho',
+        },
+        {
+          to: '/familias-fundadoras',
+          label: 'Famílias fundadoras',
+          icon: Crown,
+          visible: canViewDirection,
+          description: 'Embaixadores e condições especiais',
         },
         {
           to: '/agentes',
           label: 'Agentes IA',
           icon: Bot,
           visible: canConfigureAutomations,
-          description: 'Agentes inteligentes e regras de habilidades',
+          description: 'Como o atendimento automático responde',
         },
         {
           to: '/automacoes',
           label: 'Automações',
           icon: Zap,
           visible: canConfigureAutomations,
-          description: 'Disparos automáticos e cadências de WhatsApp',
-        },
-        {
-          to: '/templates',
-          label: 'Templates',
-          icon: MessageSquareText,
-          visible: true,
-          description: 'Mensagens aprovadas na Meta para disparo',
-        },
-        {
-          to: '/segmentacoes',
-          label: 'Segmentações',
-          icon: FilterIcon,
-          visible: true,
-          description: 'Filtros salvos por etiqueta, carteira e região',
-        },
-        {
-          to: '/campanhas',
-          label: 'Campanhas',
-          icon: Send,
-          visible: true,
-          description: 'Disparo de template para uma segmentação',
-        },
-      ],
-    },
-    {
-      id: 'gestao',
-      label: 'Gestão',
-      icon: BarChart3,
-      visible: true,
-      items: [
-        {
-          to: '/dashboard',
-          label: 'Painel',
-          icon: LayoutDashboard,
-          visible: true,
-          description: 'Visão executiva e metas de matrículas',
-        },
-        {
-          to: '/relatorios',
-          label: 'Relatórios',
-          icon: BarChart3,
-          visible: true,
-          description: 'Taxas de conversão, canais e desempenho',
-        },
-        {
-          to: '/rematricula',
-          label: 'Rematrícula',
-          icon: FileCheck2,
-          visible: true,
-          description: 'Campanha de renovação e retenção de alunos',
-        },
-        {
-          to: '/fidelizacao',
-          label: 'Fidelização',
-          icon: HeartHandshake,
-          visible: true,
-          description: 'Indicações de famílias e fidelidade',
+          description: 'Disparos e cadências automáticas',
         },
         {
           to: '/knowledge-base',
-          label: 'Base de Conhecimento',
+          label: 'Base de conhecimento',
           icon: BookOpen,
           visible: canManageKnowledgeBase,
-          description: 'Perguntas frequentes e manual da escola',
+          description: 'O que o bot e a equipe podem responder',
         },
-      ],
-    },
-    {
-      id: 'configuracao',
-      label: 'Configuração',
-      icon: Sliders,
-      visible: true,
-      items: [
         {
           to: '/equipe',
-          label: 'Equipe',
+          label: 'Equipe e acessos',
           icon: Users,
-          visible: true,
-          description: 'Membros, papéis e convites de acesso',
+          visible: canManageSettingsAndTeam,
+          description: 'Funcionárias, perfis e permissões',
         },
         {
           to: '/configuracoes',
           label: 'Configurações',
           icon: SettingsIcon,
-          visible: canManageSettingsAndTeam, // Apenas administradores
-          description: 'Parâmetros da escola, etapas e WhatsApp',
+          visible: canManageSettingsAndTeam,
+          description: 'Escola, etapas do funil e WhatsApp',
         },
       ],
     },
