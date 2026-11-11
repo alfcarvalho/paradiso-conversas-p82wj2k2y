@@ -408,7 +408,11 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
         }
       } catch (_) {}
     }
-    if (!token || !phoneNumberId) {
+    // No modo simulação não precisa de credencial: o objetivo é só mostrar
+    // quantos contatos seriam atingidos antes de qualquer envio real.
+    if (dryRun) {
+      // segue para montar os destinatários
+    } else if (!token || !phoneNumberId) {
       return e.json(400, {
         success: false,
         code: 'META_CREDENTIALS_NOT_CONFIGURED',
