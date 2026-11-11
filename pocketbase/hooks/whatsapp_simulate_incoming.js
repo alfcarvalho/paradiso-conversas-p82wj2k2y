@@ -330,8 +330,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
     }
 
-    // Informar o preço só depois de apresentar + convidar, ou se insistir (2ª vez)
-    const podeInformarPreco = jaApresentou && (visitaOfertada || priceAsks >= 2)
+    // Informar o preço só quando a família JÁ RECEBEU o convite da visita
+    // (visitaOfertada) OU quando já insistiu (2º pedido em diante).
+    // Só ter recebido a apresentação/vídeo NÃO libera o preço.
+    const podeInformarPreco = visitaOfertada || priceAsks >= 2
 
     // Já falaram de visita?
     const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
@@ -461,13 +463,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       let regraPreco = ''
       if (pedePreco && !podeInformarPreco) {
         regraPreco =
-          '\n\nATENCAO: a familia perguntou o valor agora. Esta e a primeira vez que ela pergunta. ' +
-          'NAO informe numero de mensalidade nesta resposta. Em vez disso: apresente a escola e os diferenciais ' +
-          'em 2 linhas, envie o video, convide para a visita e diga que na visita a secretaria apresenta as condicoes com calma. ' +
-          'Nao diga que nao pode informar.'
+          '\n\nREGRA DURA SOBRE PRECO: a familia pediu valor, mas ainda NAO recebeu o convite da visita. ' +
+          'E PROIBIDO escrever qualquer numero de mensalidade, qualquer valor em reais e qualquer percentual de desconto nesta resposta. ' +
+          'Nao escreva a palavra R$ em nenhuma hipotese. ' +
+          'Em vez disso, responda assim: (1) duas linhas com os diferenciais da escola ligados ao que a familia contou; ' +
+          '(2) o link do video; (3) o convite para a visita com dois horarios concretos; ' +
+          '(4) uma pergunta curta. ' +
+          'Se a familia perguntou o preco, diga apenas que na visita a secretaria apresenta as condicoes com calma e que voce ja vai adiantar tudo o que ela precisa saber.'
       } else if (pedePreco && podeInformarPreco) {
         regraPreco =
-          '\n\nATENCAO: a familia ja recebeu a apresentacao e o convite. Agora SIM informe o valor, ' +
+          '\n\nATENCAO: a familia ja recebeu o convite da visita. Agora SIM informe o valor, ' +
           'seguindo a tabela e o padrao de simulacao, com o aviso de IA.'
       }
 
@@ -553,6 +558,19 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         .replace(/^[ \t]*[-*][ \t]+/gm, '• ')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
+
+      // Trava de segurança: se o preço ainda não podia ser informado,
+      // remove qualquer valor em reais que a IA tenha escrito por conta própria.
+      if (pedePreco && !podeInformarPreco) {
+        reply = reply
+          .replace(/R\$\s*[\d.,]+(\s*(mil|reais))?/gi, '')
+          .replace(/\d{1,3}(\.\d{3})*,\d{2}/g, '')
+          .replace(/\(\s*\)/g, '')
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/\s+([,.;!?])/g, '$1')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      }
 
       // Aviso obrigatório de IA só quando a mensagem traz valor em R$.
       // A IA às vezes cola o aviso em respostas que não têm número nenhum.
