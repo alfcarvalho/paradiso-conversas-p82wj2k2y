@@ -399,6 +399,71 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
 
     // -------------------------------------------------------------------
+    // 2b. Família JÁ MATRICULADA -> atendimento direto com a secretaria
+    //
+    // A escola separa os contatos em carteiras e etiquetas. Quem está em
+    // "Pais matriculados" (ou tem etiqueta de turma) já é da casa: não deve
+    // receber apresentação da escola, vídeo nem convite para visita.
+    // Aqui a conversa é marcada como human_takeover e o bot responde uma única
+    // vez, curta, avisando que a secretaria continua — identificando a turma.
+    // -------------------------------------------------------------------
+    let ehMatriculado = false
+    let turmaDoAluno = ''
+    let alunoNome = ''
+
+    // a) pela etiqueta "pais matriculados" no contato
+    if (deal) {
+      try {
+        const tagIds = deal.get('tags')
+        const lista = Array.isArray(tagIds) ? tagIds : []
+        for (let i = 0; i < lista.length; i++) {
+          try {
+            const tagRec = $app.findRecordById('tags', lista[i])
+            const nomeTag = (tagRec.getString('name') || '').toLowerCase()
+            if (nomeTag === 'pais matriculados') ehMatriculado = true
+            if (/infantil|ano\s*\(/.test(nomeTag)) turmaDoAluno = tagRec.getString('name')
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    // b) pela carteira "Pais matriculados"
+    if (deal && !ehMatriculado) {
+      try {
+        const walletId = deal.getString('wallet')
+        if (walletId) {
+          const w = $app.findRecordById('wallets', walletId)
+          if ((w.getString('name') || '').toLowerCase() === 'pais matriculados')
+            ehMatriculado = true
+        }
+      } catch (_) {}
+    }
+
+    // c) pela base de alunos (telefone do pai ou da mãe)
+    if (!ehMatriculado) {
+      try {
+        const alunos = $app.findRecordsByFilter('students', 'team = {:t}', '', 2000, 0, {
+          t: teamId,
+        })
+        for (let i = 0; i < alunos.length; i++) {
+          const al = alunos[i]
+          const telPai = phoneKey(al.getString('father_phone'))
+          const telMae = phoneKey(al.getString('mother_phone'))
+          if ((telPai && telPai === inputKey) || (telMae && telMae === inputKey)) {
+            ehMatriculado = true
+            alunoNome = al.getString('full_name')
+            turmaDoAluno = al.getString('grade') || ''
+            const turmaExtra = al.getString('class')
+            if (turmaExtra) turmaDoAluno = turmaDoAluno + ' · ' + turmaExtra
+            const turno = al.getString('shift')
+            if (turno) turmaDoAluno = turmaDoAluno + ' (' + turno + ')'
+            break
+          }
+        }
+      } catch (_) {}
+    }
+
+    // -------------------------------------------------------------------
     // 3. Gatilhos de transferência para humano
     // -------------------------------------------------------------------
     const askHuman =
@@ -417,9 +482,15 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         lower,
       )
 
-    const needsHandoff = askHuman || negative || wantsOffTable
+    // Família já matriculada tem prioridade: nunca passa pelo bot comercial
+    const needsHandoff = ehMatriculado || askHuman || negative || wantsOffTable
     let handoffReason = ''
-    if (askHuman) handoffReason = 'Família pediu para falar com uma pessoa da secretaria'
+    if (ehMatriculado)
+      handoffReason =
+        'Família já matriculada' +
+        (turmaDoAluno ? ' (' + turmaDoAluno + ')' : '') +
+        ' — atendimento direto com a secretaria'
+    else if (askHuman) handoffReason = 'Família pediu para falar com uma pessoa da secretaria'
     else if (negative) handoffReason = 'Família demonstrou insatisfação — atendimento prioritário'
     else if (wantsOffTable)
       handoffReason =
@@ -432,7 +503,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     const firstName = familyName ? familyName.replace(/^Fam[íi]lia\s+/i, '').split(' ')[0] : ''
 
     if (needsHandoff) {
-      if (askHuman) {
+      if (ehMatriculado) {
+        reply =
+          'Oi! Você já é da nossa família Paradiso 💛 ' +
+          'Já encaminhei para a secretaria, que continua o atendimento por aqui mesmo' +
+          (turmaDoAluno ? ' — anotei ' + turmaDoAluno + '.' : '.') +
+          ' Se preferir, pode falar direto com a gente pelo (61) 9 9888-0026.'
+      } else if (askHuman) {
         reply =
           'Claro! Já chamei a secretaria para continuar o atendimento com você. ' +
           'Eles respondem por aqui mesmo, tá bom? 💛'
