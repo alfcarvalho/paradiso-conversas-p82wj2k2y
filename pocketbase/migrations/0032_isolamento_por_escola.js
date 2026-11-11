@@ -82,7 +82,7 @@ migrate(
       try {
         col = app.findCollectionByNameOrId(nome)
       } catch (_) {
-        continue
+        col = null
       }
       if (!col) continue
 
@@ -97,6 +97,15 @@ migrate(
         col.updateRule = admin
         col.deleteRule = admin
         app.save(col)
+        continue
+      }
+
+      // Só aplica a regra por `team` se a coleção REALMENTE tem esse campo.
+      // Sem esta checagem, coleções sem team quebram a migração inteira com
+      // "failed to resolve field team".
+      const temTeam = col.fields.getByName('team') !== null
+      if (!temTeam) {
+        console.log('seguranca: ' + nome + ' nao tem campo team, pulando')
         continue
       }
 

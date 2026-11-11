@@ -358,7 +358,9 @@ export const invitationService = {
     }
     try {
       await pb.collection('users').authRefresh()
-    } catch (_) {}
+    } catch {
+      // segue com o token salvo; o app recarrega o estado na próxima tela
+    }
 
     return { user: { id: res.user_id, email, name } as User, teamId: res.team_id }
   },
