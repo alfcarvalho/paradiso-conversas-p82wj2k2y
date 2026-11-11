@@ -342,7 +342,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // ela costuma responder assim, sem repetir a palavra "visita".
     const visitaAgendada = etapa === 'visita_agendada' || (diaDaSemana && horaCitada)
 
-    const podeInformarPreco = visitaAgendada || priceAsks >= 2
+    // A família já viu números nesta conversa? Então ela pode continuar vendo —
+    // travamos só o PRIMEIRO contato com o preço, não a conversa inteira.
+    let viuValorAntes = false
+    for (let i = 0; i < history.length; i++) {
+      const h = history[i]
+      if (h && h.sender === 'bot' && h.text && /R\$\s*[\d.]/.test(h.text)) {
+        viuValorAntes = true
+        break
+      }
+    }
+
+    const podeInformarPreco = visitaAgendada || priceAsks >= 2 || viuValorAntes
 
     // Lead vinculado
     let dealId = conv ? conv.getString('deal') : ''
@@ -441,6 +452,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       const displayName = body.contact_name || body.profile_name || ''
       const greeting = firstName ? 'A família já é conhecida: ' + firstName + '.' : ''
 
+      // A família falou de família fundadora? (regra 1.1 do manual)
+      const falouFundadora = /fundadora/.test(lower)
+      const regraFundadora = falouFundadora
+        ? 'A família CITOU família fundadora. Pode falar do benefício, mas confirme a categoria (A 15%, B 10% ou C 5%) antes de simular.'
+        : 'A família NAO citou família fundadora. E PROIBIDO mencionar, sugerir, oferecer ou perguntar sobre desconto de família fundadora ' +
+          'nesta resposta e em qualquer outra. Ao falar de descontos, cite APENAS pontualidade (5%), antecipação de anuidade (12%/10%) e desconto progressivo de irmãos.'
+
+      // Link do vídeo: só inclui se ainda não foi enviado
+      const linkVideo = videoEnviado
+        ? 'O video JA foi enviado nesta conversa. NAO repita o link do video.'
+        : 'Inclua o link do video de apresentacao exatamente assim: ' + VIDEO_URL
+
       const systemPrompt =
         agentPurpose +
         '\n\n' +
@@ -452,6 +475,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         '- Nunca invente valores, datas ou condições. Use só o que está na base abaixo.\n' +
         '- Se a informação não estiver na base, diga que vai confirmar com a secretaria.\n' +
         '- Objetivo da conversa: levar a família a agendar uma visita.\n' +
+        '- NUNCA invente links. O único link de video permitido é ' +
+        VIDEO_URL +
+        ' e o de agendamento é ' +
+        VISITA_URL +
+        '. Qualquer outro link e proibido.\n' +
+        '- NUNCA diga que o video foi enviado se voce nao colou o link dele nesta mensagem.\n' +
+        '- ' +
+        regraFundadora +
+        '\n' +
+        '- ' +
+        linkVideo +
+        '\n' +
         (greeting ? '- ' + greeting + '\n' : '')
 
       // Estado da jornada, para a IA saber de onde retomar
@@ -564,6 +599,36 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         .replace(/^[ \t]*[-*][ \t]+/gm, '• ')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
+
+      // ---------------------------------------------------------------
+      // ANTI-ALUCINAÇÃO DE LINKS
+      // A IA inventa URLs de vídeo ("youtu.be/ExemploVideo", "example.com").
+      // Só sobrevivem as URLs oficiais; qualquer outra é removida.
+      // ---------------------------------------------------------------
+      const urlsPermitidas = [VIDEO_URL, VISITA_URL, 'escolaparadiso.com.br']
+      try {
+        const achadas = reply.match(/https?:\/\/[^\s)\]]+/g) || []
+        for (let i = 0; i < achadas.length; i++) {
+          const u = achadas[i]
+          let ok = false
+          for (let p = 0; p < urlsPermitidas.length; p++) {
+            if (u.indexOf(urlsPermitidas[p]) !== -1) {
+              ok = true
+              break
+            }
+          }
+          if (!ok) {
+            reply = reply.split(u).join('')
+          }
+        }
+        reply = reply
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/[ \t]+([,.;!?])/g, '$1')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      } catch (errUrl) {
+        console.log('anti-alucinação de URL:', errUrl.message)
+      }
 
       // Trava de segurança: se o preço ainda não podia ser informado,
       // remove qualquer valor em reais que a IA tenha escrito por conta própria.
