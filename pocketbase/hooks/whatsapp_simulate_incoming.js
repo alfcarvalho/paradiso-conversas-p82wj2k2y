@@ -338,8 +338,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // Informar o preço só quando a VISITA JÁ ESTIVER AGENDADA
     // (a família escolheu dia/horário) OU quando já insistiu (2º pedido em diante).
     // Ter recebido a apresentação, o vídeo ou o convite NÃO libera o preço.
-    const visitaAgendada =
-      etapa === 'visita_agendada' || (falaDeVisita && diaDaSemana && horaCitada)
+    // Basta a família citar dia da semana + horário ("quarta às 10h") —
+    // ela costuma responder assim, sem repetir a palavra "visita".
+    const visitaAgendada = etapa === 'visita_agendada' || (diaDaSemana && horaCitada)
 
     const podeInformarPreco = visitaAgendada || priceAsks >= 2
 
@@ -635,7 +636,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       else if (etapa === 'novo') novaEtapa = 'apresentado'
 
       // Visita confirmada: a família disse dia e horário
-      if (falaDeVisita && diaDaSemana && horaCitada) novaEtapa = 'visita_agendada'
+      if (diaDaSemana && horaCitada) novaEtapa = 'visita_agendada'
 
       conv.set('journey_stage', novaEtapa)
     } catch (errJourney) {
