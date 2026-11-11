@@ -355,6 +355,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     const podeInformarPreco = visitaAgendada || priceAsks >= 2 || viuValorAntes
 
+    // Rematrícula: a família já é da casa. NÃO convidar para visita nem
+    // perguntar se quer conhecer a escola — ela já conhece.
+    const ehRematricula =
+      /rematric|rematrícul|rematricula|ja sou aluno|já sou aluno|meu filho estuda|minha filha estuda|sou mae de aluno|sou mãe de aluno|aluno do|aluna do|veteran/.test(
+        lower,
+      ) || etapa === 'rematricula'
+
     // Lead vinculado
     let dealId = conv ? conv.getString('deal') : ''
     let dealOwner = ''
@@ -517,8 +524,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           'seguindo a tabela e o padrao de simulacao, com o aviso de IA.'
       }
 
+      // Rematrícula: nada de vídeo, nada de convite para visita.
       let regraVideo = ''
-      if (!videoEnviado) {
+      if (ehRematricula) {
+        regraVideo =
+          '\n\nREMATRICULA: NAO envie video, NAO apresente a escola, NAO convide para visita. ' +
+          'A familia ja e da casa. Va direto a prazos, valores, condicoes e documentos.'
+      } else if (!videoEnviado) {
         regraVideo =
           '\n\nVIDEO: inclua o link do video de apresentacao da escola no fim da mensagem, assim: ' +
           'Veja um pouco da nossa escola: ' +
@@ -526,7 +538,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
 
       let regraVisita = ''
-      if (!visitaOfertada || falaDeVisita) {
+      if (ehRematricula) {
+        regraVisita =
+          '\n\nNAO convide para visita e NAO pergunte se a familia quer conhecer a escola — ela ja conhece.'
+      } else if (!visitaOfertada || falaDeVisita) {
         regraVisita =
           '\n\nVISITA: convide para conhecer a escola e proponha dois horarios concretos. ' +
           'O link de agendamento, se precisar, e este: ' +
