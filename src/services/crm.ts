@@ -23,6 +23,8 @@ import type {
   AutomationLog,
   Student,
   SchoolGrade,
+  Tag,
+  Wallet,
   SchoolClass,
   AgentAuditLog,
   UserRole,
@@ -1937,6 +1939,52 @@ export const birthdaysService = {
       onProgress?.(processed, birthdaysList.length)
     }
     return { success, skipped, errors }
+  },
+}
+
+// --- ETIQUETAS ---
+export const tagsService = {
+  async getByTeam(teamId: string): Promise<Tag[]> {
+    return await pb.collection('tags').getFullList<Tag>({
+      filter: `team = '${teamId}'`,
+      sort: 'name',
+    })
+  },
+  async create(data: Partial<Tag>): Promise<Tag> {
+    return await pb.collection('tags').create<Tag>(data)
+  },
+  async update(id: string, data: Partial<Tag>): Promise<Tag> {
+    return await pb.collection('tags').update<Tag>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('tags').delete(id)
+  },
+  /** Recalcula clients_count de cada etiqueta a partir dos contatos reais. */
+  async recount(teamId: string): Promise<Record<string, number>> {
+    const res = await pb.send<{ counts: Record<string, number> }>('/backend/v1/contacts/recount', {
+      method: 'POST',
+      body: { team_id: teamId },
+    })
+    return res.counts || {}
+  },
+}
+
+// --- CARTEIRAS ---
+export const walletsService = {
+  async getByTeam(teamId: string): Promise<Wallet[]> {
+    return await pb.collection('wallets').getFullList<Wallet>({
+      filter: `team = '${teamId}'`,
+      sort: 'code,name',
+    })
+  },
+  async create(data: Partial<Wallet>): Promise<Wallet> {
+    return await pb.collection('wallets').create<Wallet>(data)
+  },
+  async update(id: string, data: Partial<Wallet>): Promise<Wallet> {
+    return await pb.collection('wallets').update<Wallet>(id, data)
+  },
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('wallets').delete(id)
   },
 }
 

@@ -22,6 +22,8 @@ import Importation from '@/pages/Importation'
 import Students from '@/pages/Students'
 import FoundingFamilies from '@/pages/FoundingFamilies'
 import Birthdays from '@/pages/Birthdays'
+import TagsPage from '@/pages/Tags'
+import Wallets from '@/pages/Wallets'
 import NotFound from '@/pages/NotFound'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -85,6 +87,8 @@ export function App() {
             <Route path="/followups" element={<Followups />} />
             <Route path="/familias-fundadoras" element={<FoundingFamilies />} />
             <Route path="/aniversarios" element={<Birthdays />} />
+            <Route path="/etiquetas" element={<TagsPage />} />
+            <Route path="/carteiras" element={<Wallets />} />
             <Route path="/alunos" element={<Students />} />
             <Route path="/rematricula" element={<Rematricula />} />
             <Route path="/importacao" element={<Importation />} />

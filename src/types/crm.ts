@@ -96,6 +96,10 @@ export interface Deal extends RecordModel {
   origin?: LeadOrigin
   referred_by?: string
 
+  // Segmentação (espelha o RD Station Conversas)
+  tags?: string[]
+  wallet?: string
+
   expand?: {
     stage?: PipelineStage
     owner?: User
@@ -502,6 +506,40 @@ export const FOUNDING_FAMILY_DISCOUNTS: Record<
 }
 
 // --- ANIVERSÁRIOS ---
+export interface Tag extends RecordModel {
+  team: string
+  name: string
+  description?: string
+  color?: string
+  created_by_name?: string
+  updated_by_name?: string
+  clients_count?: number
+  expand?: {
+    team?: Team
+  }
+}
+
+export interface WalletBusinessDay {
+  enabled: boolean
+  open: string
+  close: string
+  all_day: boolean
+}
+
+export interface Wallet extends RecordModel {
+  team: string
+  name: string
+  responsible?: string
+  employees?: string
+  code?: string
+  business_hours?: Record<string, WalletBusinessDay>
+  waiting_queue?: number
+  clients_count?: number
+  expand?: {
+    team?: Team
+  }
+}
+
 export interface BirthdayRecord extends RecordModel {
   team: string
   person_name: string
