@@ -684,6 +684,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     history.push({ sender: 'family', text: message, timestamp: nowIso })
     history.push({ sender: 'bot', text: reply, timestamp: new Date().toISOString() })
 
+    // Teto de segurança: o campo messages_history aceita no máximo 1 MB.
+    // Conversas longas estouravam esse limite e a resposta saía vazia.
+    // Mantém as últimas 60 mensagens (a IA só usa as 12 últimas de contexto).
+    if (history.length > 60) {
+      history = history.slice(history.length - 60)
+    }
+
     if (!conv) {
       const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
       conv = new Record(convCol)
