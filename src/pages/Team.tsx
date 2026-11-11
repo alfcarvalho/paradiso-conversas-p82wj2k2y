@@ -475,10 +475,13 @@ export const Team: React.FC = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin">Administrador</SelectItem>
-                    <SelectItem value="secretaria">Secretaria</SelectItem>
-                    <SelectItem value="financeiro">Financeiro</SelectItem>
-                    <SelectItem value="coordenador">Coordenador / Diretor</SelectItem>
+                    <SelectItem value="member">Atendente (só Conversas)</SelectItem>
+                    <SelectItem value="secretaria">
+                      Secretaria (Conversas + CRM + Marketing)
+                    </SelectItem>
+                    <SelectItem value="coordenador">Coordenação (supervisão de tudo)</SelectItem>
+                    <SelectItem value="financeiro">Financeiro (relatórios e leitura)</SelectItem>
+                    <SelectItem value="admin">Direção (acesso total)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -583,10 +586,13 @@ export const Team: React.FC = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin">Administrador (Total)</SelectItem>
-                    <SelectItem value="secretaria">Secretaria (Pipeline & Alunos)</SelectItem>
-                    <SelectItem value="financeiro">Financeiro (Leitura & Planos)</SelectItem>
-                    <SelectItem value="coordenador">Coordenador / Diretor (Supervisão)</SelectItem>
+                    <SelectItem value="member">Atendente (só Conversas)</SelectItem>
+                    <SelectItem value="secretaria">
+                      Secretaria (Conversas + CRM + Marketing)
+                    </SelectItem>
+                    <SelectItem value="coordenador">Coordenação (supervisão de tudo)</SelectItem>
+                    <SelectItem value="financeiro">Financeiro (relatórios e leitura)</SelectItem>
+                    <SelectItem value="admin">Direção (acesso total)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

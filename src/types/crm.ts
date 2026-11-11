@@ -773,33 +773,34 @@ export const ROLE_INFO: Record<
   { label: string; badgeColor: string; description: string }
 > = {
   admin: {
-    label: 'Administrador',
+    label: 'Direção',
     badgeColor: 'bg-teal-100 text-teal-800 border-teal-200',
     description:
-      'Acesso total. Gerencia equipe, vê todas as conversas do WhatsApp, automações, configurações e Base de Conhecimento.',
+      'Acesso a tudo: Conversas, CRM e Funil, Marketing e Direção (relatórios, equipe e configurações).',
   },
   secretaria: {
     label: 'Secretaria',
     badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
     description:
-      'Pipeline completo (criação/edição/movimentação), matrículas, rematrícula, documentação, gestão de alunos e relatórios.',
+      'Conversas, CRM e Funil (completo) e Marketing. Não vê configurações nem gestão de equipe.',
   },
   financeiro: {
     label: 'Financeiro',
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
     description:
-      'Leitura do pipeline e relatórios, acesso a planos e valores contratuais. Não acessa conversas do WhatsApp.',
+      'Direção (relatórios e financeiro) e CRM e Funil em leitura. Não acessa as conversas do WhatsApp.',
   },
   coordenador: {
-    label: 'Coordenador / Diretor',
+    label: 'Coordenação',
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
     description:
-      'Dashboard completo, visão 360° de famílias, relatórios e supervisão de todas as conversas do WhatsApp (somente leitura no pipeline).',
+      'Conversas (supervisão de todas), CRM e Funil, Marketing e Direção (relatórios). Não altera configurações.',
   },
   member: {
-    label: 'Consultor de Atendimento',
+    label: 'Atendente',
     badgeColor: 'bg-slate-100 text-slate-800 border-slate-200',
-    description: 'Atendimento comercial de leads e agendamento de visitas.',
+    description:
+      'Apenas Conversas: atende as famílias no WhatsApp, vê os retornos pendentes e usa as mensagens prontas.',
   },
 }
 
