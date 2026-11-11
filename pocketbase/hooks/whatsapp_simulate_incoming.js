@@ -289,6 +289,56 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
     const isFirstContact = familyMsgs === 0
 
+    // -------------------------------------------------------------------
+    // Jornada: apresentar → vídeo → visita → só então valores
+    // -------------------------------------------------------------------
+    const VIDEO_URL = 'https://www.facebook.com/reel/1110949175021977'
+    const VISITA_URL = 'https://calendar.app.google/11vQWHvHEu2J43MT8'
+
+    let etapa = 'novo'
+    let videoEnviado = false
+    let visitaOfertada = false
+    let priceAsks = 0
+
+    if (conv) {
+      try {
+        etapa = conv.getString('journey_stage') || 'novo'
+        videoEnviado = Boolean(conv.getString('video_sent_at'))
+        visitaOfertada = Boolean(conv.getString('visit_offered_at'))
+        priceAsks = conv.getInt('price_asks') || 0
+      } catch (_) {}
+    }
+
+    // A família está perguntando valor?
+    const pedePreco =
+      /(quanto|qual|qto|valor|valores|preco|preço|mensalidade|mensalidades|custa|custaria|investimento|quanto fica|quanto sai|tabela)/.test(
+        lower,
+      )
+
+    // Conta o pedido; 1ª vez apresenta, 2ª vez informa
+    if (pedePreco) priceAsks = priceAsks + 1
+
+    // Já houve apresentação nesta conversa?
+    let jaApresentou = videoEnviado || visitaOfertada || etapa !== 'novo'
+    if (!jaApresentou) {
+      for (let i = 0; i < history.length; i++) {
+        const h = history[i]
+        if (h && h.sender === 'bot' && h.text && h.text.indexOf('Educação Personalizada') !== -1) {
+          jaApresentou = true
+          break
+        }
+      }
+    }
+
+    // Informar o preço só depois de apresentar + convidar, ou se insistir (2ª vez)
+    const podeInformarPreco = jaApresentou && (visitaOfertada || priceAsks >= 2)
+
+    // Já falaram de visita?
+    const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
+    const jaTemVisita = /visita|visitar|conhecer|agendar/.test(
+      (deal && deal.getString('notes')) || '',
+    )
+
     // Lead vinculado
     let dealId = conv ? conv.getString('deal') : ''
     let dealOwner = ''
@@ -399,11 +449,68 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         '- Objetivo da conversa: levar a família a agendar uma visita.\n' +
         (greeting ? '- ' + greeting + '\n' : '')
 
+      // Estado da jornada, para a IA saber de onde retomar
+      let estadoJornada =
+        'ETAPA ATUAL: primeiro contato. A família ainda NAO recebeu apresentacao nem video.'
+      if (etapa !== 'novo' || jaApresentou) {
+        estadoJornada =
+          'ETAPA ATUAL: a escola JA foi apresentada.' +
+          (videoEnviado ? ' O video ja foi enviado.' : ' O video ainda NAO foi enviado.') +
+          (visitaOfertada
+            ? ' O convite para a visita ja foi feito.'
+            : ' A visita ainda NAO foi convidada.')
+      }
+
+      let regraPreco = ''
+      if (pedePreco && !podeInformarPreco) {
+        regraPreco =
+          '\n\nATENCAO: a familia perguntou o valor agora. Esta e a primeira vez que ela pergunta. ' +
+          'NAO informe numero de mensalidade nesta resposta. Em vez disso: apresente a escola e os diferenciais ' +
+          'em 2 linhas, envie o video, convide para a visita e diga que na visita a secretaria apresenta as condicoes com calma. ' +
+          'Nao diga que nao pode informar.'
+      } else if (pedePreco && podeInformarPreco) {
+        regraPreco =
+          '\n\nATENCAO: a familia ja recebeu a apresentacao e o convite. Agora SIM informe o valor, ' +
+          'seguindo a tabela e o padrao de simulacao, com o aviso de IA.'
+      }
+
+      let regraVideo = ''
+      if (!videoEnviado) {
+        regraVideo =
+          '\n\nVIDEO: inclua o link do video de apresentacao da escola no fim da mensagem, assim: ' +
+          'Veja um pouco da nossa escola: ' +
+          VIDEO_URL
+      }
+
+      let regraVisita = ''
+      if (!visitaOfertada || falaDeVisita) {
+        regraVisita =
+          '\n\nVISITA: convide para conhecer a escola e proponha dois horarios concretos. ' +
+          'O link de agendamento, se precisar, e este: ' +
+          VISITA_URL
+      }
+
       const userPrompt =
         'BASE DE CONHECIMENTO DA ESCOLA:' +
         kbText +
         (relevantQa ? '\n\nPERGUNTAS E RESPOSTAS PERTINENTES:\n' + relevantQa : '') +
         (allQa ? '\n\nOUTRAS PERGUNTAS FREQUENTES:\n' + allQa : '') +
+        '\n\n' +
+        estadoJornada +
+        regraPreco +
+        regraVideo +
+        regraVisita +
+        '\n\nDIFERENCIAIS PARA CITAR (escolha 2 ou 3, os que combinam com o que a familia contou): ' +
+        'educacao personalizada (cada crianca unica, com plano de aprendizagem individualizado) · ' +
+        'escola catolica fundada por familias, sob Sao Felipe Neri · ' +
+        'ingles diario em parceria com a Thomas Bilíngue · ' +
+        'psicomotricidade e atividade fisica diaria · ' +
+        'musica com repertorio classico e popular brasileiro · ' +
+        'programa de virtudes · ' +
+        'adoracao semanal · ' +
+        'turmas pequenas (ate 16 na Educacao Infantil e 22 no Fundamental) · ' +
+        'alimentacao saudavel · ' +
+        'preceptorias individuais com a familia.' +
         '\n\nCONVERSA ATÉ AGORA:\n' +
         convoText +
         '\n\nNOVA MENSAGEM DA FAMÍLIA' +
@@ -489,6 +596,33 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     conv.set('last_message_at', new Date().toISOString())
     conv.set('message_count', history.length)
     conv.set('messages_history', JSON.stringify(history))
+
+    // Atualiza o estágio da jornada
+    try {
+      const enviouVideoAgora = reply.indexOf(VIDEO_URL) !== -1
+      const ofertouVisitaAgora = /visita|agendar|conhecer/i.test(reply)
+      const informouPreco = /R\$\s*[\d.]/.test(reply)
+
+      if (enviouVideoAgora || videoEnviado) conv.set('video_sent_at', new Date().toISOString())
+      if ((ofertouVisitaAgora && !visitaOfertada) || visitaOfertada)
+        conv.set('visit_offered_at', new Date().toISOString())
+      if (pedePreco) conv.set('price_asks', priceAsks)
+
+      let novaEtapa = etapa
+      if (informouPreco) novaEtapa = 'valores'
+      else if (ofertouVisitaAgora || visitaOfertada) novaEtapa = 'visita_ofertada'
+      else if (enviouVideoAgora || videoEnviado) novaEtapa = 'apresentado'
+      else if (etapa === 'novo') novaEtapa = 'apresentado'
+
+      // Visita confirmada: a família disse dia/horário
+      if (jaTemVisita || /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower))
+        if (falaDeVisita && /(as |às |hora|manha|manhã|tarde)/.test(lower))
+          novaEtapa = 'visita_agendada'
+
+      conv.set('journey_stage', novaEtapa)
+    } catch (errJourney) {
+      console.log('jornada: erro ao gravar estágio:', errJourney.message)
+    }
     if (needsHandoff) {
       conv.set('status', 'human_takeover')
       conv.set('handoff_reason', handoffReason)
