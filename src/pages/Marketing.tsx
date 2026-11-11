@@ -84,6 +84,18 @@ interface MarketingItem {
   updated?: string
 }
 
+interface MetricRow {
+  id: string
+  source: 'facebook_page' | 'instagram' | 'meta_ads'
+  reference_id?: string
+  reference_name?: string
+  metric: string
+  value: number
+  unit?: string
+  period?: string
+  captured_at?: string
+}
+
 const TIPOS: {
   id: MarketingTipo
   label: string
@@ -161,6 +173,80 @@ export const Marketing: React.FC = () => {
   const [obs, setObs] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [confirmarExclusao, setConfirmarExclusao] = useState<MarketingItem | null>(null)
+
+  // Métricas reais vindas do Facebook / Meta Ads
+  const [metricas, setMetricas] = useState<MetricRow[]>([])
+  const [capturadoEm, setCapturadoEm] = useState('')
+  const [carregandoMetricas, setCarregandoMetricas] = useState(true)
+
+  const carregarMetricas = async () => {
+    if (!team) return
+    setCarregandoMetricas(true)
+    try {
+      const res = await pb.send<{
+        metrics: MetricRow[]
+        captured_at: string
+      }>('/backend/v1/marketing/current', {
+        method: 'GET',
+        query: { team_id: team.id, period: '28d' },
+      })
+      setMetricas(res.metrics || [])
+      setCapturadoEm(res.captured_at || '')
+    } catch {
+      setMetricas([])
+    } finally {
+      setCarregandoMetricas(false)
+    }
+  }
+
+  useEffect(() => {
+    carregarMetricas()
+  }, [team?.id])
+
+  const metrica = (source: string, nome: string): number => {
+    const m = metricas.find((x) => x.source === source && x.metric === nome)
+    return m ? m.value : 0
+  }
+
+  // Anúncios = agrupa as métricas do Meta Ads por campanha (reference_id)
+  const anuncios = useMemo(() => {
+    const porCampanha: Record<
+      string,
+      {
+        id: string
+        nome: string
+        spend: number
+        impressions: number
+        clicks: number
+        conversations: number
+        ctr: number
+      }
+    > = {}
+
+    for (const m of metricas) {
+      if (m.source !== 'meta_ads') continue
+      const key = m.reference_id || m.reference_name || 'sem-id'
+      if (!porCampanha[key]) {
+        porCampanha[key] = {
+          id: key,
+          nome: m.reference_name || 'Campanha',
+          spend: 0,
+          impressions: 0,
+          clicks: 0,
+          conversations: 0,
+          ctr: 0,
+        }
+      }
+      const c = porCampanha[key]
+      if (m.metric === 'spend') c.spend = m.value
+      else if (m.metric === 'impressions') c.impressions = m.value
+      else if (m.metric === 'clicks') c.clicks = m.value
+      else if (m.metric === 'conversations') c.conversations = m.value
+      else if (m.metric === 'ctr') c.ctr = m.value
+    }
+
+    return Object.values(porCampanha).sort((a, b) => b.spend - a.spend)
+  }, [metricas])
 
   const carregar = async () => {
     if (!team) return
@@ -390,6 +476,142 @@ export const Marketing: React.FC = () => {
           </div>
           <p className="text-[10px] text-violet-600 mt-0.5">investimento ÷ leads</p>
         </div>
+      </div>
+
+      {/* ---------- DADOS REAIS DO FACEBOOK / INSTAGRAM / META ADS ---------- */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-blue-600" />
+              Desempenho nas redes (últimos 28 dias)
+            </span>
+            {capturadoEm && (
+              <span className="text-[10px] text-slate-400">
+                Sincronizado do Facebook em {formatDateBR(capturadoEm)}
+              </span>
+            )}
+          </div>
+          <button
+            onClick={carregarMetricas}
+            className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 flex items-center gap-1"
+          >
+            <Loader2 className={`w-3 h-3 ${carregandoMetricas ? 'animate-spin' : ''}`} />
+            Atualizar
+          </button>
+        </div>
+
+        {carregandoMetricas ? (
+          <div className="py-10 text-center text-xs text-slate-400">
+            Buscando dados do Facebook…
+          </div>
+        ) : metricas.length === 0 ? (
+          <div className="py-10 px-6 text-center">
+            <p className="text-xs text-slate-500">
+              Nenhum dado sincronizado ainda. Peça ao Alfredo para sincronizar as métricas.
+            </p>
+          </div>
+        ) : (
+          <div className="p-4 space-y-4">
+            {/* Cards Facebook + Instagram */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-blue-200/70 bg-blue-50/30 p-3">
+                <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wider">
+                  Facebook · seguidores
+                </div>
+                <div className="text-xl font-black text-blue-900 mt-0.5">
+                  {metrica('facebook_page', 'followers').toLocaleString('pt-BR')}
+                </div>
+              </div>
+              <div className="rounded-xl border border-blue-200/70 bg-blue-50/30 p-3">
+                <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wider">
+                  Facebook · visualizações
+                </div>
+                <div className="text-xl font-black text-blue-900 mt-0.5">
+                  {metrica('facebook_page', 'media_views').toLocaleString('pt-BR')}
+                </div>
+                <div className="text-[10px] text-blue-600 mt-0.5">
+                  {metrica('facebook_page', 'media_view_unique').toLocaleString('pt-BR')} pessoas
+                </div>
+              </div>
+              <div className="rounded-xl border border-blue-200/70 bg-blue-50/30 p-3">
+                <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wider">
+                  Facebook · interações
+                </div>
+                <div className="text-xl font-black text-blue-900 mt-0.5">
+                  {metrica('facebook_page', 'post_engagements').toLocaleString('pt-BR')}
+                </div>
+              </div>
+              <div className="rounded-xl border border-pink-200/70 bg-pink-50/30 p-3">
+                <div className="text-[10px] font-bold text-pink-800 uppercase tracking-wider">
+                  Instagram · alcance
+                </div>
+                <div className="text-xl font-black text-pink-900 mt-0.5">
+                  {metrica('instagram', 'reach').toLocaleString('pt-BR')}
+                </div>
+                <div className="text-[10px] text-pink-600 mt-0.5">
+                  {metrica('instagram', 'views').toLocaleString('pt-BR')} visualizações
+                </div>
+              </div>
+            </div>
+
+            {/* Anúncios reais do Meta Ads */}
+            {anuncios.length > 0 && (
+              <div>
+                <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  Anúncios no ar (Meta Ads)
+                </div>
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <Table>
+                    <TableHeader className="bg-slate-50">
+                      <TableRow>
+                        <TableHead className="text-[10px] font-bold text-slate-600 py-2">
+                          Campanha
+                        </TableHead>
+                        <TableHead className="text-[10px] font-bold text-slate-600 py-2 text-right">
+                          Gasto
+                        </TableHead>
+                        <TableHead className="text-[10px] font-bold text-slate-600 py-2 text-right">
+                          Impressões
+                        </TableHead>
+                        <TableHead className="text-[10px] font-bold text-slate-600 py-2 text-right">
+                          Cliques
+                        </TableHead>
+                        <TableHead className="text-[10px] font-bold text-slate-600 py-2 text-right">
+                          Conversas
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {anuncios.map((a) => (
+                        <TableRow key={a.id}>
+                          <TableCell className="py-2 text-[11px] font-medium text-slate-800">
+                            {a.nome}
+                          </TableCell>
+                          <TableCell className="py-2 text-right text-[11px] font-semibold text-slate-800">
+                            {a.spend.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </TableCell>
+                          <TableCell className="py-2 text-right text-[11px] text-slate-600">
+                            {a.impressions.toLocaleString('pt-BR')}
+                          </TableCell>
+                          <TableCell className="py-2 text-right text-[11px] text-slate-600">
+                            {a.clicks.toLocaleString('pt-BR')}
+                          </TableCell>
+                          <TableCell className="py-2 text-right text-[11px] font-bold text-emerald-700">
+                            {a.conversations}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Filtros por tipo */}
