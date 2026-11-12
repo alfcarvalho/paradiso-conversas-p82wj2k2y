@@ -22,8 +22,13 @@ routerAdd(
 
     const q = e.requestInfo().query || {}
     const caminho = (q.path || '').trim()
-    const campos = (q.fields || '').trim()
     const versao = (q.version || 'v21.0').trim()
+    // Aceita `fields` e `params` (string crua de query, ex.: "fields=a,b").
+    // ARMADILHA: quando a query traz "&fields=..." sem encode, a plataforma corta
+    // o valor no primeiro "&" e o parâmetro some silenciosamente. Por isso o
+    // chamador deve usar ?params= e codificar o & como %26.
+    const campos = (q.fields || '').trim()
+    const params = (q.params || '').trim()
 
     if (!caminho) {
       return e.json(400, { success: false, error: 'path é obrigatório' })
@@ -36,6 +41,9 @@ routerAdd(
     let url = 'https://graph.facebook.com/' + versao + caminho
     if (campos) {
       url += (url.indexOf('?') === -1 ? '?' : '&') + 'fields=' + encodeURIComponent(campos)
+    }
+    if (params) {
+      url += (url.indexOf('?') === -1 ? '?' : '&') + params
     }
 
     // Aceita POST para consultas de escrita (ex.: listar/assinar apps de uma WABA).
