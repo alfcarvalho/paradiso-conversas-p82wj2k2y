@@ -8,61 +8,17 @@
 //
 // Nada é gravado: o diagnóstico só lê e devolve o formato.
 
-function rdToken() {
+// ATENÇÃO — ARMADILHA DO JSVM DO POCKETBASE:
+// funções e variáveis de topo NÃO existem dentro dos callbacks (cada callback
+// roda num pool de VM separado e dá ReferenceError). Todo o código precisa
+// ficar inline em cada callback. Já quebrou aqui uma vez.
+
+routerAdd('GET', '/backend/v1/rd-conversas/diagnostico', (e) => {
   let token = ''
   try {
     token = $secrets.get('RD_CONVERSAS_TOKEN') || ''
   } catch (_) {}
   if (!token) token = $os.getenv('RD_CONVERSAS_TOKEN') || ''
-  return token
-}
-
-function chamar(token, caminho, timeout) {
-  try {
-    const res = $http.send({
-      url: 'https://api.tallos.com.br' + caminho,
-      method: 'GET',
-      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
-      timeout: timeout || 20,
-    })
-    let corpo = null
-    try {
-      corpo = res.json
-    } catch (_) {
-      corpo = null
-    }
-    // resumo do formato: quantas chaves, quais são, e se é lista
-    let formato = 'vazio'
-    let amostra = ''
-    if (Array.isArray(corpo)) {
-      formato = 'lista de ' + corpo.length
-      amostra = corpo.length ? Object.keys(corpo[0] || {}).join(',') : ''
-    } else if (corpo && typeof corpo === 'object') {
-      const chaves = Object.keys(corpo)
-      formato = 'objeto: ' + chaves.slice(0, 8).join(',')
-      for (let i = 0; i < chaves.length; i++) {
-        if (Array.isArray(corpo[chaves[i]])) {
-          formato += ' | ' + chaves[i] + '[]=' + corpo[chaves[i]].length
-          if (corpo[chaves[i]].length) {
-            amostra = Object.keys(corpo[chaves[i]][0] || {}).join(',')
-          }
-          break
-        }
-      }
-    }
-    return {
-      caminho: caminho,
-      status: res.statusCode,
-      formato: formato,
-      campos_da_amostra: amostra,
-    }
-  } catch (err) {
-    return { caminho: caminho, status: 0, formato: 'erro: ' + err.message }
-  }
-}
-
-routerAdd('GET', '/backend/v1/rd-conversas/diagnostico', (e) => {
-  const token = rdToken()
   if (!token) {
     return e.json(400, { success: false, error: 'RD_CONVERSAS_TOKEN ausente' })
   }
@@ -81,14 +37,61 @@ routerAdd('GET', '/backend/v1/rd-conversas/diagnostico', (e) => {
 
   const out = []
   for (let i = 0; i < rotas.length; i++) {
-    out.push(chamar(token, rotas[i], 15))
+    const caminho = rotas[i]
+    let linha = {
+      caminho: caminho,
+      status: 0,
+      formato: '',
+      campos_da_amostra: '',
+    }
+    try {
+      const res = $http.send({
+        url: 'https://api.tallos.com.br' + caminho,
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        timeout: 15,
+      })
+      linha.status = res.statusCode
+
+      let corpo = null
+      try {
+        corpo = res.json
+      } catch (_) {
+        corpo = null
+      }
+
+      if (Array.isArray(corpo)) {
+        linha.formato = 'lista de ' + corpo.length
+        linha.campos_da_amostra = corpo.length ? Object.keys(corpo[0] || {}).join(',') : ''
+      } else if (corpo && typeof corpo === 'object') {
+        const chaves = Object.keys(corpo)
+        linha.formato = 'objeto: ' + chaves.slice(0, 8).join(',')
+        for (let k = 0; k < chaves.length; k++) {
+          const v = corpo[chaves[k]]
+          if (Array.isArray(v)) {
+            linha.formato += ' | ' + chaves[k] + '[]=' + v.length
+            if (v.length) linha.campos_da_amostra = Object.keys(v[0] || {}).join(',')
+            break
+          }
+        }
+      } else {
+        linha.formato = 'vazio'
+      }
+    } catch (err) {
+      linha.formato = 'erro: ' + err.message
+    }
+    out.push(linha)
   }
 
   return e.json(200, { success: true, resultados: out })
 })
 
 routerAdd('GET', '/backend/v1/rd-conversas/atendimentos', (e) => {
-  const token = rdToken()
+  let token = ''
+  try {
+    token = $secrets.get('RD_CONVERSAS_TOKEN') || ''
+  } catch (_) {}
+  if (!token) token = $os.getenv('RD_CONVERSAS_TOKEN') || ''
   if (!token) {
     return e.json(400, { success: false, error: 'RD_CONVERSAS_TOKEN ausente' })
   }
@@ -109,10 +112,6 @@ routerAdd('GET', '/backend/v1/rd-conversas/atendimentos', (e) => {
     for (let page = 1; page <= maxPaginas; page++) {
       const sep = base.indexOf('?') === -1 ? '?' : '&'
       const url = base + page + sep + 'per_page=' + porPagina + '&limit=' + porPagina
-      const res = chamar(token, url, 20)
-      if (res.status < 200 || res.status >= 300) break
-
-      // relê o corpo cru desta página
       let corpo = null
       try {
         const r2 = $http.send({
@@ -121,6 +120,7 @@ routerAdd('GET', '/backend/v1/rd-conversas/atendimentos', (e) => {
           headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
           timeout: 20,
         })
+        if (r2.statusCode < 200 || r2.statusCode >= 300) break
         corpo = r2.json
       } catch (_) {
         break
