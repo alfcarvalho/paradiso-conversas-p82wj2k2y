@@ -189,9 +189,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           // -----------------------------------------------------------------
           try {
             const internalKey = $secrets.get('BOT_INTERNAL_KEY') || ''
+            // ARMADILHA: usar PB_INSTANCE_URL primeiro. `SITE_URL` é nome
+            // reservado e aponta para o FRONTEND, onde /backend/* devolve HTML
+            // (405 Method Not Allowed) — a mensagem era processada e descartada.
             const res = $http.send({
               url:
-                ($os.getenv('SITE_URL') || $os.getenv('PB_INSTANCE_URL') || '') +
+                ($os.getenv('PB_INSTANCE_URL') || $os.getenv('SITE_URL') || '') +
                 '/backend/v1/whatsapp/simulate-incoming',
               method: 'POST',
               headers: {
