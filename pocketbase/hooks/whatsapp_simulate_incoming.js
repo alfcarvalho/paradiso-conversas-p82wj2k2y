@@ -290,6 +290,51 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     const isFirstContact = familyMsgs === 0
 
     // -------------------------------------------------------------------
+    // TRAVA: conversa já está com a secretaria
+    //
+    // Se a conversa está em `human_takeover`, uma pessoa assumiu o
+    // atendimento. O bot NÃO pode responder — senão brigaria com a atendente,
+    // mandando apresentação e vídeo no meio de uma negociação humana.
+    //
+    // Aqui só registramos que a família escreveu (para o relógio de espera
+    // aparecer na Central) e devolvemos sem gerar resposta.
+    // -------------------------------------------------------------------
+    let jaEhHumano = false
+    if (conv) {
+      try {
+        jaEhHumano = conv.getString('status') === 'human_takeover'
+      } catch (_) {}
+    }
+
+    if (jaEhHumano) {
+      try {
+        history.push({ sender: 'family', text: message, timestamp: nowIso })
+        if (history.length > 60) history = history.slice(history.length - 60)
+        conv.set('last_message', message)
+        conv.set('last_message_at', nowIso)
+        conv.set('message_count', history.length)
+        conv.set('messages_history', JSON.stringify(history))
+        $app.save(conv)
+      } catch (errSave) {
+        console.log('bot: erro ao registrar mensagem em conversa humana:', errSave.message)
+      }
+      return e.json(200, {
+        reply: '',
+        status: 'human_takeover',
+        handoff: true,
+        handoff_reason: conv ? conv.getString('handoff_reason') : '',
+        conversation_id: conv ? conv.id : null,
+        deal_id: conv ? conv.getString('deal') : null,
+        first_contact: false,
+        sent: false,
+        send_error: '',
+        messages: history,
+        bot_silent: true,
+        note: 'Conversa em atendimento humano: o agente não responde.',
+      })
+    }
+
+    // -------------------------------------------------------------------
     // Jornada: apresentar → vídeo → visita → só então valores
     // -------------------------------------------------------------------
     const VIDEO_URL = 'https://www.facebook.com/reel/1110949175021977'
