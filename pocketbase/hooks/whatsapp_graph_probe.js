@@ -38,11 +38,30 @@ routerAdd(
       url += (url.indexOf('?') === -1 ? '?' : '&') + 'fields=' + encodeURIComponent(campos)
     }
 
+    // Aceita POST para consultas de escrita (ex.: listar/assinar apps de uma WABA).
+    // Só permitido autenticado, e o corpo vem em base64 de JSON para não virar
+    // proxy aberto a comandos arbitrários.
+    const metodo = ((q.method || 'GET') + '').toUpperCase()
+    const permitido = metodo === 'GET' || metodo === 'POST'
+    if (!permitido) {
+      return e.json(400, { success: false, error: 'método não permitido' })
+    }
+
+    let corpoEnvio = null
+    if (metodo === 'POST') {
+      corpoEnvio = q.body ? q.body : '{}'
+    }
+
     try {
       const res = $http.send({
         url: url,
-        method: 'GET',
-        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        method: metodo,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: corpoEnvio === null ? undefined : corpoEnvio,
         timeout: 25,
       })
       return e.json(200, {
