@@ -49,7 +49,13 @@ routerAdd(
       const isConfigured = Boolean(token && phoneNumberId)
 
       // Compute public webhook URL
-      const pbUrl = $os.getenv('SITE_URL') || $os.getenv('PB_INSTANCE_URL') || ''
+      //
+      // ARMADILHA corrigida: antes usava SITE_URL primeiro, que aponta para o
+      // domínio do FRONTEND. Lá, /backend/* devolve o HTML do app (200), não a
+      // API — então a Meta daria "webhook verification failed" sem explicar.
+      // A ordem certa é: URL do backend (PB_INSTANCE_URL) primeiro.
+      // `SITE_URL` é nome reservado na plataforma e aponta para o site público.
+      const pbUrl = $os.getenv('PB_INSTANCE_URL') || $os.getenv('SITE_URL') || ''
       const webhookUrl = pbUrl
         ? (pbUrl.endsWith('/') ? pbUrl.slice(0, -1) : pbUrl) + '/backend/v1/whatsapp/webhook'
         : '/backend/v1/whatsapp/webhook'
