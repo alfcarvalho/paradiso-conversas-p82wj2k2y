@@ -114,11 +114,91 @@ routerAdd(
       const resJson = res.json || {}
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
+        // -----------------------------------------------------------------
+        // GRAVA NO HISTÓRICO DO CRM
+        //
+        // ANTES: o envio só disparava pela Meta. A conversa não aparecia na
+        // Central de Conversas — o CRM "não sabia" que a mensagem existiu.
+        // Resultado: a secretaria abria a conversa e via só o lado da família.
+        //
+        // AGORA: toda mensagem enviada com sucesso entra no messages_history,
+        // criando a conversa se ainda não existir. O `sender` distingue quem
+        // falou: 'bot' (automático) ou 'human' (atendente pelo CRM).
+        // -----------------------------------------------------------------
+        let conversationId = null
+        try {
+          if (teamId) {
+            const inputDigits = digits
+            const chave = inputDigits.length > 9 ? inputDigits.slice(-9) : inputDigits
+
+            // procura a conversa pelo telefone (comparando os últimos 9 dígitos)
+            let conv = null
+            try {
+              const achadas = $app.findRecordsByFilter(
+                'whatsapp_conversations',
+                'team = {:t}',
+                '-created',
+                300,
+                0,
+                { t: teamId },
+              )
+              for (let i = 0; i < achadas.length; i++) {
+                const tel = (achadas[i].getString('phone_number') || '').replace(/\D/g, '')
+                const chaveTel = tel.length > 9 ? tel.slice(-9) : tel
+                if (chaveTel && chaveTel === chave) {
+                  conv = achadas[i]
+                  break
+                }
+              }
+            } catch (_) {}
+
+            const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
+            if (!conv) {
+              conv = new Record(convCol)
+              conv.set('team', teamId)
+              conv.set('phone_number', '+' + inputDigits)
+              const nome = (body.name || '').trim()
+              conv.set('family_name', nome || 'Contato +' + inputDigits)
+              conv.set('status', 'human_takeover') // criada por envio manual
+            }
+
+            // histórico atual
+            let hist = []
+            try {
+              const raw = conv.get('messages_history')
+              if (raw) {
+                hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+              }
+            } catch (_) {
+              hist = []
+            }
+            if (!Array.isArray(hist)) hist = []
+
+            const agora = new Date().toISOString()
+            const quem = (body.sender || '').trim() === 'bot' ? 'bot' : 'human'
+            hist.push({ sender: quem, text: message, timestamp: agora })
+
+            // teto de 1 MB do campo json: mantém as últimas 60
+            if (hist.length > 60) hist = hist.slice(hist.length - 60)
+
+            conv.set('last_message', message)
+            conv.set('last_message_at', agora)
+            conv.set('message_count', hist.length)
+            conv.set('messages_history', JSON.stringify(hist))
+            $app.save(conv)
+            conversationId = conv.id
+          }
+        } catch (errHist) {
+          // não falha o envio por causa do registro: a mensagem já saiu
+          console.log('send-message: falha ao gravar histórico:', errHist.message)
+        }
+
         return e.json(200, {
           success: true,
           provider: 'meta_cloud_api',
           phone_number_id: phoneNumberId,
           recipient: digits,
+          conversation_id: conversationId,
           data: resJson,
         })
       }
