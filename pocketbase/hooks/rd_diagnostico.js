@@ -24,15 +24,20 @@ routerAdd('GET', '/backend/v1/rd-conversas/diagnostico', (e) => {
   }
 
   // Os endpoints documentados e os que a API do Tallos usa na prática.
+  // A segunda leva são tentativas: descobrir se existe alguma rota de
+  // atendimento/mensagem que o escopo do token alcance.
   const rotas = [
     '/v2/employees',
     '/v2/customers?page=1&per_page=2',
-    '/v2/contacts?page=1&limit=2',
-    '/v2/conversations?page=1&per_page=2',
-    '/v2/chats?page=1&per_page=2',
-    '/v2/tickets?page=1&per_page=2',
-    '/v2/departments',
-    '/v2/tags',
+    '/v2/organizations',
+    '/v2/channels',
+    '/v2/sessions',
+    '/v2/messages?page=1&per_page=2',
+    '/v2/threads?page=1&per_page=2',
+    '/v2/analytics',
+    '/v2/reports',
+    '/v2/dashboards',
+    '/v1/conversations',
   ]
 
   const out = []
