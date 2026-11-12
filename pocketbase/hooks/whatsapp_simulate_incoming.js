@@ -941,19 +941,58 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     // -------------------------------------------------------------------
     // 8. Avisa a equipe quando precisa de humano
+    //
+    // ANTES: só notificava se o deal já tivesse dono (`dealOwner`). Como 2.508
+    // de 2.509 deals não têm responsável, o handoff era SILENCIOSO — a família
+    // era transferida e ninguém ficava sabendo.
+    //
+    // AGORA: com dono, notifica o dono; sem dono, notifica a fila da secretaria
+    // (admins e secretarias ativos do time). Assim toda transferência chega em
+    // alguém.
     // -------------------------------------------------------------------
     if (needsHandoff) {
       try {
-        const alvo = dealOwner
-        if (alvo) {
-          const notifCol = $app.findCollectionByNameOrId('notifications')
-          const n = new Record(notifCol)
-          n.set('user', alvo)
-          n.set('title', 'WhatsApp precisa de você')
-          n.set('message', handoffReason + ' — ' + (familyName || '+ ' + inputDigits))
-          n.set('link', '/whatsapp')
-          n.set('read', false)
-          $app.save(n)
+        const notifCol = $app.findCollectionByNameOrId('notifications')
+        const destinatarios = []
+
+        if (dealOwner) {
+          destinatarios.push(dealOwner)
+        } else {
+          // fila da secretaria: admin e secretaria ativos do time
+          try {
+            const vinculos = $app.findRecordsByFilter('team_members', 'team = {:t}', '', 100, 0, {
+              t: teamId,
+            })
+            for (let v = 0; v < vinculos.length; v++) {
+              const status = vinculos[v].getString('status')
+              if (status && status !== 'active') continue
+              const papel = vinculos[v].getString('role')
+              if (papel === 'admin' || papel === 'secretaria') {
+                const uid = vinculos[v].getString('user')
+                if (uid) destinatarios.push(uid)
+              }
+            }
+          } catch (errFila) {
+            console.log('bot: erro ao montar fila da secretaria:', errFila.message)
+          }
+        }
+
+        for (let d = 0; d < destinatarios.length; d++) {
+          try {
+            const n = new Record(notifCol)
+            n.set('user', destinatarios[d])
+            n.set('title', 'WhatsApp precisa de você')
+            n.set('message', handoffReason + ' — ' + (familyName || '+ ' + inputDigits))
+            n.set('link', '/whatsapp')
+            n.set('read', false)
+            $app.save(n)
+          } catch (errNotif) {
+            console.log('bot: erro ao notificar:', errNotif.message)
+          }
+        }
+
+        if (!destinatarios.length) {
+          console.log('bot: handoff sem destinatário — time sem admin/secretaria ativo')
         }
       } catch (_) {}
     }
