@@ -839,6 +839,59 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         console.log('anti-alucinação de URL:', errUrl.message)
       }
 
+      // ---------------------------------------------------------------
+      // ANTI-ALUCINAÇÃO DE HORÁRIO
+      // A IA inventa dia e hora de visita ("terca as 10h", "quinta as 15h")
+      // e depois a secretaria nao tem aquela vaga. Removemos o trecho com
+      // horario inventado e deixamos o link da agenda, que e onde a familia
+      // escolhe um horario que existe de verdade.
+      // ---------------------------------------------------------------
+      if (reply.indexOf(VISITA_URL) !== -1 || falaDeVisita) {
+        try {
+          const DIAS = 'segunda|terca|terça|quarta|quinta|sexta|sabado|sábado|domingo'
+          const HORA = '\\d{1,2}(:\\d{2})?\\s*(h|hs|horas)?'
+          // "terca as 10h", "quinta-feira as 15h", "dia 20 as 9h"
+          const reDataHora = new RegExp(
+            '\\b(dia\\s+\\d{1,2}|(' +
+              DIAS +
+              ')(-feira)?)\\s*(,|às|as|a\\s+partir\\s+das)?\\s*' +
+              HORA +
+              '\\b',
+            'gi',
+          )
+          // so age em frases que falam de horario de visita
+          const frases = reply.split(/(?<=[.!?\\n])/)
+          const limpas = frases.map((f) => {
+            if (!/(visita|agendar|horario|horário|atende|vaga|conhecer)/i.test(f)) return f
+            const semHorario = f.replace(reDataHora, '')
+            // se a frase ficou sem sentido, descarta
+            if (semHorario.replace(/[^a-zA-ZÀ-ÿ]/g, '').length < 12) return ''
+            return semHorario
+          })
+          const nova = limpas
+            .join('')
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/\s+([,.;!?])/g, '$1')
+            .replace(/\(\s*\)/g, '')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+          if (nova.length > 40) reply = nova
+        } catch (errHora) {
+          console.log('anti-alucinação de horario:', errHora.message)
+        }
+
+        // Se a resposta convida para visita mas nao traz a agenda, acrescenta.
+        // Sem isso a familia fica sem saber onde marcar, e a IA tende a
+        // preencher o vazio inventando um horario.
+        if (
+          !ehRematricula &&
+          reply.indexOf(VISITA_URL) === -1 &&
+          /visita|agendar|conhecer/i.test(reply)
+        ) {
+          reply = reply.trim() + '\n\nEscolha o melhor horário direto na agenda: ' + VISITA_URL
+        }
+      }
+
       // Trava de segurança: se o preço ainda não podia ser informado,
       // remove qualquer valor em reais que a IA tenha escrito por conta própria.
       if (pedePreco && !podeInformarPreco) {
