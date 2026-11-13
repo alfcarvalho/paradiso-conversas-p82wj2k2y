@@ -216,8 +216,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Financeiro vê Direção (financeiro) + CRM (leitura).
   // Atendente (member) vê apenas Conversas.
   // ---------------------------------------------------------------------
+  // Financeiro TAMBÉM atende no WhatsApp: é ele quem responde cobrança,
+  // negocia parcela e recebe as conversas que a secretaria transfere.
+  // Antes ficava de fora e o setor financeiro não tinha como responder a
+  // família que perguntava de boleto.
   const canViewConversations =
-    role === 'admin' || role === 'secretaria' || role === 'coordenador' || role === 'member'
+    role === 'admin' ||
+    role === 'secretaria' ||
+    role === 'financeiro' ||
+    role === 'coordenador' ||
+    role === 'member'
 
   const canViewCRM =
     role === 'admin' || role === 'secretaria' || role === 'coordenador' || role === 'financeiro'
