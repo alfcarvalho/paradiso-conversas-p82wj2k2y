@@ -274,16 +274,75 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       } catch (_) {}
     }
 
-    if (conv) {
-      const raw = conv.get('messages_history')
-      if (raw) {
-        try {
-          history = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
-        } catch (_) {
-          history = []
+    // Le o historico em qualquer formato que o PocketBase devolva.
+    //
+    // ARMADILHA GRAVE: num campo JSON, `conv.get()` pode devolver o valor como
+    // []byte (array de numeros). O codigo antigo fazia JSON.parse(JSON.stringify(raw)),
+    // que devolvia o proprio array de numeros e o tratava como historico. A partir
+    // dai cada mensagem era empurrada dentro desse array de bytes e a conversa
+    // virava lixo: o bot perdia o contexto, se achava em atendimento humano e
+    // parava de responder. Era isso que fazia o lead novo "sumir".
+    const bytesParaTexto = (arr) => {
+      let s = ''
+      let i = 0
+      while (i < arr.length) {
+        const b = arr[i]
+        if (b < 0x80) {
+          s += String.fromCharCode(b)
+          i += 1
+        } else if (b >= 0xc0 && b < 0xe0 && i + 1 < arr.length) {
+          s += String.fromCharCode(((b & 0x1f) << 6) | (arr[i + 1] & 0x3f))
+          i += 2
+        } else if (b >= 0xe0 && b < 0xf0 && i + 2 < arr.length) {
+          s += String.fromCharCode(
+            ((b & 0x0f) << 12) | ((arr[i + 1] & 0x3f) << 6) | (arr[i + 2] & 0x3f),
+          )
+          i += 3
+        } else if (b >= 0xf0 && i + 3 < arr.length) {
+          const cp =
+            ((b & 0x07) << 18) |
+            ((arr[i + 1] & 0x3f) << 12) |
+            ((arr[i + 2] & 0x3f) << 6) |
+            (arr[i + 3] & 0x3f)
+          s += String.fromCodePoint(cp)
+          i += 4
+        } else {
+          i += 1
         }
       }
-      if (!Array.isArray(history)) history = []
+      return s
+    }
+
+    const lerHistorico = (raw) => {
+      if (!raw) return []
+      try {
+        if (typeof raw === 'string') {
+          const p = JSON.parse(raw)
+          return Array.isArray(p) ? p : []
+        }
+        if (Array.isArray(raw)) {
+          // array de objetos = historico valido
+          if (raw.length > 0 && typeof raw[0] === 'object' && raw[0] !== null) return raw
+          // array de numeros = bytes JSON do Go
+          if (raw.length > 0 && typeof raw[0] === 'number') {
+            const p = JSON.parse(bytesParaTexto(raw))
+            return Array.isArray(p) ? p : []
+          }
+          return []
+        }
+        if (typeof raw === 'object') {
+          return Array.isArray(raw) ? raw : []
+        }
+      } catch (_) {
+        return []
+      }
+      return []
+    }
+
+    if (conv) {
+      history = lerHistorico(conv.get('messages_history'))
+      // saneia: so mensagens com texto valido
+      history = history.filter((m) => m && typeof m === 'object' && typeof m.text === 'string')
       if (!familyName) familyName = conv.getString('family_name') || ''
     }
 
@@ -318,7 +377,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         conv.set('last_message', message)
         conv.set('last_message_at', nowIso)
         conv.set('message_count', history.length)
-        conv.set('messages_history', JSON.stringify(history))
+        // Sem JSON.stringify: o campo e JSON e o PocketBase serializa sozinho.
+        // Stringificar aqui gravava texto dentro do JSON ("[[{\"sen...") e na
+        // releitura virava array de bytes, corrompendo a conversa.
+        conv.set('messages_history', history)
         $app.save(conv)
       } catch (errSave) {
         console.log('bot: erro ao registrar mensagem em conversa humana:', errSave.message)
@@ -835,7 +897,8 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     conv.set('last_message', reply)
     conv.set('last_message_at', new Date().toISOString())
     conv.set('message_count', history.length)
-    conv.set('messages_history', JSON.stringify(history))
+    // Array puro: deixa o PocketBase serializar o campo JSON.
+    conv.set('messages_history', history)
 
     // Atualiza o estágio da jornada
     try {
