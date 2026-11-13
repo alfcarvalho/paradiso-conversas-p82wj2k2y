@@ -446,7 +446,12 @@ export const WhatsAppSimulator: React.FC = () => {
           window.open(`https://wa.me/${cleanPhone}?text=${encoded}`, '_blank')
         }
 
-        // Persist message history in PocketBase
+        // Grava so o historico.
+        //
+        // BUG CORRIGIDO: aqui havia um SEGUNDO envio pela Meta
+        // (`whatsappOfficialService.sendMessage` de novo, logo apos o primeiro).
+        // Em atendimento humano a familia recebia a MESMA mensagem duas vezes.
+        // O envio acontece uma unica vez, no bloco acima.
         if (selectedConv) {
           const updated = await whatsappService.updateConversation(selectedConv.id, {
             messages_history: nextMessages,
@@ -456,18 +461,6 @@ export const WhatsAppSimulator: React.FC = () => {
           })
           setSelectedConv(updated)
           setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
-
-          // Se a Meta Cloud API oficial estiver configurada, enviar também mensagem com marcadores
-          try {
-            const formattedForMeta = formatToWhatsAppMarkers(text)
-            await whatsappOfficialService.sendMessage({
-              phone: selectedConv.phone_number,
-              message: formattedForMeta,
-              team_id: team.id,
-            })
-          } catch (_) {
-            // Se o WhatsApp oficial não estiver ativo na sessão local, prosseguir normalmente
-          }
         }
       } else {
         // If bot is active, simulate incoming through agent backend hook
