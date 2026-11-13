@@ -24,6 +24,7 @@ export const Login: React.FC = () => {
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
+  const [forgotLoading, setForgotLoading] = useState(false)
 
   const { refreshAuth, team } = useAuth()
   const navigate = useNavigate()
@@ -67,6 +68,42 @@ export const Login: React.FC = () => {
       })
     } finally {
       setLoading(false)
+    }
+  }
+
+  /**
+   * "Esqueci minha senha": manda o link de redefinição para o e-mail digitado.
+   *
+   * O PocketBase responde sucesso mesmo quando o e-mail não está cadastrado —
+   * de propósito, para não revelar quem tem conta. Então a mensagem na tela
+   * nunca confirma se o e-mail existe: ela fala em "se estiver cadastrado".
+   */
+  const handleForgotPassword = async () => {
+    const alvo = email.trim()
+    if (!alvo) {
+      toast({
+        variant: 'destructive',
+        title: 'Digite seu e-mail',
+        description: 'Preencha o campo de e-mail acima para receber o link de redefinição.',
+      })
+      return
+    }
+    setForgotLoading(true)
+    try {
+      await authService.requestPasswordReset(alvo)
+      toast({
+        title: 'Link enviado',
+        description:
+          'Se este e-mail estiver cadastrado, o link para criar nova senha chega em instantes. Confira também a caixa de spam.',
+      })
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Não foi possível enviar',
+        description: 'Tente novamente em alguns minutos ou avise o administrador da escola.',
+      })
+    } finally {
+      setForgotLoading(false)
     }
   }
 
@@ -231,16 +268,27 @@ export const Login: React.FC = () => {
                   <ArrowRight className="w-4 h-4" />
                 </Button>
 
-                <div className="text-center pt-2">
+                <div className="text-center pt-2 space-y-2">
                   <button
                     type="button"
                     onClick={() => setIsRegister(!isRegister)}
-                    className="text-xs text-teal-600 hover:underline font-semibold"
+                    className="text-xs text-teal-600 hover:underline font-semibold block w-full"
                   >
                     {isRegister
                       ? 'Já possui uma conta? Entrar agora'
                       : 'Novo por aqui? Criar nova conta'}
                   </button>
+
+                  {!isRegister && (
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      disabled={forgotLoading}
+                      className="text-xs text-slate-500 hover:text-teal-700 hover:underline font-medium block w-full disabled:opacity-60"
+                    >
+                      {forgotLoading ? 'Enviando…' : 'Esqueci minha senha'}
+                    </button>
+                  )}
                 </div>
               </form>
             </CardContent>

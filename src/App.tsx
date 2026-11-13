@@ -15,6 +15,7 @@ import Settings from '@/pages/Settings'
 import Team from '@/pages/Team'
 import CreateTeam from '@/pages/CreateTeam'
 import AcceptInvite from '@/pages/AcceptInvite'
+import ResetPassword from '@/pages/ResetPassword'
 import KnowledgeBase from '@/pages/KnowledgeBase'
 import WhatsAppSimulator from '@/pages/WhatsAppSimulator'
 import Automations from '@/pages/Automations'
@@ -114,6 +115,9 @@ export function App() {
         <AuthProvider>
           <Routes>
             <Route path="/entrar" element={<Login />} />
+            {/* Destino do link "Esqueci minha senha" enviado por e-mail.
+                O PocketBase usa exatamente /reset-password?token=... */}
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/convite/:token" element={<AcceptInvite />} />
 
             <Route

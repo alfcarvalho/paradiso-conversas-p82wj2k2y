@@ -125,6 +125,18 @@ export const authService = {
   async login(email: string, pass: string) {
     return await pb.collection('users').authWithPassword(email, pass)
   },
+  /**
+   * Envia o e-mail "Esqueci minha senha". O PocketBase devolve sucesso mesmo
+   * quando o e-mail não existe (para não revelar quem tem conta), então a tela
+   * deve sempre dizer "se este e-mail estiver cadastrado, o link chegou".
+   */
+  async requestPasswordReset(email: string) {
+    return await pb.collection('users').requestPasswordReset(email)
+  },
+  /** Grava a nova senha usando o token que veio no link do e-mail. */
+  async confirmPasswordReset(token: string, password: string, passwordConfirm: string) {
+    return await pb.collection('users').confirmPasswordReset(token, password, passwordConfirm)
+  },
 
   async register(email: string, pass: string, passConfirm: string, name: string) {
     await pb.collection('users').create({
