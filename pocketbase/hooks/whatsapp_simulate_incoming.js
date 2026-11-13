@@ -343,7 +343,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // Jornada: apresentar → vídeo → visita → só então valores
     // -------------------------------------------------------------------
     const VIDEO_URL = 'https://www.facebook.com/reel/1110949175021977'
-    const VISITA_URL = 'https://calendar.app.google/11vQWHvHEu2J43MT8'
+    const VISITA_URL = 'https://calendar.app.google/fbusNKCB2VjSZdCT9'
 
     let etapa = 'novo'
     let videoEnviado = false
