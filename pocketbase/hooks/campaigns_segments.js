@@ -431,7 +431,11 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
       { c: campaignId },
     )
 
-    if (destinatarios.length === 0) {
+    // Dry run SEMPRE re-resolve a partir do segmento: a simulacao nao deve
+    // gravar destinatarios, senao os numeros da simulacao envelhecem e a
+    // proxima simulacao responde com a lista antiga (era o que mostrava 632
+    // depois de o segmento ter sido filtrado para o DF).
+    if (destinatarios.length === 0 || dryRun) {
       // resolve inline (mesma lógica do /segments/resolve, simplificada)
       const limpar = (p) => (p ? ('' + p).replace(/\D/g, '') : '')
       const toE164 = (raw) => {
@@ -566,6 +570,7 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
         t: teamId,
       })
       const vistos = {}
+      const simulados = []
       const recCol = $app.findCollectionByNameOrId('campaign_recipients')
 
       for (let i = 0; i < deals.length; i++) {
@@ -633,6 +638,13 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
         }
 
         vistos[chave] = true
+
+        // na simulacao apenas conta, nao grava
+        if (dryRun) {
+          simulados.push(tel)
+          continue
+        }
+
         try {
           const rec = new Record(recCol)
           rec.set('team', teamId)
@@ -645,14 +657,18 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
         } catch (_) {}
       }
 
-      destinatarios = $app.findRecordsByFilter(
-        'campaign_recipients',
-        'campaign = {:c}',
-        '-created',
-        50000,
-        0,
-        { c: campaignId },
-      )
+      if (dryRun) {
+        destinatarios = simulados.map((t) => ({ _simulado: t }))
+      } else {
+        destinatarios = $app.findRecordsByFilter(
+          'campaign_recipients',
+          'campaign = {:c}',
+          '-created',
+          50000,
+          0,
+          { c: campaignId },
+        )
+      }
     }
 
     camp.set('total_recipients', destinatarios.length)
