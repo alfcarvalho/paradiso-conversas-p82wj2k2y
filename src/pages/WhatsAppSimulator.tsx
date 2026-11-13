@@ -471,16 +471,33 @@ export const WhatsAppSimulator: React.FC = () => {
         }
       } else {
         // If bot is active, simulate incoming through agent backend hook
+        // simulate_send: sem isso o agente responde so no banco e a mensagem
+        // nunca chega ao celular. Com o flag, a resposta sai pela Meta e o
+        // teste de cenario vira teste de verdade.
         const res = await whatsappService.simulateIncoming({
           team_id: team.id,
           phone_number: phone,
           family_name: family,
           message: text,
           conversation_id: selectedConv?.id || null,
+          simulate_send: true,
         })
 
         if (res.messages) {
           setMessages(res.messages)
+        }
+
+        if (res.sent) {
+          toast({
+            title: 'Mensagem entregue no WhatsApp',
+            description: 'A resposta do agente saiu pela API oficial.',
+          })
+        } else if (res.send_error) {
+          toast({
+            variant: 'destructive',
+            title: 'Resposta gerada, mas não enviada',
+            description: res.send_error,
+          })
         }
 
         if (res.handoff) {
@@ -789,19 +806,38 @@ export const WhatsAppSimulator: React.FC = () => {
     },
   ]
 
-  // Simulation test scenarios (para testes do agente)
+  // Cenarios de teste do agente.
+  //
+  // ANTES eram "Opcao 1/2/3", restos do menu numerico antigo. O motor atual NAO
+  // tem menu: ele conversa em linguagem natural e decide sozinho (acolhe, manda
+  // o video, convida para a visita e so entao libera o valor). Testar digitando
+  // "2" nao exercita nada e dava a impressao de bot quebrado.
+  //
+  // Agora cada cenario reproduz uma situacao real de atendimento.
   const testPrompts = [
-    { label: '💛 Início', text: 'Olá, boa tarde!' },
-    { label: '📋 Opção 2 (Valores)', text: '2' },
-    { label: '🔄 Opção 3 (Rematrícula)', text: '3' },
-    { label: '👤 Opção 1 (Atendente)', text: '1' },
     {
-      label: '🌟 Lead Novo (Infantil)',
-      text: 'Olá, gostaria de conhecer a escola! Minha filha tem 4 anos e procuramos o Infantil 4.',
+      label: '🌟 Lead novo (Infantil 4)',
+      text: 'Olá, boa tarde! Gostaria de conhecer a escola. Minha filha tem 4 anos e procuramos o Infantil 4.',
     },
     {
-      label: '📅 Agendar Visita',
-      text: 'Quinta-feira às 14h30 seria um ótimo horário para conhecermos o colégio!',
+      label: '🍼 Berçário (1 ano)',
+      text: 'Oi! Tenho um bebê de 1 ano e queria saber sobre o berçário de vocês.',
+    },
+    {
+      label: '💰 Pediu valor de cara',
+      text: 'Bom dia, quanto custa a mensalidade do Infantil 3?',
+    },
+    {
+      label: '📅 Quer agendar visita',
+      text: 'Queria marcar uma visita. Pode ser quinta-feira às 14h?',
+    },
+    {
+      label: '👨‍👩‍👧 Já é família',
+      text: 'Oi, sou mãe do Infantil 2 e preciso falar com a secretaria.',
+    },
+    {
+      label: '💬 Falar com atendente',
+      text: 'Pode me passar para uma pessoa da secretaria, por favor?',
     },
   ]
 

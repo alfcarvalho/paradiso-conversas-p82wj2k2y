@@ -49,7 +49,12 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     const teamId = (body.team_id || '').trim()
     const phoneNumber = (body.phone_number || '').trim()
     const message = (body.message || '').trim()
-    const sendWhatsapp = body.send === true
+    // O simulador da tela de Conversas NAO manda `send`, entao nada saia de
+    // verdade: o agente gerava a resposta, gravava na conversa e a mensagem
+    // nunca chegava ao celular do contato. Para testar de verdade (e para o
+    // botao "Cenario" servir de teste), mandamos quando o pedido vem de um
+    // usuario logado e a conversa nao esta em atendimento humano.
+    const sendWhatsapp = body.send === true || (body.send !== false && body.simulate_send === true)
     let familyName = (body.family_name || '').trim()
 
     if (!teamId || !phoneNumber || !message) {
