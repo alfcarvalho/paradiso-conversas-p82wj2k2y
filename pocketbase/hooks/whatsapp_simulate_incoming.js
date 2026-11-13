@@ -606,14 +606,24 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         lower,
       )
 
-    // Família já matriculada tem prioridade: nunca passa pelo bot comercial
-    const needsHandoff = ehMatriculado || askHuman || negative || wantsOffTable
+    // Transferencia para humano.
+    //
+    // Ser familia matriculada NAO transfere mais sozinho: o bot reconhece a
+    // familia, oferece as duas saidas (seguir por aqui ou falar com a
+    // secretaria) e sO transfere se ela pedir. Antes, reconhecer a familia ja
+    // marcava human_takeover — e a conversa terminava na primeira mensagem,
+    // mesmo quando a familia queria so tirar uma duvida simples.
+    const needsHandoff = askHuman || negative || wantsOffTable
     let handoffReason = ''
-    if (ehMatriculado)
+    if (ehMatriculado && needsHandoff)
       handoffReason =
         'Família já matriculada' +
         (turmaDoAluno ? ' (' + turmaDoAluno + ')' : '') +
-        ' — atendimento direto com a secretaria'
+        (askHuman
+          ? ' — pediu atendimento com a secretaria'
+          : negative
+            ? ' — demonstrou insatisfação'
+            : ' — pedido fora da tabela')
     else if (askHuman) handoffReason = 'Família pediu para falar com uma pessoa da secretaria'
     else if (negative) handoffReason = 'Família demonstrou insatisfação — atendimento prioritário'
     else if (wantsOffTable)
