@@ -578,8 +578,20 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // -------------------------------------------------------------------
     // 3. Gatilhos de transferência para humano
     // -------------------------------------------------------------------
+    // Pedido explicito de falar com uma pessoa.
+    //
+    // ANTES a regex aceitava qualquer mensagem que contivesse "responsavel",
+    // "secretaria" ou "direcao" — palavras que aparecem o tempo todo numa
+    // conversa de escola ("sou o responsavel pela minha filha", "vi na
+    // secretaria"). Resultado: o bot transferia quase todo mundo no primeiro
+    // "oi" e a conversa morria. Agora exige VERBO de pedido + PESSOA.
+    const verboHumano =
+      '(falar|falo|chamar|chama|passar|passe|atender|atende|quero|queria|preciso|gostaria|pode)'
+    const pessoaHumano =
+      '(atendente|humano|humana|pessoa( de verdade)?|alguem|alguém|secretaria|secretario|secretária|coordenacao|coordenação|coordenador|direcao|direção|responsavel pelo atendimento)'
     const askHuman =
-      /atendente|humano|pessoa de verdade|falar com alguem|falar com alguém|secretaria|coordenacao|coordenação|direcao|direção|responsavel|responsável/.test(
+      new RegExp(verboHumano + '.{0,25}' + pessoaHumano).test(lower) ||
+      /(nao quero falar com (bot|robo|robô|maquina|máquina))|(atendimento humano)|(pessoa de verdade)/.test(
         lower,
       )
     const negative =
@@ -614,14 +626,19 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     let reply = ''
     const firstName = familyName ? familyName.replace(/^Fam[íi]lia\s+/i, '').split(' ')[0] : ''
 
-    if (needsHandoff) {
-      if (ehMatriculado) {
-        reply =
-          'Oi! Você já é da nossa família Paradiso 💛 ' +
-          'Já encaminhei para a secretaria, que continua o atendimento por aqui mesmo' +
-          (turmaDoAluno ? ' — anotei ' + turmaDoAluno + '.' : '.') +
-          ' Se preferir, pode falar direto com a gente pelo (61) 9 9888-0026.'
-      } else if (askHuman) {
+    if (ehMatriculado && !askHuman && !negative && !wantsOffTable) {
+      // Familia ja matriculada: NAO transfere na hora.
+      //
+      // Antes, reconhecer a familia bastava para cair em human_takeover e a
+      // conversa morria ali. Agora o bot cumprimenta, mostra que reconheceu a
+      // familia e DA A OPCAO: seguir por aqui ou falar com a secretaria. Se ela
+      // pedir a secretaria, a proxima mensagem dispara o transbordo normal.
+      reply =
+        'Oi! Que bom falar com você 💛 Reconheci aqui que você já é da nossa família Paradiso' +
+        (turmaDoAluno ? ' (' + turmaDoAluno + ')' : '') +
+        '. Posso te ajudar por aqui mesmo, ou, se preferir, chamo a secretaria para continuar o atendimento. O que fica melhor para você?'
+    } else if (needsHandoff) {
+      if (askHuman) {
         reply =
           'Claro! Já chamei a secretaria para continuar o atendimento com você. ' +
           'Eles respondem por aqui mesmo, tá bom? 💛'
