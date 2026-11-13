@@ -7,7 +7,7 @@ import { VinculoMark } from '@/components/VinculoBrand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { Invitation } from '@/types/crm'
+import { ROLE_INFO, type Invitation, type UserRole } from '@/types/crm'
 
 export const AcceptInvite: React.FC = () => {
   const { token } = useParams<{ token: string }>()
@@ -79,7 +79,7 @@ export const AcceptInvite: React.FC = () => {
       await refreshAuth()
       navigate('/painel')
     } catch (err: any) {
-      setFormError(err.message || 'Erro ao aceitar o convite. Tente novamente.')
+      setFormError(err?.message || 'Não foi possível aceitar o convite. Tente novamente.')
     } finally {
       setSubmitting(false)
     }
@@ -131,7 +131,10 @@ export const AcceptInvite: React.FC = () => {
 
   const teamName = invitation.expand?.team?.name || 'sua nova equipe'
   const inviterName = invitation.expand?.invited_by?.name || 'Um administrador'
-  const roleLabel = invitation.role === 'admin' ? 'Administrador' : 'Membro'
+  // Usa o mesmo rótulo dos perfis do sistema (Direção, Secretaria, etc).
+  // Antes mostrava "Membro" para todo mundo que não era admin — inclusive
+  // quem foi convidado como Secretaria, o que confundia.
+  const roleLabel = ROLE_INFO[invitation.role as UserRole]?.label || 'Membro'
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0B1F33] via-[#0A1A2F] to-[#081726] flex items-center justify-center p-4 antialiased">

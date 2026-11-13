@@ -352,14 +352,19 @@ export const invitationService = {
 
     if (!res.success) throw new Error('Não foi possível aceitar o convite.')
 
-    // Entra já autenticado, com o token devolvido pelo hook.
-    if (res.token) {
-      pb.authStore.save(res.token, null)
-    }
+    // BUG CORRIGIDO: antes fazia `authStore.save(res.token, null)` e depois
+    // `authRefresh()`. Salvar o token SEM o registro de usuário deixa o
+    // authStore sem "model", e o authRefresh falha — a tela mostrava
+    // "Something went wrong." mesmo com o convite aceito no servidor.
+    //
+    // Agora autenticamos de verdade com e-mail e senha: o PocketBase devolve
+    // token + registro completo, e o app entra logado.
     try {
-      await pb.collection('users').authRefresh()
-    } catch {
-      // segue com o token salvo; o app recarrega o estado na próxima tela
+      await pb.collection('users').authWithPassword(email, password)
+    } catch (errAuth) {
+      throw new Error(
+        'Sua conta foi criada, mas não consegui entrar automaticamente. Vá para a tela de login e entre com o e-mail e a senha que você acabou de definir.',
+      )
     }
 
     return { user: { id: res.user_id, email, name } as User, teamId: res.team_id }
