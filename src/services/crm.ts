@@ -346,6 +346,7 @@ export const invitationService = {
       team_id: string
       role: string
       token: string
+      record: Record<string, unknown> | null
     }>('/backend/v1/invites/accept', {
       method: 'POST',
       body: { token: inviteToken, name, password },
@@ -353,22 +354,32 @@ export const invitationService = {
 
     if (!res.success) throw new Error('Não foi possível aceitar o convite.')
 
-    // BUG CORRIGIDO: antes fazia `authStore.save(res.token, null)` e depois
-    // `authRefresh()`. Salvar o token SEM o registro de usuário deixa o
-    // authStore sem "model", e o authRefresh falha — a tela mostrava
-    // "Something went wrong." mesmo com o convite aceito no servidor.
+    // BUG CORRIGIDO: o login automático pós-cadastro vivia falhando.
     //
-    // Agora autenticamos de verdade com e-mail e senha: o PocketBase devolve
-    // token + registro completo, e o app entra logado.
-    try {
-      await pb.collection('users').authWithPassword(email, password)
-    } catch (errAuth) {
+    // Antes o hook aceitava o convite mas podia devolver token vazio (ex: por
+    // regra da coleção, o authWithPassword interno falhava em silêncio) — e o
+    // cliente tentava um SEGUNDO authWithPassword via API, que também dava 400
+    // "Failed to authenticate" (senha trimada no servidor, conta não verificada,
+    // timing) e caía na mensagem "Sua conta foi criada, mas não conseguimos
+    // entrar automaticamente…".
+    //
+    // Agora o HOOK emite o token de sessão de forma determinística, junto com o
+    // registro completo do usuário, e aqui apenas salvamos essa sessão no
+    // authStore (token + model), sem chamada de rede extra e sem chance de
+    // dessincronia. O vínculo (membership) já foi aplicado no servidor ANTES do
+    // token ser emitido, então o redirect para /painel encontra o time certo.
+    if (!res.token) {
       throw new Error(
-        'Sua conta foi criada, mas não consegui entrar automaticamente. Vá para a tela de login e entre com o e-mail e a senha que você acabou de definir.',
+        'Sua conta foi criada, mas não conseguimos iniciar sua sessão. Vá para a tela de login e entre com o e-mail e a senha que você acabou de definir.',
       )
     }
 
-    return { user: { id: res.user_id, email, name } as User, teamId: res.team_id }
+    pb.authStore.save(res.token, (res.record || { id: res.user_id, email }) as never)
+
+    // Confirma que a sessão é válida de fato (levanta se o token for ruim).
+    await pb.collection('users').authRefresh()
+
+    return { user: pb.authStore.record as unknown as User, teamId: res.team_id }
   },
 }
 

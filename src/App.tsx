@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
+import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
 import Dashboard from '@/pages/Dashboard'
@@ -108,239 +109,241 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route path="/entrar" element={<Login />} />
-          <Route path="/convite/:token" element={<AcceptInvite />} />
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <AuthProvider>
+          <Routes>
+            <Route path="/entrar" element={<Login />} />
+            <Route path="/convite/:token" element={<AcceptInvite />} />
 
-          <Route
-            path="/criar-escola"
-            element={
-              <ProtectedRoute>
-                <CreateTeam />
-              </ProtectedRoute>
-            }
-          />
-
-          <Route
-            element={
-              <ProtectedRoute>
-                <Layout />
-              </ProtectedRoute>
-            }
-          >
-            {/* Cada rota é protegida pela área a que pertence. */}
-            <Route path="/" element={<HomeRedirect />} />
-            <Route path="/painel" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/negocios" element={<Navigate to="/familias" replace />} />
-
-            {/* ---- CONVERSAS ---- */}
             <Route
-              path="/whatsapp"
+              path="/criar-escola"
               element={
-                <AreaGuard area="conversas">
-                  <WhatsAppSimulator />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/contatos"
-              element={
-                <AreaGuard area="conversas">
-                  <Contacts />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/followups"
-              element={
-                <AreaGuard area="conversas">
-                  <Followups />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/templates"
-              element={
-                <AreaGuard area="conversas">
-                  <TemplateMessages />
-                </AreaGuard>
+                <ProtectedRoute>
+                  <CreateTeam />
+                </ProtectedRoute>
               }
             />
 
-            {/* ---- CRM E FUNIL ---- */}
             <Route
-              path="/pipeline"
               element={
-                <AreaGuard area="crm">
-                  <Pipeline />
-                </AreaGuard>
+                <ProtectedRoute>
+                  <Layout />
+                </ProtectedRoute>
               }
-            />
-            <Route
-              path="/familias"
-              element={
-                <AreaGuard area="crm">
-                  <Deals />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/alunos"
-              element={
-                <AreaGuard area="crm">
-                  <Students />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/rematricula"
-              element={
-                <AreaGuard area="crm">
-                  <Rematricula />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/etiquetas"
-              element={
-                <AreaGuard area="crm">
-                  <TagsPage />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/carteiras"
-              element={
-                <AreaGuard area="crm">
-                  <Wallets />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/importacao"
-              element={
-                <AreaGuard area="crm">
-                  <Importation />
-                </AreaGuard>
-              }
-            />
+            >
+              {/* Cada rota é protegida pela área a que pertence. */}
+              <Route path="/" element={<HomeRedirect />} />
+              <Route path="/painel" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/negocios" element={<Navigate to="/familias" replace />} />
 
-            {/* ---- MARKETING ---- */}
-            <Route
-              path="/marketing"
-              element={
-                <AreaGuard area="marketing">
-                  <Marketing />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/segmentacoes"
-              element={
-                <AreaGuard area="marketing">
-                  <Segments />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/campanhas"
-              element={
-                <AreaGuard area="marketing">
-                  <Campaigns />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/fidelizacao"
-              element={
-                <AreaGuard area="marketing">
-                  <Loyalty />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/aniversarios"
-              element={
-                <AreaGuard area="marketing">
-                  <Birthdays />
-                </AreaGuard>
-              }
-            />
+              {/* ---- CONVERSAS ---- */}
+              <Route
+                path="/whatsapp"
+                element={
+                  <AreaGuard area="conversas">
+                    <WhatsAppSimulator />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/contatos"
+                element={
+                  <AreaGuard area="conversas">
+                    <Contacts />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/followups"
+                element={
+                  <AreaGuard area="conversas">
+                    <Followups />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/templates"
+                element={
+                  <AreaGuard area="conversas">
+                    <TemplateMessages />
+                  </AreaGuard>
+                }
+              />
 
-            {/* ---- DIREÇÃO ---- */}
-            <Route
-              path="/dashboard"
-              element={
-                <AreaGuard area="direcao">
-                  <Dashboard />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/relatorios"
-              element={
-                <AreaGuard area="direcao">
-                  <Reports />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/familias-fundadoras"
-              element={
-                <AreaGuard area="direcao">
-                  <FoundingFamilies />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/agentes"
-              element={
-                <AreaGuard area="direcao">
-                  <AgentsAndSkills />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/automacoes"
-              element={
-                <AreaGuard area="direcao">
-                  <Automations />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/knowledge-base"
-              element={
-                <AreaGuard area="direcao">
-                  <KnowledgeBase />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/equipe"
-              element={
-                <AreaGuard area="direcao">
-                  <Team />
-                </AreaGuard>
-              }
-            />
-            <Route
-              path="/configuracoes"
-              element={
-                <AreaGuard area="direcao">
-                  <Settings />
-                </AreaGuard>
-              }
-            />
-          </Route>
+              {/* ---- CRM E FUNIL ---- */}
+              <Route
+                path="/pipeline"
+                element={
+                  <AreaGuard area="crm">
+                    <Pipeline />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/familias"
+                element={
+                  <AreaGuard area="crm">
+                    <Deals />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/alunos"
+                element={
+                  <AreaGuard area="crm">
+                    <Students />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/rematricula"
+                element={
+                  <AreaGuard area="crm">
+                    <Rematricula />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/etiquetas"
+                element={
+                  <AreaGuard area="crm">
+                    <TagsPage />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/carteiras"
+                element={
+                  <AreaGuard area="crm">
+                    <Wallets />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/importacao"
+                element={
+                  <AreaGuard area="crm">
+                    <Importation />
+                  </AreaGuard>
+                }
+              />
 
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-        <Toaster />
-      </AuthProvider>
-    </BrowserRouter>
+              {/* ---- MARKETING ---- */}
+              <Route
+                path="/marketing"
+                element={
+                  <AreaGuard area="marketing">
+                    <Marketing />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/segmentacoes"
+                element={
+                  <AreaGuard area="marketing">
+                    <Segments />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/campanhas"
+                element={
+                  <AreaGuard area="marketing">
+                    <Campaigns />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/fidelizacao"
+                element={
+                  <AreaGuard area="marketing">
+                    <Loyalty />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/aniversarios"
+                element={
+                  <AreaGuard area="marketing">
+                    <Birthdays />
+                  </AreaGuard>
+                }
+              />
+
+              {/* ---- DIREÇÃO ---- */}
+              <Route
+                path="/dashboard"
+                element={
+                  <AreaGuard area="direcao">
+                    <Dashboard />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/relatorios"
+                element={
+                  <AreaGuard area="direcao">
+                    <Reports />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/familias-fundadoras"
+                element={
+                  <AreaGuard area="direcao">
+                    <FoundingFamilies />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/agentes"
+                element={
+                  <AreaGuard area="direcao">
+                    <AgentsAndSkills />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/automacoes"
+                element={
+                  <AreaGuard area="direcao">
+                    <Automations />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/knowledge-base"
+                element={
+                  <AreaGuard area="direcao">
+                    <KnowledgeBase />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/equipe"
+                element={
+                  <AreaGuard area="direcao">
+                    <Team />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/configuracoes"
+                element={
+                  <AreaGuard area="direcao">
+                    <Settings />
+                  </AreaGuard>
+                }
+              />
+            </Route>
+
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+          <Toaster />
+        </AuthProvider>
+      </BrowserRouter>
+    </AppErrorBoundary>
   )
 }
 

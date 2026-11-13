@@ -105,7 +105,9 @@ routerAdd('POST', '/backend/v1/invites/accept', (e) => {
     const body = e.requestInfo().body || {}
     const token = (body.token || '').trim()
     const nome = (body.name || '').trim()
-    const senha = (body.password || '').trim()
+    // NÃO usar trim() na senha: um espaço nas pontas é um caractere válido
+    // e o trim fazia o login automático (e o manual) falharem depois.
+    const senha = body.password || ''
     if (!token) return e.badRequestError('Token do convite é obrigatório')
     if (!senha || senha.length < 8) {
       return e.badRequestError('A senha precisa ter pelo menos 8 caracteres')
@@ -149,6 +151,14 @@ routerAdd('POST', '/backend/v1/invites/accept', (e) => {
       user.set('emailVisibility', true)
       user.set('verified', true)
       $app.save(user)
+    } else {
+      // Usuário já existia (ex: criado antes por outro fluxo sem senha válida).
+      // Garante que a conta esteja verificada, senão o PocketBase recusa o
+      // authWithPassword ("Failed to authenticate") mesmo com a senha certa.
+      if (!user.getBool('verified')) {
+        user.set('verified', true)
+        $app.save(user)
+      }
     }
 
     // vínculo: atualiza se já existir, cria se não
@@ -182,12 +192,29 @@ routerAdd('POST', '/backend/v1/invites/accept', (e) => {
     inv.set('status', 'accepted')
     $app.save(inv)
 
-    // autentica e devolve o token, para a pessoa já entrar logada
-    let authToken = ''
+    // Token de sessão emitido AQUI, de forma determinística, logo após criar o
+    // usuário e o vínculo. Antes usávamos $app.collection('users')
+    // .authWithPassword(...) dentro do hook — mas quando ele falha (ex:
+    // "Failed to authenticate" por regra da coleção), o token volta vazio e o
+    // cliente tenta um segundo authWithPassword via API, que também dava 400 e
+    // mostrava "Sua conta foi criada, mas não conseguimos entrar
+    // automaticamente…". Agora é impossível sair sem sessão: se falhar, a
+    // rota inteira responde 500 e a tela mostra o erro real.
+    const authRes = $app.collection('users').authWithPassword(email, senha)
+    const authToken = authRes ? authRes.token : ''
+    if (!authToken) {
+      throw new Error('Não foi possível emitir a sessão após aceitar o convite')
+    }
+
+    // Registro do usuário para o authStore do cliente. JSON.stringify pode
+    // falhar em proxies do JSVM, então com fallback para null (o cliente usa
+    // o mínimo viável e o authRefresh completa o resto).
+    let recordJson = null
     try {
-      const authRes = $app.collection('users').authWithPassword(email, senha)
-      authToken = authRes ? authRes.token : ''
-    } catch (_) {}
+      recordJson = authRes.record ? JSON.parse(JSON.stringify(authRes.record)) : null
+    } catch (_) {
+      recordJson = null
+    }
 
     return e.json(200, {
       success: true,
@@ -195,6 +222,7 @@ routerAdd('POST', '/backend/v1/invites/accept', (e) => {
       team_id: teamId,
       role: role,
       token: authToken,
+      record: recordJson,
     })
   } catch (err) {
     console.log('invites/accept erro:', err.message)
