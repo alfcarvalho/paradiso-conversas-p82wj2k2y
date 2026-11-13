@@ -331,7 +331,8 @@ export const invitationService = {
     return await pb.collection('invitations').update<Invitation>(id, { status: 'revoked' })
   },
   async acceptInvitation(
-    invitationId: string,
+    /** Token público do convite (o que vai na URL), NÃO o id do registro. */
+    inviteToken: string,
     name: string,
     email: string,
     password: string,
@@ -347,7 +348,7 @@ export const invitationService = {
       token: string
     }>('/backend/v1/invites/accept', {
       method: 'POST',
-      body: { token: invitationId, name, password },
+      body: { token: inviteToken, name, password },
     })
 
     if (!res.success) throw new Error('Não foi possível aceitar o convite.')

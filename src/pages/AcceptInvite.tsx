@@ -70,12 +70,11 @@ export const AcceptInvite: React.FC = () => {
 
     setSubmitting(true)
     try {
-      await invitationService.acceptInvitation(
-        invitation.id,
-        name.trim(),
-        invitation.email,
-        password,
-      )
+      // BUG CORRIGIDO: o primeiro argumento precisa ser o TOKEN do convite.
+      // A tela passava `invitation.id` (ID do registro), e o hook
+      // /backend/v1/invites/accept procura o convite por `token` — não achava,
+      // devolvia 404 e o catch mostrava a mensagem genérica.
+      await invitationService.acceptInvitation(token || '', name.trim(), invitation.email, password)
       await refreshAuth()
       navigate('/painel')
     } catch (err: any) {
