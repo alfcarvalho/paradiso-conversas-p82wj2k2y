@@ -482,6 +482,85 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
 
       const tagIds = Array.isArray(segFilters.tags) ? segFilters.tags : []
       const walletIds = Array.isArray(segFilters.wallets) ? segFilters.wallets : []
+      // ATENCAO: esta copia do filtro precisa acompanhar o /segments/resolve.
+      // Antes ela so lia tags e wallets, entao uma segmentacao de "leads do DF"
+      // disparava para o Brasil inteiro sem avisar. Mantenha os dois em sincronia.
+      const excludeTags = Array.isArray(segFilters.exclude_tags) ? segFilters.exclude_tags : []
+      const estados = Array.isArray(segFilters.states)
+        ? segFilters.states.map((x) => ('' + x).toUpperCase())
+        : []
+      const cidades = Array.isArray(segFilters.cities)
+        ? segFilters.cities.map((x) => ('' + x).toLowerCase())
+        : []
+      const DDD_UF_DISP = {
+        11: 'SP',
+        12: 'SP',
+        13: 'SP',
+        14: 'SP',
+        15: 'SP',
+        16: 'SP',
+        17: 'SP',
+        18: 'SP',
+        19: 'SP',
+        21: 'RJ',
+        22: 'RJ',
+        24: 'RJ',
+        27: 'ES',
+        28: 'ES',
+        31: 'MG',
+        32: 'MG',
+        33: 'MG',
+        34: 'MG',
+        35: 'MG',
+        37: 'MG',
+        38: 'MG',
+        41: 'PR',
+        42: 'PR',
+        43: 'PR',
+        44: 'PR',
+        45: 'PR',
+        46: 'PR',
+        47: 'SC',
+        48: 'SC',
+        49: 'SC',
+        51: 'RS',
+        53: 'RS',
+        54: 'RS',
+        55: 'RS',
+        61: 'DF',
+        62: 'GO',
+        63: 'TO',
+        64: 'GO',
+        65: 'MT',
+        66: 'MT',
+        67: 'MS',
+        68: 'AC',
+        69: 'RO',
+        71: 'BA',
+        73: 'BA',
+        74: 'BA',
+        75: 'BA',
+        77: 'BA',
+        79: 'SE',
+        81: 'PE',
+        82: 'AL',
+        83: 'PB',
+        84: 'RN',
+        85: 'CE',
+        86: 'PI',
+        87: 'PE',
+        88: 'CE',
+        89: 'PI',
+        91: 'PA',
+        92: 'AM',
+        93: 'PA',
+        94: 'PA',
+        95: 'RR',
+        96: 'AP',
+        97: 'AM',
+        98: 'MA',
+        99: 'MA',
+      }
 
       const deals = $app.findRecordsByFilter('deals', 'team = {:t}', '-created', 20000, 0, {
         t: teamId,
@@ -515,6 +594,42 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
 
         if (walletIds.length > 0) {
           if (walletIds.indexOf(d.getString('wallet')) === -1) continue
+        }
+
+        if (excludeTags.length > 0) {
+          let excluido = false
+          for (let k = 0; k < excludeTags.length; k++) {
+            if (tagsDoContato.indexOf(excludeTags[k]) !== -1) {
+              excluido = true
+              break
+            }
+          }
+          if (excluido) continue
+        }
+
+        // estado pelo DDD
+        if (estados.length > 0) {
+          const uf = DDD_UF_DISP[Number(tel.substring(2, 4))] || ''
+          if (estados.indexOf(uf) === -1) continue
+        }
+
+        // cidade (texto do contato)
+        if (cidades.length > 0) {
+          const alvo = (
+            (d.getString('company') || '') +
+            ' ' +
+            (d.getString('notes') || '') +
+            ' ' +
+            (d.getString('contact_name') || '')
+          ).toLowerCase()
+          let achou = false
+          for (let k = 0; k < cidades.length; k++) {
+            if (alvo.indexOf(cidades[k]) !== -1) {
+              achou = true
+              break
+            }
+          }
+          if (!achou) continue
         }
 
         vistos[chave] = true
