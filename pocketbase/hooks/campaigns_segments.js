@@ -431,11 +431,19 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
       { c: campaignId },
     )
 
-    // Dry run SEMPRE re-resolve a partir do segmento: a simulacao nao deve
-    // gravar destinatarios, senao os numeros da simulacao envelhecem e a
-    // proxima simulacao responde com a lista antiga (era o que mostrava 632
-    // depois de o segmento ter sido filtrado para o DF).
-    if (destinatarios.length === 0 || dryRun) {
+    // SEMPRE re-resolve a partir do segmento atual. Antes so resolvia quando
+    // nao havia destinatarios gravados, entao mudar o filtro do segmento nao
+    // tinha efeito: a campanha continuava disparando para a lista antiga
+    // (mostrava 632 quando o segmento ja estava filtrado para o DF).
+    // A lista anterior e apagada antes de reconstruir, para nao misturar.
+    {
+      if (!dryRun && destinatarios.length > 0) {
+        for (let k = 0; k < destinatarios.length; k++) {
+          try {
+            $app.delete(destinatarios[k])
+          } catch (_) {}
+        }
+      }
       // resolve inline (mesma lógica do /segments/resolve, simplificada)
       const limpar = (p) => (p ? ('' + p).replace(/\D/g, '') : '')
       const toE164 = (raw) => {
