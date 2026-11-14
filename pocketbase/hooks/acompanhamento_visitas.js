@@ -311,6 +311,21 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
         if (u) link = u
       } catch (_) {}
 
+      // Link RELATIVO guardado no cadastro não serve no WhatsApp: a família
+      // receberia "/pre-matricula/paradiso". Completa com o domínio da escola.
+      if (link.indexOf('http') !== 0) {
+        let base = ''
+        try {
+          base = ($os.getenv('SITE_URL') || '').trim().replace(/\/+$/, '')
+        } catch (_) {}
+        if (!base) {
+          try {
+            base = ($secrets.get('SITE_URL') || '').trim().replace(/\/+$/, '')
+          } catch (_) {}
+        }
+        if (base) link = base + (link.indexOf('/') === 0 ? '' : '/') + link
+      }
+
       const texto =
         'Olá, ' +
         (nome || 'família') +
