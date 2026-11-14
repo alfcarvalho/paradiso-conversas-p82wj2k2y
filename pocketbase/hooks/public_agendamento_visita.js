@@ -306,6 +306,27 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     const nomeContato = mae || pai
     const dataBr = data.substring(8, 10) + '/' + data.substring(5, 7) + '/' + data.substring(0, 4)
 
+    // -----------------------------------------------------------------
+    // MODO TESTE — RETORNA ANTES DE QUALQUER ESCRITA
+    //
+    // Na primeira versão este bloco ficou DEPOIS do trecho que grava o negócio.
+    // Resultado: a página dizia "nada foi gravado" e o CRM recebia a visita.
+    // Um teste que grava e mente é pior que não ter teste.
+    // -----------------------------------------------------------------
+    if (modoTeste) {
+      return e.json(200, {
+        ok: true,
+        modo_teste: true,
+        escola: teamName,
+        data: dataBr,
+        hora: hora,
+        crianca: crianca,
+        confirmacao: 'nao_enviado_modo_teste',
+        criado: false,
+        pre_matricula_url: urlPreMatricula,
+      })
+    }
+
     // O banco guarda a visita no formato do PocketBase; `quando` está no fuso do
     // navegador do servidor (UTC), que é o mesmo usado pelo agendamento.
     const visitaIso = quando.toISOString().replace('T', ' ').substring(0, 19) + 'Z'
@@ -372,24 +393,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       criadoAgora = true
     }
 
-    // ------------------------------------------------------ MODO TESTE
-    // A escola publicou a página para testar o calendário. Nada é gravado e
-    // nenhuma mensagem sai: o Alfredo pediu explicitamente para não enviar ao
-    // CRM até liberar. A validação já rodou acima, então o teste mede o que
-    // interessa (grade de horários, ocupação e regras).
-    if (modoTeste) {
-      return e.json(200, {
-        ok: true,
-        modo_teste: true,
-        escola: teamName,
-        data: dataBr,
-        hora: hora,
-        crianca: crianca,
-        confirmacao: 'nao_enviado_modo_teste',
-        criado: false,
-        pre_matricula_url: urlPreMatricula,
-      })
-    }
+    // (o retorno do modo teste fica ANTES de qualquer escrita — ver acima)
 
     // ------------------------------------------------------ criança
     try {
