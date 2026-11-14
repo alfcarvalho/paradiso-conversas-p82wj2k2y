@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-11-13T17:33:15.174Z",
+  "generatedAt": "2026-11-14T00:29:16.246Z",
   "collections": [
     {
       "name": "users",
       "type": "auth",
       "apiRules": {
-        "list": "@request.auth.id != \"\"",
-        "view": "@request.auth.id != \"\"",
+        "list": "@request.auth.id != \"\" && (id = @request.auth.id || team_members_via_user.team.team_members_via_team.user ?= @request.auth.id)",
+        "view": "@request.auth.id != \"\" && (id = @request.auth.id || team_members_via_user.team.team_members_via_team.user ?= @request.auth.id)",
         "create": "",
-        "update": "@request.auth.id != \"\" && (id = @request.auth.id || @request.auth.role = \"admin\")",
-        "delete": "@request.auth.id != \"\" && @request.auth.role = \"admin\""
+        "update": "@request.auth.id != \"\" && id = @request.auth.id && @request.body.role:changed = false && @request.body.team:changed = false",
+        "delete": null
       },
       "fields": [
         {
@@ -2575,8 +2575,8 @@
       "name": "whatsapp_settings",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != \"\" && team.team_members_via_team.user ?= @request.auth.id",
-        "view": "@request.auth.id != \"\" && team.team_members_via_team.user ?= @request.auth.id",
+        "list": null,
+        "view": null,
         "create": "@request.auth.id != \"\" && team.team_members_via_team.user ?= @request.auth.id && team.team_members_via_team.role ?= \"admin\"",
         "update": "@request.auth.id != \"\" && team.team_members_via_team.user ?= @request.auth.id && team.team_members_via_team.role ?= \"admin\"",
         "delete": "@request.auth.id != \"\" && team.team_members_via_team.user ?= @request.auth.id && team.team_members_via_team.role ?= \"admin\""

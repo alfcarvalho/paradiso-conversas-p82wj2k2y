@@ -8,12 +8,26 @@ routerAdd(
       const query = e.requestInfo().query || {}
       const teamId = query.team_id || query.team || ''
 
-      // 1. Resolve credentials (env or database collection)
-      let token = $os.getenv('WHATSAPP_TOKEN') || ''
-      let phoneNumberId = $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
+      // 1. Resolve credentials.
+      //
+      // ORDEM CORRETA (13/11): SECRET do servidor primeiro, depois env, e só
+      // então o banco. O token e o App Secret saíram de `whatsapp_settings`
+      // (eram legíveis por qualquer membro da escola); se esta rota lesse só
+      // env, ela passaria a dizer "não configurado" e a tela de Configurações
+      // mostraria o WhatsApp como pendente mesmo com o número funcionando.
+      let token = ''
+      let appSecret = ''
+      let phoneNumberId = ''
+      try {
+        token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+        phoneNumberId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        appSecret = ($secrets.get('WHATSAPP_APP_SECRET') || '').trim()
+      } catch (_) {}
       let verifyToken = $os.getenv('WHATSAPP_VERIFY_TOKEN') || ''
       let businessAccountId = $os.getenv('WHATSAPP_BUSINESS_ACCOUNT_ID') || ''
-      let appSecret = $os.getenv('WHATSAPP_APP_SECRET') || ''
+      if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+      if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      if (!appSecret) appSecret = ($os.getenv('WHATSAPP_APP_SECRET') || '').trim()
 
       let source = 'environment'
       let settingsRecordId = null

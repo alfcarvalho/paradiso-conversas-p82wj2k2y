@@ -27,9 +27,21 @@ routerAdd(
         })
       }
 
-      // 1. Resolve token and phone_number_id (env first, then whatsapp_settings)
-      let token = $os.getenv('WHATSAPP_TOKEN') || ''
-      let phoneNumberId = $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
+      // 1. Resolve token and phone_number_id.
+      //
+      // SECRET primeiro (13/11): o token saiu de `whatsapp_settings`, onde
+      // qualquer membro da escola o lia pela API. Ler só de env aqui faria o
+      // envio parar de funcionar na primeira mensagem depois da migration.
+      // O banco continua como último recurso, para não derrubar quem ainda
+      // está migrando.
+      let token = ''
+      let phoneNumberId = ''
+      try {
+        token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+        phoneNumberId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      } catch (_) {}
+      if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+      if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
 
       if (!token || !phoneNumberId) {
         try {

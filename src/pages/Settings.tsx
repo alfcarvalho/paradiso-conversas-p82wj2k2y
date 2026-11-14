@@ -200,18 +200,27 @@ export const Settings: React.FC = () => {
 
     setSavingOfficialSettings(true)
     try {
+      // Token e App Secret NÃO são enviados daqui: eles vivem nos secrets do
+      // servidor (WHATSAPP_TOKEN / WHATSAPP_APP_SECRET). Mandar pelo navegador
+      // colocaria o segredo no banco de novo — foi exatamente o furo corrigido.
+      // Mantemos os campos na tela apenas como conferência visual do que já
+      // está ativo no servidor.
       await whatsappOfficialService.saveSettings({
         team_id: team.id,
-        access_token: officialAccessToken.trim(),
+        access_token: '',
         phone_number_id: officialPhoneNumberId.trim(),
-        app_secret: officialAppSecret.trim(),
+        app_secret: '',
         verify_token: officialVerifyToken.trim() || 'nexo_whatsapp_token_2026',
         business_account_id: officialBusinessAccountId.trim(),
       })
 
+      setOfficialAccessToken('')
+      setOfficialAppSecret('')
+
       toast({
-        title: 'Credenciais salvas com sucesso! 🔒',
-        description: 'As configurações do WhatsApp Oficial foram armazenadas no servidor.',
+        title: 'Número salvo com sucesso 🔒',
+        description:
+          'Token e App Secret ficam nos secrets do servidor, não no banco. Se o status abaixo continuar "Pendente", falta configurar WHATSAPP_TOKEN no painel de secrets do projeto.',
       })
 
       // Re-validate connection right after saving
