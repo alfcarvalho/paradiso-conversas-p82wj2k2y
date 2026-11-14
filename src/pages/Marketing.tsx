@@ -378,7 +378,40 @@ export const Marketing: React.FC = () => {
   const totalInvestido = itens.reduce((a, m) => a + (m.investimento || 0), 0)
   const totalLeads = itens.reduce((a, m) => a + (m.leads_gerados || 0), 0)
   const publicados = itens.filter((m) => m.status === 'publicado').length
-  const custoPorLead = totalLeads > 0 ? totalInvestido / totalLeads : 0
+
+  // CUSTO/LEAD e "Leads" passam a usar o CRM, não o campo digitado à mão.
+  //
+  // ACHADO (14/11/2026): o card mostrava "0 leads" com 7 ações publicadas
+  // porque somava `marketing_items.leads_gerados` — um número que alguém
+  // digitaria ao criar cada ação, e que ninguém preencheu. O CRM, no mesmo
+  // período, recebia lead de família todos os dias. O número da tela era
+  // sobre trabalho administrativo, não sobre mídia.
+  //
+  // Aqui contamos o que o CRM realmente gravou em 28 dias: negócio que veio
+  // de conversa do WhatsApp (`last_inbound_at` preenchido) e, dentro desses,
+  // quantos chegaram com identificador de anúncio.
+  const [leadsCrm, setLeadsCrm] = useState<{ total: number; comAnuncio: number } | null>(null)
+
+  useEffect(() => {
+    if (!team?.id) return
+    const desde =
+      new Date(Date.now() - 28 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .replace('T', ' ')
+        .substring(0, 19) + 'Z'
+    const contar = (extra: string) =>
+      pb
+        .collection('deals')
+        .getList(1, 1, { filter: `team = '${team.id}' && created >= '${desde}'${extra}` })
+        .then((r) => r.totalItems)
+        .catch(() => 0)
+    Promise.all([contar(' && last_inbound_at != ""'), contar(' && ad_id != ""')])
+      .then(([total, comAnuncio]) => setLeadsCrm({ total, comAnuncio }))
+      .catch(() => setLeadsCrm(null))
+  }, [team?.id])
+
+  const leadsReais = leadsCrm ? leadsCrm.total : totalLeads
+  const custoPorLead = leadsReais > 0 ? totalInvestido / leadsReais : 0
 
   const porTipo = useMemo(() => {
     const g: Record<string, number> = {}
@@ -454,9 +487,13 @@ export const Marketing: React.FC = () => {
             <Users className="w-3.5 h-3.5 text-emerald-400" />
           </div>
           <div className="text-2xl font-black text-emerald-800 mt-1">
-            {totalLeads.toLocaleString('pt-BR')}
+            {leadsReais.toLocaleString('pt-BR')}
           </div>
-          <p className="text-[10px] text-emerald-600 mt-0.5">gerados pelas ações</p>
+          <p className="text-[10px] text-emerald-600 mt-0.5">
+            {leadsCrm
+              ? `no CRM em 28 dias${leadsCrm.comAnuncio > 0 ? ` · ${leadsCrm.comAnuncio} de anúncio` : ''}`
+              : 'gerados pelas ações'}
+          </p>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-violet-200/80 bg-violet-50/20 shadow-xs">
           <div className="flex items-center justify-between">
