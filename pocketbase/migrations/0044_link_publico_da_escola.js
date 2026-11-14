@@ -1,19 +1,19 @@
-// Link público da escola + campo de origem do formulário.
+// Link público da escola + campos usados pelo agendamento e pela pré-matrícula.
 //
 // POR QUE
 // -------
-// O formulário de pré-matrícula é divulgado por link (WhatsApp, Instagram,
-// site). Um endereço com o id técnico do time (/pre-matricula/3oa9s5vp8qv4wsu)
-// não dá para ditar no telefone nem imprimir num cartão.
+// A família recebe dois links diferentes, e a escola precisa poder mudá-los sem
+// tocar em código:
 //
-// `public_slug` é o apelido curto e estável da escola no link público:
-//   /pre-matricula/paradiso
+//   /visita/paradiso        → agendamento da visita (primeiro contato)
+//   /pre-matricula/paradiso → pré-matrícula (depois da visita)
 //
-// Ele NÃO é credencial: só serve para a página saber qual escola apresentar.
-// A gravação continua validada no backend (hook public_pre_matricula.js).
+// `public_slug` é o apelido curto e estável da escola nos dois links. Com o id
+// técnico do time (/visita/3oa9s5vp8qv4wsu) não dá para ditar no telefone nem
+// imprimir num cartão.
 //
-// Este campo também deixa a porta aberta para a escola ter mais de uma unidade
-// no futuro, cada uma com seu link, sem mexer no código.
+// Este campo NÃO é credencial: só serve para a página saber qual escola
+// apresentar. A gravação continua validada no backend.
 
 migrate(
   (app) => {
@@ -32,7 +32,22 @@ migrate(
       console.log('0044: teams ganhou public_slug')
     }
 
-    // Índice único: dois times com o mesmo link público quebrariam o formulário.
+    // O link da pré-matrícula é enviado por WhatsApp depois da visita. Fica no
+    // cadastro da escola para o texto da mensagem não ter URL escrita no código.
+    if (!teams.fields.getByName('pre_matricula_url')) {
+      teams.fields.add(
+        new TextField({
+          name: 'pre_matricula_url',
+          required: false,
+          min: 0,
+          max: 300,
+        }),
+      )
+      app.save(teams)
+      console.log('0044: teams ganhou pre_matricula_url')
+    }
+
+    // Índice único: dois times com o mesmo link público quebrariam as páginas.
     try {
       const idx = teams.indexes || []
       const jaTem = idx.some((i) => String(i).indexOf('idx_teams_public_slug') !== -1)
@@ -64,6 +79,6 @@ migrate(
     }
   },
   (app) => {
-    // O campo pode ficar: sem ele o link público cai para o id do time.
+    // Os campos podem ficar: sem eles o link público cai para o id do time.
   },
 )
