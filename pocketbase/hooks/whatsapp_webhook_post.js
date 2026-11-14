@@ -214,6 +214,26 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           } catch (_) {}
 
           // -----------------------------------------------------------------
+          // Rastro de chegada + anúncio
+          //
+          // Sem esta linha não havia como responder "o anúncio está chegando?"
+          // sem abrir o banco: o log só mostrava o POST do webhook, igual para
+          // recibo de status e para mensagem de família. Agora cada mensagem
+          // recebida deixa uma linha com o telefone e se veio de anúncio.
+          // Não grava conteúdo de mensagem — só o identificador do anúncio.
+          // -----------------------------------------------------------------
+          try {
+            console.log(
+              'Webhook WhatsApp: mensagem de ' +
+                toE164(base) +
+                ' | anuncio: ' +
+                (adInfo && adInfo.ad_id ? adInfo.ad_id : 'sem referral') +
+                ' | time: ' +
+                teamId,
+            )
+          } catch (_) {}
+
+          // -----------------------------------------------------------------
           // 4. Entrega ao motor do bot (chamada interna autenticada)
           // -----------------------------------------------------------------
           try {
