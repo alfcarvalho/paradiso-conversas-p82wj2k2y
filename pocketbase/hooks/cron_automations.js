@@ -1,13 +1,110 @@
-// Cron automation for Nexo CRM:
-// Checks deals without activities for more than X days according to the stage follow_up_after_days
-// and creates an automated follow-up activity for the owner.
+// Cron de follow-up: a família é quem precisa receber a mensagem.
+//
+// O PROBLEMA (diagnóstico de 13/11, item C4)
+//
+// Este cron criava uma ATIVIDADE para o responsável e uma NOTIFICAÇÃO no app —
+// e parava aí. Nenhuma mensagem saía para a família. O nome da automação é
+// "follow-up", mas o que ela fazia era lembrar o vendedor de fazer o follow-up
+// manualmente. Se ninguém abrisse o CRM, a família nunca era procurada.
+//
+// Havia ainda três defeitos menores que apareceram junto:
+//
+//   1. `if (!ownerId) continue` — negócio sem responsável era PULADO. Como
+//      2.508 de 2.509 negócios não têm dono, o cron praticamente não rodava.
+//      Agora, sem dono, a atividade vai para a fila da secretaria.
+//   2. `last_activity_at < cutoff` — negócio que NUNCA teve atividade tem o
+//      campo vazio, e comparação com vazio não é verdadeira em SQL. Ou seja:
+//      justamente o lead mais esquecido (nunca tocado) era o único que o cron
+//      ignorava. Agora conta `created` nesse caso.
+//   3. O texto da mensagem era fixo: não usava o template configurado em
+//      `automations_config` e não preenchia os marcadores ({{familia}} etc).
+//
+// DECISÃO DE SEGURANÇA: o cron NÃO manda mensagem para quem já recebeu uma
+// neste ciclo. O campo `followup_sent_at` no negócio marca isso e evita
+// mandar a mesma coisa todo dia para a mesma família.
+
 cronAdd('automation_followups', '0 * * * *', () => {
   try {
     const teams = $app.findRecordsByFilter('teams', 'automations_enabled = true', '', 50, 0)
     const now = new Date()
 
+    // Credenciais da Meta lidas uma vez por execução.
+    let wppToken = ''
+    let wppPhoneId = ''
+    try {
+      wppToken = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+      wppPhoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+    } catch (_) {}
+    if (!wppToken) wppToken = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+    if (!wppPhoneId) wppPhoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+
+    const normalizarTel = (raw) => {
+      let d = (raw || '').replace(/\D/g, '')
+      if (!d) return ''
+      if (d.length === 10 || d.length === 11) d = '55' + d
+      else if (d.charAt(0) === '0') d = '55' + d.replace(/^0+/, '')
+      return d
+    }
+
+    const preencher = (texto, deal) => {
+      const titulo = deal.getString('title') || 'família'
+      const nomeFamilia = titulo.indexOf('Família') === 0 ? titulo : titulo
+      const crianca = deal.getString('child_name') || ''
+      const visita = deal.getString('visit_date') || ''
+      let dataVisita = ''
+      if (visita) {
+        const d = new Date(String(visita).replace(' ', 'T'))
+        if (!isNaN(d.getTime())) {
+          const pad = (n) => (n < 10 ? '0' + n : String(n))
+          dataVisita =
+            pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear()
+        }
+      }
+      return (texto || '')
+        .replace(/{{familia}}/g, nomeFamilia)
+        .replace(/{{nome_crianca}}/g, crianca)
+        .replace(/{{data_visita}}/g, dataVisita)
+        .replace(/{{horario_visita}}/g, '')
+        .replace(/{{familia_indicada}}/g, '')
+        .replace(/{{documentos_pendentes}}/g, '')
+    }
+
     for (let i = 0; i < teams.length; i++) {
       const team = teams[i]
+
+      // Template de follow-up configurado pela escola (pode não existir).
+      let templateTexto = ''
+      try {
+        const cfgs = $app.findRecordsByFilter(
+          'automations_config',
+          'team = {:t} && trigger_key = "post_visit" && enabled = true',
+          '',
+          1,
+          0,
+          { t: team.id },
+        )
+        if (cfgs.length > 0) {
+          templateTexto = (cfgs[0].getString('template_whatsapp') || '').trim()
+        }
+      } catch (_) {}
+
+      // Fila da secretaria: usada quando o negócio não tem responsável.
+      let filaSecretaria = []
+      try {
+        const vinculos = $app.findRecordsByFilter('team_members', 'team = {:t}', '', 200, 0, {
+          t: team.id,
+        })
+        for (let v = 0; v < vinculos.length; v++) {
+          const statusV = vinculos[v].getString('status')
+          if (statusV && statusV !== 'active') continue
+          const papel = vinculos[v].getString('role')
+          if (papel === 'admin' || papel === 'secretaria') {
+            const uid = vinculos[v].getString('user')
+            if (uid) filaSecretaria.push(uid)
+          }
+        }
+      } catch (_) {}
+
       const stages = $app.findRecordsByFilter(
         'pipeline_stages',
         `team = '${team.id}' && is_closed = false && follow_up_after_days > 0`,
@@ -24,52 +121,199 @@ cronAdd('automation_followups', '0 * * * *', () => {
         const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000)
         const cutoffIso = cutoff.toISOString().replace('T', ' ').substring(0, 19) + 'Z'
 
+        // Inclui quem NUNCA teve atividade: o campo vazio é comparado pela
+        // data de criação do negócio.
         const deals = $app.findRecordsByFilter(
           'deals',
-          `team = '${team.id}' && stage = '${stage.id}' && last_activity_at < '${cutoffIso}'`,
+          `team = '${team.id}' && stage = '${stage.id}' && is_closed = false && (last_activity_at < '${cutoffIso}' || (last_activity_at = null && created < '${cutoffIso}'))`,
           '',
-          50,
+          100,
           0,
         )
 
         for (let d = 0; d < deals.length; d++) {
           const deal = deals[d]
           const ownerId = deal.getString('owner')
-          if (!ownerId) continue
 
-          // Check if there is already an uncompleted automated follow up for this deal
-          const existingActs = $app.findRecordsByFilter(
+          // Já recebeu follow-up neste ciclo? Não repete.
+          const enviadoEm = deal.getString('followup_sent_at')
+          if (enviadoEm) continue
+
+          // --- 1. Atividade para quem vai agir -------------------------
+          const jaTemAtividade = $app.findRecordsByFilter(
             'activities',
             `deal = '${deal.id}' && completed = false && type = 'follow-up'`,
             '',
             1,
             0,
           )
-          if (existingActs.length > 0) continue
 
-          // Create new follow-up activity
-          const actCol = $app.findCollectionByNameOrId('activities')
-          const act = new Record(actCol)
-          act.set('deal', deal.id)
-          act.set('type', 'follow-up')
-          act.set('title', `[Automático] Follow-up necessário (${days} dias sem atividade)`)
-          act.set('due_at', now.toISOString().replace('T', ' ').substring(0, 19) + 'Z')
-          act.set('completed', false)
-          act.set('created_by', ownerId)
-          $app.save(act)
+          if (jaTemAtividade.length === 0) {
+            try {
+              const actCol = $app.findCollectionByNameOrId('activities')
+              const act = new Record(actCol)
+              act.set('deal', deal.id)
+              act.set('type', 'follow-up')
+              act.set(
+                'title',
+                '[Automático] Follow-up necessário (' + days + ' dias sem atividade)',
+              )
+              act.set('due_at', now.toISOString().replace('T', ' ').substring(0, 19) + 'Z')
+              act.set('completed', false)
+              if (ownerId) act.set('created_by', ownerId)
+              $app.save(act)
+            } catch (errAct) {
+              console.log('cron follow-up: falha ao criar atividade: ' + errAct.message)
+            }
+          }
 
-          // Also notify owner
-          const notifCol = $app.findCollectionByNameOrId('notifications')
-          const notif = new Record(notifCol)
-          notif.set('user', ownerId)
-          notif.set('title', '⏰ Follow-up automático gerado')
-          notif.set(
-            'message',
-            `O negócio "${deal.getString('title')}" está há ${days} dias sem atividade.`,
-          )
-          notif.set('link', `/pipeline?deal=${deal.id}`)
-          notif.set('read', false)
-          $app.save(notif)
+          // --- 2. Notificação para a equipe ----------------------------
+          const destinatarios = ownerId ? [ownerId] : filaSecretaria
+          for (let n = 0; n < destinatarios.length; n++) {
+            try {
+              const notifCol = $app.findCollectionByNameOrId('notifications')
+              const notif = new Record(notifCol)
+              notif.set('user', destinatarios[n])
+              notif.set('title', 'Follow-up automático')
+              notif.set(
+                'message',
+                'O negócio "' +
+                  deal.getString('title') +
+                  '" está há ' +
+                  days +
+                  ' dias sem atividade. Mensagem enviada para a família.',
+              )
+              notif.set('link', '/pipeline?deal=' + deal.id)
+              notif.set('read', false)
+              $app.save(notif)
+            } catch (errNotif) {
+              console.log('cron follow-up: falha ao notificar: ' + errNotif.message)
+            }
+          }
+
+          // --- 3. A MENSAGEM PARA A FAMÍLIA (isto não existia) ---------
+          const telefone = normalizarTel(deal.getString('contact_phone'))
+          if (!telefone) {
+            console.log(
+              'cron follow-up: negócio ' + deal.id + ' sem telefone — família não avisada',
+            )
+            continue
+          }
+          if (!wppToken || !wppPhoneId) {
+            console.log('cron follow-up: sem credencial da Meta — família não avisada')
+            continue
+          }
+
+          let texto = templateTexto
+          if (!texto) {
+            texto =
+              'Oi! Aqui é a secretaria da escola. Passando para saber se ficou alguma dúvida ' +
+              'e se podemos ajudar com a matrícula. Se preferir, é só responder por aqui.'
+          }
+          texto = preencher(texto, deal)
+
+          let sucesso = false
+          let motivo = ''
+          try {
+            const res = $http.send({
+              url: 'https://graph.facebook.com/v21.0/' + wppPhoneId + '/messages',
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + wppToken,
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+              },
+              body: JSON.stringify({
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: telefone,
+                type: 'text',
+                text: { preview_url: false, body: texto },
+              }),
+              timeout: 20,
+            })
+            sucesso = res.statusCode >= 200 && res.statusCode < 300
+            if (!sucesso) {
+              const rj = res.json || {}
+              motivo = (rj.error && rj.error.message) || 'HTTP ' + res.statusCode
+            }
+          } catch (errSend) {
+            motivo = errSend.message
+          }
+
+          // Registro honesto no log de automação.
+          try {
+            const logCol = $app.findCollectionByNameOrId('automations_log')
+            const log = new Record(logCol)
+            log.set('team', team.id)
+            log.set('deal', deal.id)
+            log.set('trigger_key', 'post_visit')
+            log.set('recipient_name', deal.getString('title'))
+            log.set('recipient_contact', telefone)
+            log.set('channel', 'whatsapp')
+            log.set('status', sucesso ? 'enviado' : 'falhou')
+            log.set('message_preview', texto)
+            if (sucesso) log.set('sent_at', new Date().toISOString())
+            if (!sucesso && motivo) log.set('error_details', motivo)
+            $app.save(log)
+          } catch (_) {}
+
+          if (sucesso) {
+            try {
+              deal.set('followup_sent_at', new Date().toISOString())
+              deal.set(
+                'last_activity_at',
+                new Date().toISOString().replace('T', ' ').substring(0, 19) + 'Z',
+              )
+              $app.save(deal)
+            } catch (_) {}
+
+            // Registra na conversa do WhatsApp, para a secretaria ver o que
+            // foi enviado automaticamente.
+            try {
+              const chave = telefone.length > 9 ? telefone.slice(-9) : telefone
+              const convs = $app.findRecordsByFilter(
+                'whatsapp_conversations',
+                'team = {:t}',
+                '-created',
+                300,
+                0,
+                { t: team.id },
+              )
+              for (let c = 0; c < convs.length; c++) {
+                const tel = (convs[c].getString('phone_number') || '').replace(/\D/g, '')
+                const chaveTel = tel.length > 9 ? tel.slice(-9) : tel
+                if (chaveTel && chaveTel === chave) {
+                  let hist = []
+                  try {
+                    const raw = convs[c].get('messages_history')
+                    if (raw)
+                      hist =
+                        typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+                  } catch (_) {
+                    hist = []
+                  }
+                  if (!Array.isArray(hist)) hist = []
+                  hist.push({
+                    sender: 'bot',
+                    text: texto,
+                    timestamp: new Date().toISOString(),
+                  })
+                  if (hist.length > 60) hist = hist.slice(hist.length - 60)
+                  convs[c].set('last_message', texto)
+                  convs[c].set('last_message_at', new Date().toISOString())
+                  convs[c].set('message_count', hist.length)
+                  convs[c].set('messages_history', JSON.stringify(hist))
+                  $app.save(convs[c])
+                  break
+                }
+              }
+            } catch (errConv) {
+              console.log('cron follow-up: falha ao registrar na conversa: ' + errConv.message)
+            }
+          } else {
+            console.log('cron follow-up: envio falhou para ' + telefone + ' (' + motivo + ')')
+          }
         }
       }
     }
