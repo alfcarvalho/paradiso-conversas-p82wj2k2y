@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T13:06:17.755Z",
+  "generatedAt": "2026-11-14T13:16:51.995Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,32 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["admin", "secretaria", "financeiro", "coordenacao", "atendente"]
+          "selectValues": [
+            "admin",
+            "secretaria",
+            "financeiro",
+            "coordenacao",
+            "atendente"
+          ]
         },
         {
           "name": "team",
@@ -99,14 +110,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "logo",
@@ -128,6 +144,12 @@
         },
         {
           "name": "public_slug",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pre_matricula_url",
           "type": "text",
           "required": false,
           "system": false
@@ -168,28 +190,42 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["admin", "secretaria", "financeiro", "coordenador", "member"]
+          "selectValues": [
+            "admin",
+            "secretaria",
+            "financeiro",
+            "coordenador",
+            "member"
+          ]
         },
         {
           "name": "status",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["invited", "active"]
+          "selectValues": [
+            "invited",
+            "active"
+          ]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -227,7 +263,13 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["admin", "secretaria", "financeiro", "coordenador", "member"]
+          "selectValues": [
+            "admin",
+            "secretaria",
+            "financeiro",
+            "coordenador",
+            "member"
+          ]
         },
         {
           "name": "token",
@@ -240,7 +282,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pending", "accepted", "revoked"]
+          "selectValues": [
+            "pending",
+            "accepted",
+            "revoked"
+          ]
         },
         {
           "name": "invited_by",
@@ -260,14 +306,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -329,21 +380,29 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "outcome",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["won", "lost"]
+          "selectValues": [
+            "won",
+            "lost"
+          ]
         }
       ],
       "indexes": [
@@ -448,14 +507,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "child_name",
@@ -480,7 +544,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["matutino", "vespertino"]
+          "selectValues": [
+            "matutino",
+            "vespertino"
+          ]
         },
         {
           "name": "father_name",
@@ -517,7 +584,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["pendente", "enviado", "respondido"]
+          "selectValues": [
+            "pendente",
+            "enviado",
+            "respondido"
+          ]
         },
         {
           "name": "negotiation_notes",
@@ -530,7 +601,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["pendente", "em_andamento", "concluido"]
+          "selectValues": [
+            "pendente",
+            "em_andamento",
+            "concluido"
+          ]
         },
         {
           "name": "registration_link_sent_at",
@@ -654,7 +729,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["em_andamento", "ganho", "perdido"]
+          "selectValues": [
+            "em_andamento",
+            "ganho",
+            "perdido"
+          ]
         },
         {
           "name": "sibling_children_count",
@@ -707,7 +786,13 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["call", "email", "meeting", "follow-up", "note"]
+          "selectValues": [
+            "call",
+            "email",
+            "meeting",
+            "follow-up",
+            "note"
+          ]
         },
         {
           "name": "title",
@@ -745,14 +830,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -809,17 +899,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX idx_notifications_user_read ON notifications (user, read)"]
+      "indexes": [
+        "CREATE INDEX idx_notifications_user_read ON notifications (user, read)"
+      ]
     },
     {
       "name": "enrollments",
@@ -869,7 +966,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["matutino", "vespertino"]
+          "selectValues": [
+            "matutino",
+            "vespertino"
+          ]
         },
         {
           "name": "father_name",
@@ -900,14 +1000,21 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["nova_matricula", "rematricula"]
+          "selectValues": [
+            "nova_matricula",
+            "rematricula"
+          ]
         },
         {
           "name": "status",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pendente_documentos", "confirmada", "cancelada"]
+          "selectValues": [
+            "pendente_documentos",
+            "confirmada",
+            "cancelada"
+          ]
         },
         {
           "name": "documents_status",
@@ -920,7 +1027,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["mudanca", "valor", "metodologia", "outro"]
+          "selectValues": [
+            "mudanca",
+            "valor",
+            "metodologia",
+            "outro"
+          ]
         },
         {
           "name": "cancellation_notes",
@@ -939,21 +1051,30 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["sim", "nao", "indeciso"]
+          "selectValues": [
+            "sim",
+            "nao",
+            "indeciso"
+          ]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -993,7 +1114,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["ligacao", "whatsapp", "email", "reuniao_presencial", "evento", "outro"]
+          "selectValues": [
+            "ligacao",
+            "whatsapp",
+            "email",
+            "reuniao_presencial",
+            "evento",
+            "outro"
+          ]
         },
         {
           "name": "interaction_date",
@@ -1019,14 +1147,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1070,7 +1203,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["elogio", "ocorrencia_leve", "ocorrencia_grave"]
+          "selectValues": [
+            "elogio",
+            "ocorrencia_leve",
+            "ocorrencia_grave"
+          ]
         },
         {
           "name": "date",
@@ -1102,14 +1239,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1146,7 +1288,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["missa", "adoracao", "festa", "reuniao_pais", "palestra", "outro"]
+          "selectValues": [
+            "missa",
+            "adoracao",
+            "festa",
+            "reuniao_pais",
+            "palestra",
+            "outro"
+          ]
         },
         {
           "name": "event_date",
@@ -1171,14 +1320,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1241,14 +1395,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1311,21 +1470,30 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["pendente", "contatado", "resolvido"]
+          "selectValues": [
+            "pendente",
+            "contatado",
+            "resolvido"
+          ]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1383,7 +1551,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["aguardando", "matriculada", "perdida"]
+          "selectValues": [
+            "aguardando",
+            "matriculada",
+            "perdida"
+          ]
         },
         {
           "name": "referral_date",
@@ -1408,14 +1580,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1486,14 +1663,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1556,7 +1738,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["bot_active", "human_takeover", "closed", "waiting_family"]
+          "selectValues": [
+            "bot_active",
+            "human_takeover",
+            "closed",
+            "waiting_family"
+          ]
         },
         {
           "name": "handoff_reason",
@@ -1575,7 +1762,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["positive", "neutral", "negative", "frustrated"]
+          "selectValues": [
+            "positive",
+            "neutral",
+            "negative",
+            "frustrated"
+          ]
         },
         {
           "name": "messages_history",
@@ -1588,21 +1780,32 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "journey_stage",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["novo", "apresentado", "visita_ofertada", "visita_agendada", "valores"]
+          "selectValues": [
+            "novo",
+            "apresentado",
+            "visita_ofertada",
+            "visita_agendada",
+            "valores"
+          ]
         },
         {
           "name": "video_sent_at",
@@ -1627,7 +1830,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["secretaria", "financeiro", "coordenacao", "direcao"]
+          "selectValues": [
+            "secretaria",
+            "financeiro",
+            "coordenacao",
+            "direcao"
+          ]
         },
         {
           "name": "assigned_to",
@@ -1723,7 +1931,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["whatsapp", "email", "both"]
+          "selectValues": [
+            "whatsapp",
+            "email",
+            "both"
+          ]
         },
         {
           "name": "template_whatsapp",
@@ -1754,14 +1966,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1817,14 +2034,22 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["whatsapp", "email"]
+          "selectValues": [
+            "whatsapp",
+            "email"
+          ]
         },
         {
           "name": "status",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["enviado", "falhou", "pendente", "simulado"]
+          "selectValues": [
+            "enviado",
+            "falhou",
+            "pendente",
+            "simulado"
+          ]
         },
         {
           "name": "message_preview",
@@ -1849,14 +2074,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1908,7 +2138,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["assistant_nexo", "whatsapp_bot", "system"]
+          "selectValues": [
+            "assistant_nexo",
+            "whatsapp_bot",
+            "system"
+          ]
         },
         {
           "name": "query",
@@ -1933,14 +2167,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1978,7 +2217,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["Infantil", "Fundamental 1", "Fundamental 2", "Médio"]
+          "selectValues": [
+            "Infantil",
+            "Fundamental 1",
+            "Fundamental 2",
+            "Médio"
+          ]
         },
         {
           "name": "order",
@@ -1997,14 +2241,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "entry_age",
@@ -2060,7 +2309,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["matutino", "vespertino", "integral"]
+          "selectValues": [
+            "matutino",
+            "vespertino",
+            "integral"
+          ]
         },
         {
           "name": "capacity",
@@ -2073,14 +2326,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -2142,7 +2400,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["matutino", "vespertino", "integral"]
+          "selectValues": [
+            "matutino",
+            "vespertino",
+            "integral"
+          ]
         },
         {
           "name": "plan",
@@ -2205,7 +2467,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["ativo", "transferido", "concluiu", "desistente"]
+          "selectValues": [
+            "ativo",
+            "transferido",
+            "concluiu",
+            "desistente"
+          ]
         },
         {
           "name": "notes",
@@ -2218,14 +2485,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "grade_override",
@@ -2271,7 +2543,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["A", "B", "C"]
+          "selectValues": [
+            "A",
+            "B",
+            "C"
+          ]
         },
         {
           "name": "mother_name",
@@ -2308,14 +2584,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -2384,14 +2665,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -2453,14 +2739,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "app_secret",
@@ -2469,7 +2760,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_whatsapp_settings_team ON whatsapp_settings (team)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_whatsapp_settings_team ON whatsapp_settings (team)"
+      ]
     },
     {
       "name": "knowledge_base_items",
@@ -2501,7 +2794,13 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["qa", "document", "page", "youtube", "audio"]
+          "selectValues": [
+            "qa",
+            "document",
+            "page",
+            "youtube",
+            "audio"
+          ]
         },
         {
           "name": "title",
@@ -2544,7 +2843,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["extracted", "not_extracted", "pending", "failed"]
+          "selectValues": [
+            "extracted",
+            "not_extracted",
+            "pending",
+            "failed"
+          ]
         },
         {
           "name": "metadata",
@@ -2563,14 +2867,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -2645,14 +2954,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -2719,17 +3033,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_tags_team_name ON tags (team, name)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_tags_team_name ON tags (team, name)"
+      ]
     },
     {
       "name": "wallets",
@@ -2796,17 +3117,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_wallets_team_name ON wallets (team, name)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_wallets_team_name ON wallets (team, name)"
+      ]
     },
     {
       "name": "template_categories",
@@ -2843,17 +3171,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_tplcat_team_name ON template_categories (team, name)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_tplcat_team_name ON template_categories (team, name)"
+      ]
     },
     {
       "name": "message_templates",
@@ -2891,21 +3226,37 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["whatsapp", "rd_station", "gupshup", "dialogflow", "messenger"]
+          "selectValues": [
+            "whatsapp",
+            "rd_station",
+            "gupshup",
+            "dialogflow",
+            "messenger"
+          ]
         },
         {
           "name": "status",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["approved", "pending", "rejected", "draft", "paused"]
+          "selectValues": [
+            "approved",
+            "pending",
+            "rejected",
+            "draft",
+            "paused"
+          ]
         },
         {
           "name": "meta_category",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["MARKETING", "UTILITY", "AUTHENTICATION"]
+          "selectValues": [
+            "MARKETING",
+            "UTILITY",
+            "AUTHENTICATION"
+          ]
         },
         {
           "name": "language",
@@ -2930,7 +3281,13 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["none", "text", "image", "video", "document"]
+          "selectValues": [
+            "none",
+            "text",
+            "image",
+            "video",
+            "document"
+          ]
         },
         {
           "name": "header_text",
@@ -2985,14 +3342,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -3060,14 +3422,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -3118,7 +3485,14 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["draft", "scheduled", "sending", "sent", "paused", "failed"]
+          "selectValues": [
+            "draft",
+            "scheduled",
+            "sending",
+            "sent",
+            "paused",
+            "failed"
+          ]
         },
         {
           "name": "scheduled_at",
@@ -3191,14 +3565,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -3255,7 +3634,14 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["pending", "sent", "delivered", "read", "failed", "skipped"]
+          "selectValues": [
+            "pending",
+            "sent",
+            "delivered",
+            "read",
+            "failed",
+            "skipped"
+          ]
         },
         {
           "name": "error",
@@ -3280,14 +3666,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -3346,7 +3737,13 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["planejado", "em_producao", "publicado", "pausado", "encerrado"]
+          "selectValues": [
+            "planejado",
+            "em_producao",
+            "publicado",
+            "pausado",
+            "encerrado"
+          ]
         },
         {
           "name": "responsavel",
@@ -3395,14 +3792,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -3434,7 +3836,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["facebook_page", "instagram", "meta_ads"]
+          "selectValues": [
+            "facebook_page",
+            "instagram",
+            "meta_ads"
+          ]
         },
         {
           "name": "reference_id",
@@ -3465,7 +3871,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["count", "currency", "percent"]
+          "selectValues": [
+            "count",
+            "currency",
+            "percent"
+          ]
         },
         {
           "name": "period",
@@ -3484,14 +3894,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -3567,14 +3982,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "sibling_position",
