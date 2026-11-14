@@ -65,8 +65,22 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
       console.log('horarios-visita: erro ao contar ocupados: ' + errOc.message)
     }
 
-    const HORARIOS_SEMANA = ['08:00', '09:10', '10:20', '14:00', '15:10', '16:20']
-    const HORARIOS_SABADO = ['08:30', '09:40', '10:50']
+    // GRADE REAL DE VISITAS (informada pelo Alfredo em 14/11/2026, a partir da
+    // agenda que a escola já usa). Repete toda semana:
+    //   segunda, quarta e sexta → manhã (sexta sem o horário das 15h)
+    //   terça e quinta          → tarde
+    //   sábado e domingo        → não há visita
+    // Cada horário recebe UMA família: é assim que a agenda de visitas funciona
+    // hoje, e é o que faz o horário desaparecer da página quando alguém marca.
+    const POR_DIA = {
+      0: [], // domingo
+      1: ['08:15', '09:15', '10:15', '15:00'], // segunda
+      2: ['13:00', '14:00', '15:00', '16:00'], // terça
+      3: ['08:15', '09:15', '10:15', '15:00'], // quarta
+      4: ['13:00', '14:00', '15:00', '16:00'], // quinta
+      5: ['08:15', '09:15', '10:15'], // sexta
+      6: [], // sábado
+    }
     const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 
     const agora = new Date()
@@ -74,8 +88,8 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
     for (let d = 0; d < 21 && dias.length < 12; d++) {
       const dia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + d)
       const dow = dia.getDay()
-      if (dow === 0) continue // domingo não tem visita
-      const lista = dow === 6 ? HORARIOS_SABADO : HORARIOS_SEMANA
+      const lista = POR_DIA[dow] || []
+      if (lista.length === 0) continue // sem visita nesse dia da semana
 
       const slots = []
       for (let s = 0; s < lista.length; s++) {
@@ -202,13 +216,17 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         erros: ['Escolha um horário com pelo menos 1 hora de antecedência.'],
       })
     }
-    const dow = quando.getDay()
-    const permitidos =
-      dow === 0
-        ? []
-        : dow === 6
-          ? ['08:30', '09:40', '10:50']
-          : ['08:00', '09:10', '10:20', '14:00', '15:10', '16:20']
+    // Mesma grade real do calendário da escola (ver comentário na rota GET).
+    const POR_DIA = {
+      0: [],
+      1: ['08:15', '09:15', '10:15', '15:00'],
+      2: ['13:00', '14:00', '15:00', '16:00'],
+      3: ['08:15', '09:15', '10:15', '15:00'],
+      4: ['13:00', '14:00', '15:00', '16:00'],
+      5: ['08:15', '09:15', '10:15'],
+      6: [],
+    }
+    const permitidos = POR_DIA[quando.getDay()] || []
     if (permitidos.indexOf(hora) === -1) {
       return e.json(400, { ok: false, erros: ['Este horário não está disponível para visita.'] })
     }
