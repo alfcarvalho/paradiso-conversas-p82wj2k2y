@@ -130,16 +130,20 @@ cronAdd('automation_followups', '0 * * * *', () => {
         const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000)
         const cutoffIso = cutoff.toISOString().replace('T', ' ').substring(0, 19) + 'Z'
 
-        // Inclui quem NUNCA teve atividade: o campo vazio é comparado pela
-        // data de criação do negócio.
+        // Comparação SIMPLES, a que já funcionava em produção.
         //
-        // ARMADILHA: `is_closed` NÃO existe em `deals` — ele mora na etapa.
-        // O filtro abaixo é montado só com campos do próprio negócio. Etapa
-        // final já foi excluída acima (`is_closed = false` em pipeline_stages),
-        // então todo negócio aqui está em andamento por construção.
+        // DUAS ARMADILHAS que já quebraram este cron:
+        //   1. `is_closed` não existe em `deals` — ele mora na etapa.
+        //   2. Condição de campo vazio no filtro derrubou o cron com
+        //      "invalid filter expression" às 13:00, silenciosamente.
+        // Por isso o negócio nunca tocado ganhou `last_activity_at` igual à
+        // data de criação (migration 0046), e aqui não sobra condição exótica.
+        //
+        // Etapa final já foi excluída acima (`is_closed = false` em
+        // pipeline_stages), então todo negócio aqui está em andamento.
         const deals = $app.findRecordsByFilter(
           'deals',
-          `team = '${team.id}' && stage = '${stage.id}' && (last_activity_at < '${cutoffIso}' || (last_activity_at = null && created < '${cutoffIso}'))`,
+          `team = '${team.id}' && stage = '${stage.id}' && last_activity_at < '${cutoffIso}'`,
           '',
           100,
           0,
