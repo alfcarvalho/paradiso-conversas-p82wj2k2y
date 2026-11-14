@@ -2191,15 +2191,20 @@ export const Settings: React.FC = () => {
                       </Label>
                       <Input
                         type="password"
-                        value={officialAccessToken}
-                        onChange={(e) => setOfficialAccessToken(e.target.value)}
+                        value=""
+                        readOnly
+                        disabled
                         placeholder={
                           officialStatus?.has_token
-                            ? '•••••••••••••••••••••••••••••••••••••••• (já configurado)'
-                            : 'Cole o token gerado na Meta (EAA...)'
+                            ? '•••••••••••••••••••••••••••••••••••••••• (configurado no servidor)'
+                            : 'Não configurado — pedir à direção para cadastrar WHATSAPP_TOKEN'
                         }
-                        className="h-9 text-xs font-mono bg-slate-50"
+                        className="h-9 text-xs font-mono bg-slate-100 text-slate-500 cursor-not-allowed"
                       />
+                      <p className="text-[10px] text-slate-500">
+                        Por segurança o token não é editável aqui: ele fica nos secrets do servidor
+                        e nunca passa pelo navegador nem pelo banco.
+                      </p>
                     </div>
 
                     <div className="space-y-1.5">

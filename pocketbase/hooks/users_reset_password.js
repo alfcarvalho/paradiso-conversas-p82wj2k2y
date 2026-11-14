@@ -29,16 +29,29 @@ routerAdd('POST', '/backend/v1/users/reset-password', (e) => {
     // ------------------------------------------------------------------
     // Permissão
     // ------------------------------------------------------------------
+    // O papel vem de `team_members`, que é a fonte única da verdade.
+    //
+    // ANTES lia `users.role`. Como o convite cria o vínculo em `team_members` e
+    // nunca preenche `users.role`, o papel ficava vazio e NINGUÉM conseguia
+    // redefinir a senha de uma funcionária — a escola travava quando alguém
+    // esquecia a senha. Além disso, `role` em `users` deixou de ser editável
+    // pelo app (migration 0038), então ele nunca seria preenchido depois.
     const ehProprio = userId === e.auth.id
-    let papelRemetente = ''
-    let timeRemetente = ''
+    let ehAdminDeAlgumTime = false
+    let timesDoRemetente = {}
     if (!ehProprio) {
       try {
-        const remetente = $app.findRecordById('users', e.auth.id)
-        papelRemetente = remetente.getString('role')
-        timeRemetente = remetente.getString('team')
+        const vinculos = $app.findRecordsByFilter('team_members', 'user = {:u}', '', 50, 0, {
+          u: e.auth.id,
+        })
+        for (let i = 0; i < vinculos.length; i++) {
+          if (vinculos[i].getString('role') === 'admin') {
+            ehAdminDeAlgumTime = true
+            timesDoRemetente[vinculos[i].getString('team')] = true
+          }
+        }
       } catch (_) {}
-      if (papelRemetente !== 'admin') {
+      if (!ehAdminDeAlgumTime) {
         return e.forbiddenError('Somente um administrador pode redefinir a senha de outra pessoa')
       }
     }
@@ -48,8 +61,21 @@ routerAdd('POST', '/backend/v1/users/reset-password', (e) => {
     // ------------------------------------------------------------------
     const alvo = $app.findRecordById('users', userId)
     if (!ehProprio) {
-      const timeAlvo = alvo.getString('team')
-      if (timeRemetente && timeAlvo && timeRemetente !== timeAlvo) {
+      // Só redefine quem é da MESMA escola de quem chama. A conta pode ter
+      // vários vínculos, então basta UM em comum com o admin.
+      let temTimeEmComum = false
+      try {
+        const vinculosAlvo = $app.findRecordsByFilter('team_members', 'user = {:u}', '', 50, 0, {
+          u: alvo.id,
+        })
+        for (let i = 0; i < vinculosAlvo.length; i++) {
+          if (timesDoRemetente[vinculosAlvo[i].getString('team')]) {
+            temTimeEmComum = true
+            break
+          }
+        }
+      } catch (_) {}
+      if (!temTimeEmComum) {
         return e.forbiddenError('Esta conta é de outra escola')
       }
     }
