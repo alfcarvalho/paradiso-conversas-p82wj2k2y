@@ -397,7 +397,9 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         const texto =
           'Olá, ' +
           primeiro +
-          '! Sua visita à Escola Paradiso está marcada para ' +
+          '! Sua visita à ' +
+          (teamName || 'nossa escola') +
+          ' está marcada para ' +
           dataBr +
           ' às ' +
           hora +

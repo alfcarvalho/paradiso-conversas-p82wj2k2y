@@ -300,11 +300,23 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
     const mPos = '[visita:pos]'
     const passouMin = -diff / 60000
     if (passouMin >= 60 && passouMin <= 60 * 36 && notas.indexOf(mPos) === -1) {
-      const link = 'https://crm-de-vendas-comercial-5ac50.goskip.app/pre-matricula'
+      // O link da pré-matrícula vem do cadastro da escola; o valor fixo é só
+      // rede de segurança para não mandar mensagem sem link nenhum.
+      let link = 'https://crm-de-vendas-comercial-5ac50.goskip.app/pre-matricula'
+      let nomeEscola = 'nossa escola'
+      try {
+        const t = $app.findRecordById('teams', teamId)
+        nomeEscola = t.getString('name') || nomeEscola
+        const u = (t.getString('pre_matricula_url') || '').trim()
+        if (u) link = u
+      } catch (_) {}
+
       const texto =
         'Olá, ' +
         (nome || 'família') +
-        '! Aqui é a secretaria da Escola Paradiso 💛 Queria saber o que você achou da visita e da nossa proposta para o ' +
+        '! Aqui é a secretaria da ' +
+        nomeEscola +
+        ' 💛 Queria saber o que você achou da visita e da nossa proposta para o ' +
         crianca +
         '. Ficou alguma dúvida que eu possa ajudar? Se já quiser adiantar, é só preencher a pré-matrícula: ' +
         link
