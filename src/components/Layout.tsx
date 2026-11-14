@@ -6,6 +6,8 @@ import {
   Kanban,
   Users2,
   CalendarCheck2,
+  CalendarDays,
+  CalendarOff,
   Users,
   Settings as SettingsIcon,
   MessageSquare,
@@ -337,6 +339,13 @@ export const Layout: React.FC = () => {
           icon: FileCheck2,
           visible: canViewCRM,
           description: 'Renovação dos alunos atuais',
+        },
+        {
+          to: '/agenda-visitas',
+          label: 'Agenda de visitas',
+          icon: CalendarDays,
+          visible: canViewCRM,
+          description: 'Horários e bloqueios que a família vê no link',
         },
         {
           to: '/etiquetas',

@@ -33,6 +33,7 @@ import Marketing from '@/pages/Marketing'
 import Contacts from '@/pages/Contacts'
 import PreMatricula from '@/pages/PreMatricula'
 import AgendarVisita from '@/pages/AgendarVisita'
+import AgendaVisitas from '@/pages/AgendaVisitas'
 import NotFound from '@/pages/NotFound'
 
 /**
@@ -214,6 +215,16 @@ export function App() {
                 element={
                   <AreaGuard area="crm">
                     <Rematricula />
+                  </AreaGuard>
+                }
+              />
+              {/* Agenda de visitas: quem atende (secretaria/comercial) mexe aqui
+                  nos horários e nos bloqueios sem depender de ninguém. */}
+              <Route
+                path="/agenda-visitas"
+                element={
+                  <AreaGuard area="crm">
+                    <AgendaVisitas />
                   </AreaGuard>
                 }
               />

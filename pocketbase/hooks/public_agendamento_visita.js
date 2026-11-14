@@ -65,14 +65,18 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
       console.log('horarios-visita: erro ao contar ocupados: ' + errOc.message)
     }
 
-    // GRADE REAL DE VISITAS (informada pelo Alfredo em 14/11/2026, a partir da
-    // agenda que a escola já usa). Repete toda semana:
+    // GRADE PADRÃO DE VISITAS (informada pelo Alfredo em 14/11/2026, a partir
+    // da agenda que a escola já usa). Repete toda semana:
     //   segunda, quarta e sexta → manhã (sexta sem o horário das 15h)
     //   terça e quinta          → tarde
     //   sábado e domingo        → não há visita
-    // Cada horário recebe UMA família: é assim que a agenda de visitas funciona
-    // hoje, e é o que faz o horário desaparecer da página quando alguém marca.
-    const POR_DIA = {
+    // Cada horário recebe UMA família: é assim que a agenda funciona hoje, e é
+    // o que faz o horário desaparecer da página quando alguém marca.
+    //
+    // ISTO É SÓ O PADRÃO. A grade que vale é a da coleção `visit_schedule`,
+    // que a secretaria edita pelo CRM. O padrão só responde por dia que nunca
+    // foi mexido — assim a página nunca fica sem horário por falta de registro.
+    const PADRAO = {
       0: [], // domingo
       1: ['08:15', '09:15', '10:15', '15:00'], // segunda
       2: ['13:00', '14:00', '15:00', '16:00'], // terça
@@ -83,13 +87,70 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
     }
     const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 
+    const lerHoras = (txt) => {
+      try {
+        const arr = JSON.parse('' + (txt || '[]'))
+        if (Object.prototype.toString.call(arr) !== '[object Array]') return []
+        const saida = []
+        for (let i = 0; i < arr.length; i++) {
+          const h = ('' + arr[i]).trim()
+          if (/^\d{2}:\d{2}$/.test(h) && saida.indexOf(h) === -1) saida.push(h)
+        }
+        saida.sort()
+        return saida
+      } catch (_) {
+        return []
+      }
+    }
+
+    // Grade editada pela secretaria (dia da semana → horários)
+    const grade = {}
+    try {
+      const regs = $app.findRecordsByFilter('visit_schedule', 'team = {:t}', 'weekday', 20, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < regs.length; i++) {
+        grade[regs[i].getInt('weekday')] = lerHoras(regs[i].getString('hours'))
+      }
+    } catch (errG) {
+      console.log('horarios-visita: grade do painel indisponível: ' + errG.message)
+    }
+    const horariosDoDia = (dow) =>
+      grade[dow] !== undefined && grade[dow] !== null ? grade[dow] : PADRAO[dow] || []
+
+    // Bloqueios pontuais: dia inteiro e horário avulso
+    const diaBloqueado = {}
+    const horaBloqueada = {}
+    try {
+      const bl = $app.findRecordsByFilter('visit_blocks', 'team = {:t}', 'date', 500, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < bl.length; i++) {
+        const d = bl[i].getDateTime('date')
+        if (!d) continue
+        const iso = d.string()
+        if (!iso) continue
+        const soData = iso.substring(0, 10)
+        const hora = (bl[i].getString('hour') || '').trim()
+        if (hora) horaBloqueada[soData + ' ' + hora] = true
+        else diaBloqueado[soData] = true
+      }
+    } catch (errB) {
+      console.log('horarios-visita: bloqueios indisponíveis: ' + errB.message)
+    }
+
     const agora = new Date()
     const dias = []
     for (let d = 0; d < 21 && dias.length < 12; d++) {
       const dia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + d)
       const dow = dia.getDay()
-      const lista = POR_DIA[dow] || []
+      const lista = horariosDoDia(dow)
       if (lista.length === 0) continue // sem visita nesse dia da semana
+
+      const mesNum = String(dia.getMonth() + 1).padStart(2, '0')
+      const diaNum = String(dia.getDate()).padStart(2, '0')
+      const dataIso = dia.getFullYear() + '-' + mesNum + '-' + diaNum
+      if (diaBloqueado[dataIso]) continue // dia inteiro bloqueado pela escola
 
       const slots = []
       for (let s = 0; s < lista.length; s++) {
@@ -103,6 +164,8 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
         )
         // 2 horas de antecedência mínima
         if (quando.getTime() - agora.getTime() < 2 * 60 * 60 * 1000) continue
+        // horário bloqueado avulso (feriado à tarde, reunião, formação)
+        if (horaBloqueada[dataIso + ' ' + hora]) continue
         // a chave tem de estar no mesmo formato gravado no banco (UTC)
         const chaveIso = quando.toISOString().substring(0, 16)
         if ((ocupados[chaveIso] || 0) >= 1) continue
@@ -110,12 +173,10 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
       }
       if (slots.length === 0) continue
 
-      const mes = String(dia.getMonth() + 1).padStart(2, '0')
-      const diaTxt = String(dia.getDate()).padStart(2, '0')
       dias.push({
-        data: dia.getFullYear() + '-' + mes + '-' + diaTxt,
+        data: dataIso,
         dia_semana: dow,
-        rotulo: NOMES_DIA[dow] + ' · ' + diaTxt + '/' + mes,
+        rotulo: NOMES_DIA[dow] + ' · ' + diaNum + '/' + mesNum,
         horarios: slots,
       })
     }
@@ -216,8 +277,11 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         erros: ['Escolha um horário com pelo menos 1 hora de antecedência.'],
       })
     }
-    // Mesma grade real do calendário da escola (ver comentário na rota GET).
-    const POR_DIA = {
+    // Mesma grade do calendário (ver rota GET): padrão da escola + o que a
+    // secretaria editou no CRM. Se as duas fontes divergissem, a página
+    // ofereceria um horário que o agendamento recusa — o pior tipo de erro,
+    // porque acontece com a família já preenchendo tudo.
+    const PADRAO = {
       0: [],
       1: ['08:15', '09:15', '10:15', '15:00'],
       2: ['13:00', '14:00', '15:00', '16:00'],
@@ -226,10 +290,65 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       5: ['08:15', '09:15', '10:15'],
       6: [],
     }
-    const permitidos = POR_DIA[quando.getDay()] || []
-    if (permitidos.indexOf(hora) === -1) {
-      return e.json(400, { ok: false, erros: ['Este horário não está disponível para visita.'] })
+    const lerHorasPost = (txt) => {
+      try {
+        const arr = JSON.parse('' + (txt || '[]'))
+        if (Object.prototype.toString.call(arr) !== '[object Array]') return []
+        const saida = []
+        for (let i = 0; i < arr.length; i++) {
+          const h = ('' + arr[i]).trim()
+          if (/^\d{2}:\d{2}$/.test(h) && saida.indexOf(h) === -1) saida.push(h)
+        }
+        return saida
+      } catch (_) {
+        return []
+      }
     }
+
+    const dow = quando.getDay()
+    let permitidos = PADRAO[dow] || []
+    try {
+      const reg = $app.findRecordsByFilter(
+        'visit_schedule',
+        'team = {:t} && weekday = {:d}',
+        '',
+        1,
+        0,
+        { t: teamId, d: dow },
+      )
+      if (reg.length > 0) permitidos = lerHorasPost(reg[0].getString('hours'))
+    } catch (_) {}
+
+    if (permitidos.indexOf(hora) === -1) {
+      return e.json(400, {
+        ok: false,
+        erros: ['Este horário não está disponível para visita. Escolha outro.'],
+      })
+    }
+
+    // Bloqueio lançado pela escola (feriado, reunião, formação):
+    // dia inteiro ou só aquele horário.
+    try {
+      // usa o dia do formulário, exatamente como a página montou — evita
+      // divergência de fuso entre o que a família viu e o que é validado
+      const diaIso = data
+      const bls = $app.findRecordsByFilter('visit_blocks', 'team = {:t}', 'date', 500, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < bls.length; i++) {
+        const d = bls[i].getDateTime('date')
+        if (!d) continue
+        const iso = d.string()
+        if (!iso || iso.substring(0, 10) !== diaIso) continue
+        const h = (bls[i].getString('hour') || '').trim()
+        if (!h || h === hora) {
+          return e.json(409, {
+            ok: false,
+            erros: ['A escola não tem visita nesse horário. Escolha outro dia ou horário.'],
+          })
+        }
+      }
+    } catch (_) {}
 
     // ------------------------------------------------------- vaga livre?
     try {
