@@ -1,47 +1,29 @@
 // Agendamento de visita — formulário público + calendário de horários.
 //
-// COMO FUNCIONA
-// -------------
-// A família preenche nome dos pais, nome da criança, nascimento, o período que
-// pretende (semi integral / integral / regular) e como conheceu a escola.
-// Depois escolhe um horário livre de visita. O sistema grava o negócio em
-// "Visita Agendada" e dispara as mensagens de acompanhamento.
+// IMPORTANTE: todo o código vive DENTRO de cada callback. Hooks do PocketBase
+// rodam cada callback numa VM separada e não enxergam função nem constante de
+// topo (o pipeline de QA reprova com "Hook scoping error"). Por isso os helpers
+// são repetidos dentro de cada rota — parece redundante, mas é o único jeito.
 //
-// JORNADA COMPLETA (pedido da direção em 14/11/2026)
-// --------------------------------------------------
-//   visita marcada        → mensagem de confirmação já no agendamento
-//   véspera (dia anterior) → confirmação da visita
-//   1 hora antes           → lembrete com endereço
-//   depois da visita       → "o que achou?", tirar dúvidas e mandar o link
-//                            da pré-matrícula
-//
-// REGRA DE OURO (janela de 24h do WhatsApp)
+// JORNADA (pedido da direção em 14/11/2026)
 // -----------------------------------------
-// A Meta só deixa mandar texto livre até 24h depois da última mensagem da
-// FAMÍLIA. Passado isso, só template aprovado. Por isso:
-//   - se a última mensagem da família foi há menos de 23h → texto livre
-//     (mais natural, e não custa template);
-//   - senão → usa o template aprovado `lembrete_visita`;
-//   - se não houver template para o caso, registra a falha na visita e a
-//     secretaria vê na tela. NUNCA inventa um "enviado" que não aconteceu.
-//
-// HORÁRIOS DA VISITA
-// ------------------
-// A agenda é fixa por dia da semana (as visitas são acompanhadas por alguém da
-// equipe, não é slot de calendário). Duas visitas simultâneas na mesma sala
-// atrapalham o atendimento, então cada horário aceita 1 família.
+//   visita marcada         → confirmação já no agendamento
+//   véspera                → confirmação da visita
+//   1 hora antes           → lembrete com endereço
+//   depois da visita       → "o que achou?", dúvidas e link da pré-matrícula
+// As três últimas ficam em `acompanhamento_visitas.js` (cron).
 
-// ---------------------------------------------------------------- tabela
-// 0 = domingo … 6 = sábado. `null` = não há visita nesse dia.
-// Segunda a sexta: 8h às 17h. Sábado: só de manhã.
-const AGENDA_ANTERIOR = null
-
+// ---------------------------------------------------------------------------
+// GET /backend/v1/public/horarios-visita/{slug}
+// ---------------------------------------------------------------------------
 routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
   try {
+    // ATENÇÃO: o roteador usa `{nome}` para parâmetro. Com `:nome` o caminho é
+    // casado literalmente e a rota devolve 404.
     const slug = ('' + (e.request.pathValue('slug') || '')).trim().toLowerCase()
 
-    // resolve a escola (comparação em memória: filtro por campo novo não resolve
-    // no runtime do hook — ver public_pre_matricula.js)
+    // Resolve a escola comparando em memória: filtrar por campo de texto
+    // recém-criado não resolveu no runtime do hook (ver public_pre_matricula.js).
     let teamId = ''
     try {
       const times = $app.findRecordsByFilter('teams', '', '', 200, 0)
@@ -60,7 +42,7 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
     } catch (_) {}
     if (!teamId) return e.json(404, { ok: false, erro: 'Escola não encontrada' })
 
-    // quantas visitas já existem por horário (para não ofertar o que está cheio)
+    // Quantas visitas já existem por horário (cada slot aceita 1 família).
     const ocupados = {}
     try {
       const deals = $app.findRecordsByFilter(
@@ -76,20 +58,21 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
         if (!vd) continue
         const iso = vd.string()
         if (!iso) continue
-        ocupados[iso.substring(0, 16)] = (ocupados[iso.substring(0, 16)] || 0) + 1
+        const k = iso.substring(0, 16)
+        ocupados[k] = (ocupados[k] || 0) + 1
       }
     } catch (errOc) {
       console.log('horarios-visita: erro ao contar ocupados: ' + errOc.message)
     }
 
-    // grade: próximos 21 dias, só dias úteis e sábado de manhã
     const HORARIOS_SEMANA = ['08:00', '09:10', '10:20', '14:00', '15:10', '16:20']
     const HORARIOS_SABADO = ['08:30', '09:40', '10:50']
+    const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 
-    const hoje = new Date()
+    const agora = new Date()
     const dias = []
     for (let d = 0; d < 21 && dias.length < 12; d++) {
-      const dia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + d)
+      const dia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + d)
       const dow = dia.getDay()
       if (dow === 0) continue // domingo não tem visita
       const lista = dow === 6 ? HORARIOS_SABADO : HORARIOS_SEMANA
@@ -97,7 +80,7 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
       const slots = []
       for (let s = 0; s < lista.length; s++) {
         const hora = lista[s]
-        const chave = new Date(
+        const quando = new Date(
           dia.getFullYear(),
           dia.getMonth(),
           dia.getDate(),
@@ -105,28 +88,20 @@ routerAdd('GET', '/backend/v1/public/horarios-visita/{slug}', (e) => {
           parseInt(hora.substring(3, 5), 10),
         )
         // 2 horas de antecedência mínima
-        if (chave.getTime() - hoje.getTime() < 2 * 60 * 60 * 1000) continue
-        // a chave de ocupação precisa estar no mesmo formato do banco (UTC)
-        const chaveIso = chave.toISOString().substring(0, 16)
-        const qtd = ocupados[chaveIso] || 0
-        if (qtd >= 1) continue
+        if (quando.getTime() - agora.getTime() < 2 * 60 * 60 * 1000) continue
+        // a chave tem de estar no mesmo formato gravado no banco (UTC)
+        const chaveIso = quando.toISOString().substring(0, 16)
+        if ((ocupados[chaveIso] || 0) >= 1) continue
         slots.push(hora)
       }
       if (slots.length === 0) continue
+
+      const mes = String(dia.getMonth() + 1).padStart(2, '0')
+      const diaTxt = String(dia.getDate()).padStart(2, '0')
       dias.push({
-        data:
-          dia.getFullYear() +
-          '-' +
-          String(dia.getMonth() + 1).padStart(2, '0') +
-          '-' +
-          String(dia.getDate()).padStart(2, '0'),
+        data: dia.getFullYear() + '-' + mes + '-' + diaTxt,
         dia_semana: dow,
-        rotulo:
-          ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][dow] +
-          ' · ' +
-          String(dia.getDate()).padStart(2, '0') +
-          '/' +
-          String(dia.getMonth() + 1).padStart(2, '0'),
+        rotulo: NOMES_DIA[dow] + ' · ' + diaTxt + '/' + mes,
         horarios: slots,
       })
     }
@@ -149,7 +124,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     const limpar = (v) => ('' + (v || '')).replace(/\s+/g, ' ').trim()
     const soDigitos = (v) => ('' + (v || '')).replace(/\D/g, '')
 
-    // anti-bot
+    // anti-bot: humano não vê este campo
     if (limpar(b._gotcha) !== '') return e.json(200, { ok: true })
 
     const slug = limpar(b.school_slug).toLowerCase()
@@ -157,6 +132,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
 
     let teamId = ''
     let teamName = ''
+    let urlPreMatricula = ''
     try {
       const times = $app.findRecordsByFilter('teams', '', '', 200, 0)
       for (let i = 0; i < times.length; i++) {
@@ -169,6 +145,9 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         if ((apelido && apelido === slug) || times[i].id === slug) {
           teamId = times[i].id
           teamName = times[i].getString('name') || ''
+          try {
+            urlPreMatricula = (times[i].getString('pre_matricula_url') || '').trim()
+          } catch (_) {}
           break
         }
       }
@@ -188,8 +167,8 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     let telefone = soDigitos(b.telefone)
     if (telefone.length === 10 || telefone.length === 11) telefone = '55' + telefone
 
-    const data = limpar(b.data) // YYYY-MM-DD
-    const hora = limpar(b.hora) // HH:MM
+    const data = limpar(b.data)
+    const hora = limpar(b.hora)
 
     if (!mae && !pai) erros.push('Informe o nome da mãe ou do pai.')
     if (telefone.length < 12 || telefone.length > 15)
@@ -208,16 +187,15 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     if (erros.length > 0) return e.json(400, { ok: false, erros: erros })
 
     // -------------------------------------------------- horário é válido?
-    const chaveIso = data + ' ' + hora + ':00.000Z'
-    const alvo = new Date(data + 'T' + hora + ':00')
-    if (isNaN(alvo.getTime())) return e.json(400, { ok: false, erros: ['Data inválida.'] })
-    if (alvo.getTime() - Date.now() < 60 * 60 * 1000) {
+    const quando = new Date(data + 'T' + hora + ':00')
+    if (isNaN(quando.getTime())) return e.json(400, { ok: false, erros: ['Data inválida.'] })
+    if (quando.getTime() - Date.now() < 60 * 60 * 1000) {
       return e.json(400, {
         ok: false,
         erros: ['Escolha um horário com pelo menos 1 hora de antecedência.'],
       })
     }
-    const dow = alvo.getDay()
+    const dow = quando.getDay()
     const permitidos =
       dow === 0
         ? []
@@ -229,9 +207,8 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     }
 
     // ------------------------------------------------------- vaga livre?
-    let jaOcupado = false
     try {
-      const doDia = $app.findRecordsByFilter(
+      const doTime = $app.findRecordsByFilter(
         'deals',
         'team = {:t} && visit_date != ""',
         'visit_date',
@@ -239,26 +216,19 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         0,
         { t: teamId },
       )
-      const alvoMin = alvo.getTime().toString()
-      for (let i = 0; i < doDia.length; i++) {
-        const vd = doDia[i].getDateTime('visit_date')
+      for (let i = 0; i < doTime.length; i++) {
+        const vd = doTime[i].getDateTime('visit_date')
         if (!vd) continue
-        const t = vd.unix() * 1000
-        if (Math.abs(t - alvo.getTime()) < 60 * 1000) {
-          jaOcupado = true
-          break
+        if (Math.abs(vd.unix() * 1000 - quando.getTime()) < 60 * 1000) {
+          return e.json(409, {
+            ok: false,
+            erros: ['Esse horário acabou de ser ocupado. Escolha outro.'],
+          })
         }
       }
     } catch (_) {}
 
-    if (jaOcupado) {
-      return e.json(409, {
-        ok: false,
-        erros: ['Esse horário acabou de ser ocupado. Escolha outro.'],
-      })
-    }
-
-    // ------------------------------------------------------- etapa do funil
+    // -------------------------------------------------- etapa do funil
     let stageVisita = ''
     try {
       const etapas = $app.findRecordsByFilter(
@@ -289,7 +259,9 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     if (!stageVisita)
       return e.json(500, { ok: false, erros: ['Funil da escola sem etapa aberta.'] })
 
-    // ------------------------------------------- família já está no funil?
+    // --------------------------------------- família já está no funil?
+    // Comparação pelos últimos 8 dígitos: telefone gravado com formatação
+    // ("(11) 98765-1122") não casa com filtro por texto. Já causou duplicata.
     const chave = telefone.slice(-8)
     let deal = null
     try {
@@ -305,10 +277,13 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       }
     } catch (_) {}
 
-    const agoraIso = new Date().toISOString()
-    const agoraPb = agoraIso.replace('T', ' ').substring(0, 19) + 'Z'
+    const agoraPb = new Date().toISOString().replace('T', ' ').substring(0, 19) + 'Z'
     const nomeContato = mae || pai
     const dataBr = data.substring(8, 10) + '/' + data.substring(5, 7) + '/' + data.substring(0, 4)
+
+    // O banco guarda a visita no formato do PocketBase; `quando` está no fuso do
+    // navegador do servidor (UTC), que é o mesmo usado pelo agendamento.
+    const visitaIso = quando.toISOString().replace('T', ' ').substring(0, 19) + 'Z'
 
     const linhaRastro =
       '[Agendamento de visita] ' +
@@ -319,8 +294,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       crianca +
       ' (' +
       nascimento.split('-').reverse().join('/') +
-      ')' +
-      ' · período pretendido: ' +
+      ') · período pretendido: ' +
       periodoFinal +
       (comoConheceu ? ' · como conheceu: ' + comoConheceu : '') +
       (observacoes ? ' · obs: ' + observacoes : '')
@@ -331,24 +305,24 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       if (!deal.getString('contact_phone')) deal.set('contact_phone', telefone)
       if (mae && !deal.getString('mother_name')) deal.set('mother_name', mae)
       if (pai && !deal.getString('father_name')) deal.set('father_name', pai)
-      deal.set('visit_date', chaveIso)
-      deal.set('registration_link_sent_at', '')
+      deal.set('visit_date', visitaIso)
       const notasAntigas = deal.getString('notes') || ''
       if (notasAntigas.indexOf(linhaRastro) === -1) {
         deal.set('notes', (notasAntigas ? notasAntigas + '\n' : '') + linhaRastro)
       }
-      // só avança se ainda estiver antes da visita; nunca volta o funil
+      // Avança o funil só para frente: nunca volta uma etapa já conquistada.
       const etapaAtual = deal.getString('stage')
-      if (!etapaAtual || etapaAtual === stageVisita) {
-        deal.set('stage', stageVisita)
-      } else {
+      let avancar = !etapaAtual
+      if (etapaAtual && etapaAtual !== stageVisita) {
         try {
-          const atual = $app.findRecordById('pipeline_stages', etapaAtual)
-          const posAtual = atual.getInt('position')
+          const posAtual = $app.findRecordById('pipeline_stages', etapaAtual).getInt('position')
           const posVisita = $app.findRecordById('pipeline_stages', stageVisita).getInt('position')
-          if (posAtual < posVisita) deal.set('stage', stageVisita)
-        } catch (_) {}
+          avancar = posAtual < posVisita
+        } catch (_) {
+          avancar = false
+        }
       }
+      if (avancar) deal.set('stage', stageVisita)
       deal.set('last_activity_at', agoraPb)
       $app.save(deal)
     } else {
@@ -362,7 +336,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       if (pai) novo.set('father_name', pai)
       novo.set('child_name', crianca)
       novo.set('child_dob', nascimento + ' 12:00:00.000Z')
-      novo.set('visit_date', chaveIso)
+      novo.set('visit_date', visitaIso)
       novo.set('stage', stageVisita)
       novo.set('origin', 'site')
       novo.set('outcome', 'em_andamento')
@@ -404,40 +378,126 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       console.log('agendar-visita: erro ao gravar criança: ' + errFilho.message)
     }
 
-    // ------------------------------------------- mensagem de confirmação
-    // Tentativa imediata. Se a janela de 24h estiver fechada, o cron da
-    // véspera tenta de novo com template.
+    // ------------------------------------- mensagem de confirmação (inline)
     let confirmacao = 'pendente'
     try {
-      const primeiro = (nomeContato || '').split(' ')[0]
-      const texto =
-        'Olá, ' +
-        primeiro +
-        '! Sua visita à Escola Paradiso está marcada para ' +
-        dataBr +
-        ' às ' +
-        hora +
-        '. A visita dura cerca de 40 minutos e é acompanhada pela nossa equipe. ' +
-        'Endereço: QE 26, Conjunto A, casa 1 — Guará II. ' +
-        'Se precisar remarcar, é só responder aqui.'
-      const r = enviarWhats(teamId, telefone, texto, 'bot', deal.id)
-      confirmacao = r.ok ? 'enviada' : 'falhou:' + (r.motivo || '')
+      let token = ''
+      let phoneId = ''
+      try {
+        token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+        phoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      } catch (_) {}
+      if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+      if (!phoneId) phoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+
+      if (!token || !phoneId) {
+        confirmacao = 'sem credencial da Meta'
+      } else {
+        const primeiro = (nomeContato || '').split(' ')[0]
+        const texto =
+          'Olá, ' +
+          primeiro +
+          '! Sua visita à Escola Paradiso está marcada para ' +
+          dataBr +
+          ' às ' +
+          hora +
+          '. A visita dura cerca de 40 minutos e é acompanhada pela nossa equipe. ' +
+          'Endereço: QE 26, Conjunto A, casa 1 — Guará II. ' +
+          'Se precisar remarcar, é só responder aqui.'
+
+        const res = $http.send({
+          url: 'https://graph.facebook.com/v21.0/' + phoneId + '/messages',
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: telefone,
+            type: 'text',
+            text: { preview_url: false, body: texto },
+          }),
+          timeout: 20,
+        })
+
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          confirmacao = 'enviada'
+          // grava no histórico da conversa, para a secretaria ver na Central
+          try {
+            const ck = telefone.length > 9 ? telefone.slice(-9) : telefone
+            let conv = null
+            const achadas = $app.findRecordsByFilter(
+              'whatsapp_conversations',
+              'team = {:t}',
+              '-created',
+              300,
+              0,
+              { t: teamId },
+            )
+            for (let i = 0; i < achadas.length; i++) {
+              const tel = (achadas[i].getString('phone_number') || '').replace(/\D/g, '')
+              const c = tel.length > 9 ? tel.slice(-9) : tel
+              if (c && c === ck) {
+                conv = achadas[i]
+                break
+              }
+            }
+            if (!conv) {
+              const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
+              conv = new Record(convCol)
+              conv.set('team', teamId)
+              conv.set('phone_number', '+' + telefone)
+              conv.set('family_name', 'Contato +' + telefone)
+              conv.set('status', 'bot')
+            }
+            let hist = []
+            try {
+              const raw = conv.get('messages_history')
+              if (raw)
+                hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+            } catch (_) {
+              hist = []
+            }
+            if (!Array.isArray(hist)) hist = []
+            hist.push({ sender: 'bot', text: texto, timestamp: new Date().toISOString() })
+            if (hist.length > 60) hist = hist.slice(hist.length - 60)
+            conv.set('last_message', texto)
+            conv.set('last_message_at', new Date().toISOString())
+            conv.set('message_count', hist.length)
+            conv.set('messages_history', JSON.stringify(hist))
+            try {
+              conv.set('deal', deal.id)
+            } catch (_) {}
+            $app.save(conv)
+          } catch (errHist) {
+            console.log('agendar-visita: histórico falhou: ' + errHist.message)
+          }
+        } else {
+          const j = res.json || {}
+          const motivo = (j.error && j.error.message) || 'falha na Meta'
+          confirmacao = 'falhou: ' + motivo
+        }
+      }
     } catch (errMsg) {
       confirmacao = 'falhou: ' + errMsg.message
     }
 
-    // avisa a equipe dentro do CRM
+    // ------------------------------------- avisa a equipe dentro do CRM
     try {
       const colNotif = $app.findCollectionByNameOrId('notifications')
       const membros = $app.findRecordsByFilter('team_members', 'team = {:t}', '', 50, 0, {
         t: teamId,
       })
+      const primeiro = (nomeContato || '').split(' ')[0] || 'família'
       for (let i = 0; i < membros.length && i < 10; i++) {
         const u = membros[i].getString('user')
         if (!u) continue
         const n = new Record(colNotif)
         n.set('user', u)
-        n.set('title', 'Visita agendada: ' + (primeiroNomeDe(nomeContato) || 'família'))
+        n.set('title', 'Visita agendada: ' + primeiro)
         n.set('message', dataBr + ' às ' + hora + ' — ' + crianca + '. Confira na agenda.')
         try {
           n.set('team', teamId)
@@ -454,120 +514,10 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       crianca: crianca,
       confirmacao: confirmacao,
       criado: criadoAgora,
+      pre_matricula_url: urlPreMatricula,
     })
   } catch (err) {
     console.log('agendar-visita erro: ' + err.message + ' | ' + erros.join('; '))
     return e.json(500, { ok: false, erros: ['Não foi possível agendar agora. Tente novamente.'] })
   }
 })
-
-// ---------------------------------------------------------------------------
-// Helper de envio de WhatsApp — precisa existir em cada callback porque hooks
-// rodam em VM separada (declaração de topo não é visível dentro das rotas).
-// ---------------------------------------------------------------------------
-function primeiroNomeDe(nome) {
-  return ('' + (nome || '')).trim().split(' ')[0] || ''
-}
-
-function enviarWhats(teamId, telefone, texto, quem, dealId) {
-  try {
-    let token = ''
-    let phoneId = ''
-    try {
-      token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-      phoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-    } catch (_) {}
-    if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
-    if (!phoneId) phoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-    if (!token || !phoneId) return { ok: false, motivo: 'sem credencial da Meta' }
-
-    let digits = ('' + (telefone || '')).replace(/\D/g, '')
-    if (digits.length === 10 || digits.length === 11) digits = '55' + digits
-
-    const res = $http.send({
-      url: 'https://graph.facebook.com/v21.0/' + phoneId + '/messages',
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: digits,
-        type: 'text',
-        text: { preview_url: false, body: texto },
-      }),
-      timeout: 20,
-    })
-
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      gravarHistorico(teamId, digits, texto, quem || 'bot', dealId)
-      return { ok: true }
-    }
-
-    const j = res.json || {}
-    const erro = (j.error && j.error.message) || 'falha na Meta'
-    const janela =
-      res.statusCode === 422 || (j.error && (j.error.code === 131047 || j.error.code === 470))
-    return { ok: false, motivo: janela ? 'janela de 24h fechada' : erro }
-  } catch (err) {
-    return { ok: false, motivo: err.message }
-  }
-}
-
-function gravarHistorico(teamId, digits, texto, quem, dealId) {
-  try {
-    const chave = digits.length > 9 ? digits.slice(-9) : digits
-    let conv = null
-    const achadas = $app.findRecordsByFilter(
-      'whatsapp_conversations',
-      'team = {:t}',
-      '-created',
-      300,
-      0,
-      {
-        t: teamId,
-      },
-    )
-    for (let i = 0; i < achadas.length; i++) {
-      const tel = (achadas[i].getString('phone_number') || '').replace(/\D/g, '')
-      const c = tel.length > 9 ? tel.slice(-9) : tel
-      if (c && c === chave) {
-        conv = achadas[i]
-        break
-      }
-    }
-    if (!conv) {
-      const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
-      conv = new Record(convCol)
-      conv.set('team', teamId)
-      conv.set('phone_number', '+' + digits)
-      conv.set('family_name', 'Contato +' + digits)
-      conv.set('status', 'bot')
-    }
-    let hist = []
-    try {
-      const raw = conv.get('messages_history')
-      if (raw) hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
-    } catch (_) {
-      hist = []
-    }
-    if (!Array.isArray(hist)) hist = []
-    hist.push({ sender: quem, text: texto, timestamp: new Date().toISOString() })
-    if (hist.length > 60) hist = hist.slice(hist.length - 60)
-    conv.set('last_message', texto)
-    conv.set('last_message_at', new Date().toISOString())
-    conv.set('message_count', hist.length)
-    conv.set('messages_history', JSON.stringify(hist))
-    if (dealId) {
-      try {
-        conv.set('deal', dealId)
-      } catch (_) {}
-    }
-    $app.save(conv)
-  } catch (err) {
-    console.log('agendar-visita: histórico falhou: ' + err.message)
-  }
-}
