@@ -31,6 +31,7 @@ import Segments from '@/pages/Segments'
 import Campaigns from '@/pages/Campaigns'
 import Marketing from '@/pages/Marketing'
 import Contacts from '@/pages/Contacts'
+import PreMatricula from '@/pages/PreMatricula'
 import NotFound from '@/pages/NotFound'
 
 /**
@@ -119,6 +120,11 @@ export function App() {
                 O PocketBase usa exatamente /reset-password?token=... */}
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/convite/:token" element={<AcceptInvite />} />
+
+            {/* Página PÚBLICA de pré-matrícula: a família preenche sem login.
+                O slug identifica a escola (`/pre-matricula/paradiso`). A gravação
+                acontece no backend, não aqui — a página só envia. */}
+            <Route path="/pre-matricula/:slug" element={<PreMatricula />} />
 
             <Route
               path="/criar-escola"
