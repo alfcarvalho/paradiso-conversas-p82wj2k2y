@@ -53,7 +53,14 @@ export interface PipelineStage extends RecordModel {
 export type SchoolShift = 'matutino' | 'vespertino' | 'integral'
 export type PostVisitStatus = 'pendente' | 'enviado' | 'respondido'
 export type NegotiationStatus = 'pendente' | 'em_andamento' | 'concluido'
-export type LeadOrigin = 'site' | 'indicacao' | 'redes_sociais' | 'evento' | 'outdoor' | 'outro'
+export type LeadOrigin =
+  | 'site'
+  | 'indicacao'
+  | 'redes_sociais'
+  | 'anuncio_meta'
+  | 'evento'
+  | 'outdoor'
+  | 'outro'
 
 export interface Deal extends RecordModel {
   team: string
@@ -69,6 +76,13 @@ export interface Deal extends RecordModel {
   closed_at?: string
   notes?: string
   last_activity_at?: string
+
+  // Anúncio de origem (Click-to-WhatsApp). Preenchido quando a família chegou
+  // por um anúncio da Meta; é o que permite medir qual anúncio traz matrícula.
+  ad_id?: string
+  ad_headline?: string
+  ad_source_url?: string
+  ctwa_clid?: string
 
   // Dados da criança
   child_name?: string
@@ -327,6 +341,10 @@ export interface WhatsAppConversation extends RecordModel {
   status: WhatsAppConvStatus
   assigned_sector?: 'secretaria' | 'financeiro' | 'coordenacao' | 'direcao'
   assigned_to?: string
+  /** Anúncio Click-to-WhatsApp que iniciou a conversa, quando houver. */
+  ad_id?: string
+  ad_headline?: string
+  ctwa_clid?: string
   handoff_reason?: string
   message_count?: number
   sentiment?: 'positive' | 'neutral' | 'negative' | 'frustrated'
@@ -680,6 +698,7 @@ export const LEAD_ORIGIN_LABELS: Record<LeadOrigin, string> = {
   site: 'Site / Portal',
   indicacao: 'Indicação de Família',
   redes_sociais: 'Redes Sociais (Instagram/Facebook)',
+  anuncio_meta: 'Anúncio Meta (Click-to-WhatsApp)',
   evento: 'Evento / Feira Escolar',
   outdoor: 'Outdoor / Fachada',
   outro: 'Outro',

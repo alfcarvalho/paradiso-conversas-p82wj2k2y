@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T12:18:02.304Z",
+  "generatedAt": "2026-11-14T12:22:48.258Z",
   "collections": [
     {
       "name": "users",
@@ -607,7 +607,8 @@
             "redes_sociais",
             "evento",
             "outdoor",
-            "outro"
+            "outro",
+            "anuncio_meta"
           ]
         },
         {
@@ -657,6 +658,30 @@
           "required": false,
           "system": false,
           "collectionRef": "wallets"
+        },
+        {
+          "name": "ad_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ad_headline",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ad_source_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ctwa_clid",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -670,7 +695,8 @@
         "CREATE INDEX `idx_deals_visit_date` ON `deals` (visit_date)",
         "CREATE INDEX `idx_deals_child_name` ON `deals` (child_name)",
         "CREATE INDEX `idx_deals_contact_phone` ON `deals` (contact_phone)",
-        "CREATE INDEX idx_deals_wallet ON deals (wallet)"
+        "CREATE INDEX idx_deals_wallet ON deals (wallet)",
+        "CREATE INDEX idx_deals_ad_id ON deals (ad_id)"
       ]
     },
     {
@@ -1757,6 +1783,24 @@
         {
           "name": "last_inbound_at",
           "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ad_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ad_headline",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ctwa_clid",
+          "type": "text",
           "required": false,
           "system": false
         }

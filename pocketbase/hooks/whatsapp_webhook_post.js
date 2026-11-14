@@ -184,6 +184,35 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
 
           const profileName = profileMap[fromRaw] || profileMap[base] || ''
 
+          // -------------------------------------------------------------
+          // Anúncio de origem (Click-to-WhatsApp)
+          //
+          // A Meta manda o bloco `referral` SÓ na mensagem que iniciou a
+          // conversa por um anúncio. Antes ele era descartado aqui, e o lead
+          // entrava como "outro" — a escola não sabia de qual anúncio vinha
+          // nenhuma família.
+          //
+          // Lido de forma tolerante: se a Meta mudar o formato ou omitir um
+          // campo, a mensagem continua sendo processada normalmente.
+          // -------------------------------------------------------------
+          let adInfo = null
+          try {
+            const ref = msg.referral || {}
+            const adId = (ref.source_id || '').trim()
+            if (adId || ref.source_type === 'ad') {
+              adInfo = {
+                ad_id: adId,
+                ad_headline: (ref.headline || '').trim(),
+                ad_source_url: (ref.source_url || '').trim(),
+                ad_body: (ref.body || '').trim(),
+                // ctwa_clid é o identificador do clique: guardado para que uma
+                // conversão possa ser devolvida à Meta no futuro.
+                ctwa_clid: (ref.ctwa_clid || '').trim(),
+                source_type: (ref.source_type || '').trim(),
+              }
+            }
+          } catch (_) {}
+
           // -----------------------------------------------------------------
           // 4. Entrega ao motor do bot (chamada interna autenticada)
           // -----------------------------------------------------------------
@@ -209,6 +238,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 contact_name: profileName,
                 send: true,
                 internal_key: internalKey,
+                ad: adInfo,
               }),
               timeout: 45,
             })

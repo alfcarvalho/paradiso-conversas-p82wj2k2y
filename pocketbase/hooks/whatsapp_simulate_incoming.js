@@ -983,6 +983,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // Marca a mensagem da família (não a resposta): é o que alimenta o aviso
     // de espera na lista de conversas.
     conv.set('last_inbound_at', pbDate)
+    // Anúncio de origem gravado também na conversa: a secretaria precisa ver
+    // de onde veio a família mesmo antes de o lead existir.
+    if (body.ad && body.ad.ad_id) {
+      conv.set('ad_id', body.ad.ad_id || '')
+      conv.set('ad_headline', body.ad.ad_headline || '')
+      conv.set('ctwa_clid', body.ad.ctwa_clid || '')
+    }
     conv.set('message_count', history.length)
     // Array puro: deixa o PocketBase serializar o campo JSON.
     conv.set('messages_history', history)
@@ -1050,8 +1057,31 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           )
           novo.set('stage', stageId)
           novo.set('contact_phone', e164 ? '+' + e164 : phoneNumber)
-          novo.set('origin', 'outro')
-          novo.set('notes', 'Lead criado automaticamente pelo WhatsApp em ' + nowBr)
+
+          // Origem REAL. Antes era 'outro' fixo: todo lead de anúncio entrava
+          // como "Outro" e a escola não conseguia medir mídia paga. Se veio
+          // anúncio, a origem é `anuncio_meta` e os dados do anúncio ficam
+          // no próprio lead.
+          const anuncio = body.ad && body.ad.ad_id ? body.ad : null
+          novo.set('origin', anuncio ? 'anuncio_meta' : 'outro')
+          if (anuncio) {
+            novo.set('ad_id', anuncio.ad_id || '')
+            novo.set('ad_headline', anuncio.ad_headline || '')
+            novo.set('ad_source_url', anuncio.ad_source_url || '')
+            novo.set('ctwa_clid', anuncio.ctwa_clid || '')
+          }
+          novo.set(
+            'notes',
+            'Lead criado automaticamente pelo WhatsApp em ' +
+              nowBr +
+              (anuncio
+                ? ' — veio do anúncio' +
+                  (anuncio.ad_headline ? ' "' + anuncio.ad_headline + '"' : '') +
+                  ' (id ' +
+                  anuncio.ad_id +
+                  ')'
+                : ''),
+          )
           novo.set('last_inbound_at', pbDate)
           $app.save(novo)
           deal = novo
