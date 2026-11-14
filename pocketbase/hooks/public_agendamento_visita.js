@@ -133,8 +133,10 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     let teamId = ''
     let teamName = ''
     let urlPreMatricula = ''
+    let modoTeste = false
     try {
       const times = $app.findRecordsByFilter('teams', '', '', 200, 0)
+      // (lê o interruptor de teste junto com o cadastro da escola)
       for (let i = 0; i < times.length; i++) {
         let apelido = ''
         try {
@@ -148,6 +150,11 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
           try {
             urlPreMatricula = (times[i].getString('pre_matricula_url') || '').trim()
           } catch (_) {}
+          try {
+            modoTeste = times[i].getBool('visit_test_mode') === true
+          } catch (_) {
+            modoTeste = false
+          }
           break
         }
       }
@@ -345,6 +352,25 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       $app.save(novo)
       deal = novo
       criadoAgora = true
+    }
+
+    // ------------------------------------------------------ MODO TESTE
+    // A escola publicou a página para testar o calendário. Nada é gravado e
+    // nenhuma mensagem sai: o Alfredo pediu explicitamente para não enviar ao
+    // CRM até liberar. A validação já rodou acima, então o teste mede o que
+    // interessa (grade de horários, ocupação e regras).
+    if (modoTeste) {
+      return e.json(200, {
+        ok: true,
+        modo_teste: true,
+        escola: teamName,
+        data: dataBr,
+        hora: hora,
+        crianca: crianca,
+        confirmacao: 'nao_enviado_modo_teste',
+        criado: false,
+        pre_matricula_url: urlPreMatricula,
+      })
     }
 
     // ------------------------------------------------------ criança

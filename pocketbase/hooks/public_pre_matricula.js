@@ -110,6 +110,7 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
     // é irrelevante comparado a um formulário que não grava.
     let teamId = ''
     let teamName = ''
+    let modoTeste = false
     try {
       const times = $app.findRecordsByFilter('teams', '', '', 200, 0)
       for (let i = 0; i < times.length; i++) {
@@ -123,6 +124,11 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
         if (apelido && apelido === slug) {
           teamId = t.id
           teamName = t.getString('name') || ''
+          try {
+            modoTeste = t.getBool('visit_test_mode') === true
+          } catch (_) {
+            modoTeste = false
+          }
           break
         }
         if (!apelido && t.id === slug) {
@@ -206,6 +212,22 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
 
     if (erros.length > 0) {
       return e.json(400, { ok: false, erros: erros })
+    }
+
+    // -----------------------------------------------------------------
+    // MODO TESTE — mesma chave que a página de visita.
+    // A escola publicou as páginas públicas para testar o calendário; enquanto
+    // o interruptor estiver ligado, nada é gravado no CRM. A validação acima
+    // já rodou, então o teste cobre o que importa.
+    // -----------------------------------------------------------------
+    if (modoTeste) {
+      return e.json(200, {
+        ok: true,
+        modo_teste: true,
+        escola: teamName,
+        criancas: criancas.length,
+        acoes: ['modo_teste: nada gravado'],
+      })
     }
 
     // -----------------------------------------------------------------

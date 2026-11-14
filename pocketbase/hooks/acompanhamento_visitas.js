@@ -257,6 +257,18 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
     const telefone = d.getString('contact_phone')
     if (!teamId || !telefone) continue
 
+    // Modo teste da escola: a página está publicada para validar o calendário.
+    // Nenhuma mensagem sai enquanto o interruptor estiver ligado — nem para
+    // visita já existente. Os marcadores NÃO são gravados, para que as
+    // mensagens saiam normalmente quando o modo teste for desligado.
+    let escolaEmTeste = false
+    try {
+      escolaEmTeste = $app.findRecordById('teams', teamId).getBool('visit_test_mode') === true
+    } catch (_) {
+      escolaEmTeste = false
+    }
+    if (escolaEmTeste) continue
+
     const nome = (d.getString('contact_name') || '').split(' ')[0]
     const crianca = d.getString('child_name') || 'criança'
 

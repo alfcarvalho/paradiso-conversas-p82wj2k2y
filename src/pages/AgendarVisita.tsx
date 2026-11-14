@@ -75,6 +75,7 @@ export const AgendarVisita: React.FC = () => {
     data: string
     hora: string
     crianca: string
+    modoTeste?: boolean
   } | null>(null)
 
   // passo 1 — família
@@ -206,7 +207,12 @@ export const AgendarVisita: React.FC = () => {
       })
       const d = await r.json()
       if (d.ok) {
-        setResultado({ data: d.data, hora: d.hora, crianca: d.crianca })
+        setResultado({
+          data: d.data,
+          hora: d.hora,
+          crianca: d.crianca,
+          modoTeste: d.modo_teste === true,
+        })
       } else {
         setErros(d.erros || ['Não foi possível agendar agora. Tente novamente.'])
       }
@@ -246,13 +252,26 @@ export const AgendarVisita: React.FC = () => {
             <CheckCircle2 className="w-7 h-7 text-teal-600" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-xl font-bold text-slate-900">Visita marcada!</h1>
+            <h1 className="text-xl font-bold text-slate-900">
+              {resultado.modoTeste ? 'Horário validado' : 'Visita marcada!'}
+            </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               {resultado.crianca.split(' ')[0]} está esperado na {escola?.nome} no dia{' '}
               <strong className="text-slate-900">{resultado.data}</strong>, às{' '}
               <strong className="text-slate-900">{resultado.hora}</strong>.
             </p>
           </div>
+
+          {resultado.modoTeste && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-1">
+              <p className="text-xs font-bold text-amber-800">Página em teste</p>
+              <p className="text-xs text-amber-700 leading-relaxed">
+                O horário foi conferido, mas <strong>nada foi gravado no CRM</strong> e nenhuma
+                mensagem de WhatsApp foi enviada. Quando a escola liberar, o agendamento passa a
+                valer de verdade.
+              </p>
+            </div>
+          )}
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
             <p className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-teal-600" /> QE 26, Conjunto A, casa 1 — Guará II
