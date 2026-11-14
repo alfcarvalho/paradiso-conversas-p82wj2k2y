@@ -195,7 +195,10 @@ cronAdd('automation_followups', '0 * * * *', () => {
                   deal.getString('title') +
                   '" está há ' +
                   days +
-                  ' dias sem atividade. Mensagem enviada para a família.',
+                  ' dias sem atividade. ' +
+                  (envioLigado
+                    ? 'A mensagem automática foi enviada para a família.'
+                    : 'O envio automático está DESLIGADO: procure a família manualmente.'),
               )
               notif.set('link', '/pipeline?deal=' + deal.id)
               notif.set('read', false)
@@ -206,6 +209,25 @@ cronAdd('automation_followups', '0 * * * *', () => {
           }
 
           // --- 3. A MENSAGEM PARA A FAMÍLIA (isto não existia) ---------
+          //
+          // FREIO 1 — interruptor: sem `followup_auto_send` ligado, não sai
+          // nada para o WhatsApp da família. Atividade e aviso para a equipe
+          // continuam, que é o comportamento seguro.
+          if (!envioLigado) continue
+
+          // FREIO 2 — teto por execução: mesmo ligado, no máximo `teto`
+          // mensagens por hora. Sem isso, a primeira execução mandaria
+          // mensagem para todas as etapas de uma vez — centenas de famílias,
+          // cada uma paga na Meta, várias que nunca pediram contato.
+          if (enviadosNestaExecucao >= teto) {
+            console.log(
+              'cron follow-up: teto de ' +
+                teto +
+                ' envios/hora atingido — o restante fica para a próxima execução',
+            )
+            continue
+          }
+
           const telefone = normalizarTel(deal.getString('contact_phone'))
           if (!telefone) {
             console.log(
