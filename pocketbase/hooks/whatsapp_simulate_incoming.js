@@ -1069,10 +1069,19 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     conv.set('last_inbound_at', pbDate)
     // Anúncio de origem gravado também na conversa: a secretaria precisa ver
     // de onde veio a família mesmo antes de o lead existir.
+    // Captura do anúncio é UMA VEZ SÓ.
+    //
+    // A Meta manda o bloco `referral` na PRIMEIRA mensagem de uma conversa que
+    // nasce de um anúncio Click-to-WhatsApp, e não repete depois. Se a conversa
+    // já tem o anúncio de origem, não sobrescreve: uma captura posterior (ou
+    // uma mensagem sem referral) apagaria a atribuição original e o lead
+    // ficaria sem campanha para sempre.
     if (body.ad && body.ad.ad_id) {
-      conv.set('ad_id', body.ad.ad_id || '')
-      conv.set('ad_headline', body.ad.ad_headline || '')
-      conv.set('ctwa_clid', body.ad.ctwa_clid || '')
+      if (!conv.getString('ad_id')) {
+        conv.set('ad_id', body.ad.ad_id || '')
+        conv.set('ad_headline', body.ad.ad_headline || '')
+        conv.set('ctwa_clid', body.ad.ctwa_clid || '')
+      }
     }
     conv.set('message_count', history.length)
     // Array puro: deixa o PocketBase serializar o campo JSON.
