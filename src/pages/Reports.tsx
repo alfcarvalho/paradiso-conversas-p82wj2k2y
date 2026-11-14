@@ -71,6 +71,39 @@ export const Reports: React.FC = () => {
       .finally(() => setLoading(false))
   }, [team])
 
+  // -------------------------------------------------------------------
+  // Números agregados no SERVIDOR.
+  //
+  // A tela baixava todos os negócios e somava no navegador: megabytes por
+  // abertura, e o total mudava conforme a memória do aparelho de quem abria.
+  // Aqui o servidor faz a conta e devolve os números prontos. O total do
+  // resumo passará a ser o do servidor; as tabelas detalhadas continuam na
+  // lista já carregada, para não perder o CSV nem o filtro de busca.
+  // -------------------------------------------------------------------
+  const [servidor, setServidor] = useState<any>(null)
+  useEffect(() => {
+    if (!team?.id) return
+    let cancelado = false
+    const dias = selectedPeriod === 'all' ? 'all' : selectedPeriod
+    ;(async () => {
+      try {
+        const pb = (await import('@/lib/pocketbase/client')).default
+        const resp: any = await pb.send(
+          `/backend/v1/reports/funnel?team_id=${encodeURIComponent(team.id)}&days=${encodeURIComponent(dias)}`,
+          { method: 'GET' },
+        )
+        if (!cancelado) setServidor(resp)
+      } catch {
+        // Sem o agregado do servidor a tela continua funcionando com o cálculo
+        // local — mas o número do resumo fica marcado como local.
+        if (!cancelado) setServidor(null)
+      }
+    })()
+    return () => {
+      cancelado = true
+    }
+  }, [team?.id, selectedPeriod])
+
   // Filter deals by period
   const filteredDeals = useMemo(() => {
     const now = new Date()

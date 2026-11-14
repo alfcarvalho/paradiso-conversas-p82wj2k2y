@@ -111,6 +111,55 @@ async function createRecordWithThrottleAndRetry<T = any>(
   }
 }
 
+/**
+ * Atualiza um registro com retry em cota (HTTP 429).
+ *
+ * O 429 que apareceu em produção (14/11) vinha de PATCH /students: o PocketBase
+ * limita requisições por cliente e a tela de alunos dispara várias escritas em
+ * sequência (grade, turma, turno, status). Não havia retry NENHUM no caminho de
+ * atualização — só na criação. Resultado: a partir da N-ésima gravação a
+ * requisição morria com "Too Many Requests" e a alteração do usuário se perdia
+ * sem que ele soubesse por quê.
+ *
+ * Aqui o retry respeita `Retry-After` quando o servidor manda, e usa espera
+ * crescente quando não manda. Não mascara erro de verdade: se não for 429,
+ * sobe na hora.
+ */
+async function updateRecordWithThrottleAndRetry<T = any>(
+  collectionName: string,
+  id: string,
+  data: Record<string, any>,
+  expand?: string,
+  maxRetries = 4,
+): Promise<T> {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  let attempt = 0
+  while (true) {
+    try {
+      return await pb
+        .collection(collectionName)
+        .update<T>(id, data, expand ? { expand } : undefined)
+    } catch (err: any) {
+      const status =
+        err?.status || err?.response?.status || (err?.message?.includes('429') ? 429 : 0)
+      if (status !== 429 || attempt >= maxRetries) throw err
+
+      attempt++
+      // O PocketBase manda Retry-After em segundos quando sabe quanto esperar.
+      const retryAfterHeader =
+        err?.response?.headers?.get?.('Retry-After') || err?.response?.headers?.['retry-after']
+      const retryAfterMs = retryAfterHeader ? Number(retryAfterHeader) * 1000 : 0
+      const backoffMs = retryAfterMs > 0 ? retryAfterMs : 900 * Math.pow(2, attempt - 1)
+
+      console.warn(
+        `[${collectionName}] Limite de requisições (429). Aguardando ${backoffMs}ms — tentativa ${attempt}/${maxRetries}.`,
+      )
+      await wait(backoffMs)
+    }
+  }
+}
+
 // --- AUTH & USERS ---
 export const authService = {
   getCurrentUser(): User | null {
@@ -1598,7 +1647,7 @@ export const studentService = {
     return await pb.collection('students').create<Student>(data, { expand: 'deal' })
   },
   async updateStudent(id: string, data: Partial<Student>): Promise<Student> {
-    return await pb.collection('students').update<Student>(id, data, { expand: 'deal' })
+    return await updateRecordWithThrottleAndRetry<Student>('students', id, data, 'deal')
   },
   async deleteStudent(id: string): Promise<boolean> {
     return await pb.collection('students').delete(id)
@@ -1717,8 +1766,11 @@ export const schoolStructureService = {
     return await pb.collection('school_grades').delete(id)
   },
   async reorderGrades(grades: { id: string; order: number }[]): Promise<void> {
+    // Reordenar dispara um update por série, em sequência. Sem retry, arrastar
+    // uma série no meio de uma lista longa estourava a cota do PocketBase no
+    // meio do caminho e a ordem ficava pela metade.
     for (const g of grades) {
-      await pb.collection('school_grades').update(g.id, { order: g.order })
+      await updateRecordWithThrottleAndRetry('school_grades', g.id, { order: g.order })
     }
   },
 
