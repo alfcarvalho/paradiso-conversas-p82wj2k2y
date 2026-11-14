@@ -21,7 +21,6 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { studentService, schoolStructureService } from '@/services/crm'
 import {
-  SCHOOL_GRADES,
   type Student,
   type SchoolGrade,
   type SchoolClass,

@@ -43,7 +43,6 @@ import {
 import { formatDateBR, getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { GradePicker } from '@/components/GradePicker'
 import {
-  SCHOOL_GRADES,
   LEAD_ORIGIN_LABELS,
   type Deal,
   type PipelineStage,
