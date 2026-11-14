@@ -247,21 +247,35 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
     const origemFinal = ORIGENS.indexOf(origem) !== -1 ? origem : 'site'
 
     // -----------------------------------------------------------------
-    // 5. A família já existe? telefone = últimos 8 dígitos, como no resto do CRM
+    // 5. A família já existe?
+    //
+    // ARMADILHA QUE JÁ MORDIDO: o filtro `contact_phone ~ "87651122"` NÃO acha
+    // telefone gravado com formatação — "(11) 98765-1122" não contém essa
+    // sequência porque o hífen está no meio. Na primeira versão isso criou um
+    // negócio DUPLICADO para uma família que já estava no funil.
+    //
+    // Agora a comparação é feita nos dígitos: carrega os negócios do time e
+    // compara os últimos 8 dígitos, que é o critério usado no resto do CRM
+    // (fila de follow-up, importação, vínculo de irmãos).
     // -----------------------------------------------------------------
-    const chave = telefone.slice(-8)
+    const soNum = (v) => ('' + (v || '')).replace(/\D/g, '')
+    const chave = soNum(telefone).slice(-8)
     let deal = null
     try {
-      const achados = $app.findRecordsByFilter(
-        'deals',
-        'team = {:t} && contact_phone ~ {:k}',
-        '-created',
-        20,
-        0,
-        { t: teamId, k: chave },
-      )
-      if (achados.length > 0) deal = achados[0]
-    } catch (_) {}
+      const todos = $app.findRecordsByFilter('deals', 'team = {:t}', '-created', 20000, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < todos.length; i++) {
+        const d = todos[i]
+        const p = soNum(d.getString('contact_phone'))
+        if (p && p.slice(-8) === chave) {
+          deal = d
+          break
+        }
+      }
+    } catch (errBusca) {
+      console.log('pre-matricula: erro ao procurar família: ' + errBusca.message)
+    }
 
     const agoraPb = new Date().toISOString().replace('T', ' ').substring(0, 19) + 'Z'
     const primeiroNome = responsavel.split(' ')[0]
