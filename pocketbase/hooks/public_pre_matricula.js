@@ -50,19 +50,26 @@ routerAdd('GET', '/backend/v1/public/escola/{slug}', (e) => {
     const slug = ('' + (e.request.pathValue('slug') || '')).trim().toLowerCase()
     if (!slug) return e.badRequestError('slug é obrigatório')
 
+    // Filtro por `public_slug` não resolveu no runtime (ver comentário na rota
+    // POST): compara em memória, aceitando o id do time como alternativa para o
+    // link nunca quebrar.
     let t = null
     try {
-      const achados = $app.findRecordsByFilter('teams', 'public_slug = {:s}', '', 1, 0, { s: slug })
-      if (achados.length > 0) t = achados[0]
-    } catch (_) {}
-
-    // Aceita o id do time como alternativa, para o link nunca quebrar.
-    if (!t) {
-      try {
-        t = $app.findRecordById('teams', slug)
-      } catch (_) {
-        t = null
+      const times = $app.findRecordsByFilter('teams', '', '', 200, 0)
+      for (let i = 0; i < times.length; i++) {
+        let apelido = ''
+        try {
+          apelido = (times[i].getString('public_slug') || '').trim().toLowerCase()
+        } catch (_) {
+          apelido = ''
+        }
+        if ((apelido && apelido === slug) || times[i].id === slug) {
+          t = times[i]
+          break
+        }
       }
+    } catch (_) {
+      t = null
     }
     if (!t) return e.json(404, { ok: false, erro: 'Escola não encontrada' })
 
@@ -96,15 +103,36 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
     const slug = ('' + (b.school_slug || '')).trim().toLowerCase()
     if (!slug) return e.badRequestError('school_slug é obrigatório')
 
+    // ATENÇÃO: filtrar `teams` pelo campo `public_slug` falhou em produção
+    // ("Escola não encontrada" com o slug correto gravado no registro). O filtro
+    // por campo de texto recém-criado não resolveu no runtime do hook, então a
+    // busca é feita em memória sobre os times — são poucos registros e o custo
+    // é irrelevante comparado a um formulário que não grava.
     let teamId = ''
     let teamName = ''
     try {
-      const times = $app.findRecordsByFilter('teams', 'slug = {:s}', '', 1, 0, { s: slug })
-      if (times.length > 0) {
-        teamId = times[0].id
-        teamName = times[0].getString('name') || ''
+      const times = $app.findRecordsByFilter('teams', '', '', 200, 0)
+      for (let i = 0; i < times.length; i++) {
+        const t = times[i]
+        let apelido = ''
+        try {
+          apelido = (t.getString('public_slug') || '').trim().toLowerCase()
+        } catch (_) {
+          apelido = ''
+        }
+        if (apelido && apelido === slug) {
+          teamId = t.id
+          teamName = t.getString('name') || ''
+          break
+        }
+        if (!apelido && t.id === slug) {
+          teamId = t.id
+          teamName = t.getString('name') || ''
+        }
       }
-    } catch (_) {}
+    } catch (errTime) {
+      console.log('pre-matricula: erro ao listar times: ' + errTime.message)
+    }
 
     // Algumas instalações não têm o campo slug preenchido: aceita o id do time
     // como alternativa, para o link não quebrar por detalhe de cadastro.
