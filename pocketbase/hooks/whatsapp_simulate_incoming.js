@@ -815,13 +815,40 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           '\nSe a familia ainda nao viu o video, NAO convide para visita sem antes mandar o video.'
       }
 
-      // Horários: o bot NÃO pode inventar. A agenda real é a do Google Calendar
-      // e ela tem horários próprios (8h, 9h10, 10h20, 12h, 13h, 14h...).
+      // Horários: o bot NÃO pode inventar. A agenda real é a página da escola
+      // (/visita/<slug>), que já mostra só o que está livre.
       // Oferecer "terça às 10h" quando na terça não há vaga gera frustração.
+      //
+      // A REGRA DO ALFREDO (14/11/2026): "envie link de agendamento para os
+      // novos leads ou para quem pedir".
+      //   - lead novo (primeira conversa, jornada em 'novo') → o link vai já na
+      //     apresentação, junto do vídeo, porque é o convite que a escola quer;
+      //   - quem PEDE para agendar → o link vai na hora, sem esperar o passo 2
+      //     da jornada (antes o bot só convidava sem link até ter mandado o
+      //     vídeo, e quem pedia horário ficava sem o link);
+      //   - rematrícula → nunca, a família já é da casa.
+      const ehLeadNovo = !visitaOfertada && !videoEnviado && etapa === 'novo'
+      const pedeAgendar =
+        /(como|onde|quando)\\s+(eu\\s+)?(agendo|agendar|marco|marcar|posso\\s+agendar)|(quero|gostaria)\\s+(de\\s+)?(agendar|marcar|visitar)|(tem|ha|há)\\s+(horario|horário|vaga)|quais\\s+(os\\s+)?(horarios|horários)|disponibilidade/.test(
+          lower,
+        )
       let regraVisita = ''
       if (ehRematricula) {
         regraVisita =
           '\n\nNAO convide para visita e NAO pergunte se a familia quer conhecer a escola — ela ja conhece.'
+      } else if (pedeAgendar) {
+        // Pedido explícito: o link é a resposta principal da mensagem.
+        regraVisita =
+          '\n\nA FAMILIA QUER AGENDAR AGORA. Coloque o link ja nesta mensagem, em linha propria, e diga que ela escolhe o horario que ficar melhor: ' +
+          VISITA_URL +
+          '\nNAO peca desculpas, NAO diga que vai verificar disponibilidade e NAO invente horario: a pagina mostra os horarios livres de verdade.'
+      } else if (ehLeadNovo) {
+        // Lead novo: apresentacao + video + link, num texto so.
+        regraVisita =
+          '\n\nLEAD NOVO — convide para a visita ja nesta mensagem e inclua o link da agenda: ' +
+          VISITA_URL +
+          '\nDiga, em uma linha, que ela escolhe o dia e o horario direto no link e que a visita e acompanhada pela equipe. ' +
+          'PROIBIDO inventar dia e horario: quem mostra a disponibilidade e a pagina.'
       } else if (!visitaOfertada || falaDeVisita) {
         regraVisita =
           '\n\nVISITA: convide a familia para conhecer a escola e envie o link da agenda para ela escolher o horario: ' +
