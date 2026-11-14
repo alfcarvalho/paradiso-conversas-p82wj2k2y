@@ -829,7 +829,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       //   - rematrícula → nunca, a família já é da casa.
       const ehLeadNovo = !visitaOfertada && !videoEnviado && etapa === 'novo'
       const pedeAgendar =
-        /(como|onde|quando)\\s+(eu\\s+)?(agendo|agendar|marco|marcar|posso\\s+agendar)|(quero|gostaria)\\s+(de\\s+)?(agendar|marcar|visitar)|(tem|ha|há)\\s+(horario|horário|vaga)|quais\\s+(os\\s+)?(horarios|horários)|disponibilidade/.test(
+        /(como|onde|quando)\s+(eu\s+)?(agendo|agendar|marco|marcar|posso\s+agendar)|(quero|gostaria)\s+(de\s+)?(agendar|marcar|visitar)|(tem|ha|há)\s+(horario|horário|vaga)|quais\s+(os\s+)?(horarios|horários)|disponibilidade/.test(
           lower,
         )
       let regraVisita = ''
