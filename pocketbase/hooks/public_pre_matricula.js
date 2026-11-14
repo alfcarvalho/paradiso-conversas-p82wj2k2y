@@ -43,8 +43,10 @@
 // A página pública precisa saber qual escola apresentar antes de a família
 // digitar qualquer coisa: nome, logo e telefone. É dado institucional, não do
 // CRM — por isso pode ser público. Nada de negócio, aluno ou família sai aqui.
-routerAdd('GET', '/backend/v1/public/escola/:slug', (e) => {
+routerAdd('GET', '/backend/v1/public/escola/{slug}', (e) => {
   try {
+    // ATENÇÃO: o roteador do PocketBase usa `{nome}` para parâmetro de rota.
+    // Com `:nome` o caminho é casado LITERALMENTE e a rota devolve 404.
     const slug = ('' + (e.request.pathValue('slug') || '')).trim().toLowerCase()
     if (!slug) return e.badRequestError('slug é obrigatório')
 
