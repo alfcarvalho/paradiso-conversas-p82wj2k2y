@@ -79,7 +79,12 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
         conv.set('team', teamId)
         conv.set('phone_number', '+' + digits)
         conv.set('family_name', 'Contato +' + digits)
-        conv.set('status', 'bot')
+        // O select `status` aceita bot_active / human_takeover / closed /
+        // waiting_family. Aqui estava 'bot', que NÃO existe: o save estourava
+        // "Invalid value bot" e o histórico da visita nunca era gravado — a
+        // secretaria via a família na lista sem saber que ela já havia sido
+        // avisada. Mesmo defeito que existia em public_agendamento_visita.js.
+        conv.set('status', 'bot_active')
       }
       let hist = []
       try {

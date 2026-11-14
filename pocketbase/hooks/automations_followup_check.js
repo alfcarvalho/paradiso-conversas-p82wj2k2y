@@ -49,9 +49,14 @@ routerAdd(
       const teto = team.getInt('followup_auto_limit') || 20
 
       const now = new Date()
+      // `is_closed` NÃO existe em pipeline_stages — o campo é `outcome`
+      // (won/lost), criado na migration 0042. Com o filtro antigo esta rota
+      // estourava "unknown field" e não servia de diagnóstico nenhum: era
+      // justamente a rota feita para avisar quando o cron quebrasse.
+      // Etapa encerrada = outcome preenchido.
       const etapas = $app.findRecordsByFilter(
         'pipeline_stages',
-        `team = '${teamId}' && is_closed = false && follow_up_after_days > 0`,
+        `team = '${teamId}' && outcome = '' && follow_up_after_days > 0`,
         '',
         50,
         0,
