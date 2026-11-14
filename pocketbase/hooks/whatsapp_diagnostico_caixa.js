@@ -109,9 +109,65 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico-caixa', (e) => {
       })
     }
 
+    // -----------------------------------------------------------------
+    // Leads (negócios) — o que a tela de Marketing deveria contar.
+    //
+    // O card "LEADS" soma `marketing_items.leads_gerados`, campo que alguém
+    // digita à mão ao criar uma ação. Com 7 ações publicadas e nenhum
+    // preenchimento, mostra 0 mesmo com lead entrando todo dia. Aqui contamos
+    // o que o CRM de fato gravou.
+    // -----------------------------------------------------------------
+    let leadsNoPeriodo = 0
+    let leadsComAnuncio = 0
+    let leadsTotal = 0
+    const porOrigem = {}
+    const ultimosLeads = []
+    try {
+      const deals = $app.findRecordsByFilter(
+        'deals',
+        filtroTime ? 'team = {:t}' : '',
+        '-created',
+        5000,
+        0,
+        { t: filtroTime },
+      )
+      leadsTotal = deals.length
+      for (let i = 0; i < deals.length; i++) {
+        const d = deals[i]
+        const criado = ('' + (d.get('created') || '')).replace('T', ' ')
+        const origem = d.getString('origin') || 'outro'
+        const temAd = Boolean(d.getString('ad_id'))
+        if (temAd) leadsComAnuncio++
+        if (criado >= desde) {
+          leadsNoPeriodo++
+          porOrigem[origem] = (porOrigem[origem] || 0) + 1
+        }
+      }
+      // Amostra dos últimos leads criados, sem dado pessoal.
+      for (let i = 0; i < deals.length && ultimosLeads.length < 12; i++) {
+        const d = deals[i]
+        const criado = ('' + (d.get('created') || '')).replace('T', ' ')
+        if (criado < desde) continue
+        ultimosLeads.push({
+          criado_em: criado,
+          origem: d.getString('origin') || 'outro',
+          tem_anuncio: Boolean(d.getString('ad_id')),
+          telefone: mascarar(d.getString('contact_phone')),
+          tem_telefone: Boolean(d.getString('contact_phone')),
+        })
+      }
+    } catch (errDeals) {
+      console.log('diagnostico-caixa: deals — ' + errDeals.message)
+    }
+
     return e.json(200, {
       ok: true,
       total_conversas_no_banco: totalGeral,
+      leads_total_no_banco: leadsTotal,
+      leads_no_periodo: leadsNoPeriodo,
+      leads_com_anuncio: leadsComAnuncio,
+      leads_por_origem_no_periodo: porOrigem,
+      ultimos_leads: ultimosLeads,
       conversas_lidas: todas.length,
       janela_horas: horas,
       criadas_no_periodo: criadasNoPeriodo,
