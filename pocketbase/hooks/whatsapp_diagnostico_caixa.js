@@ -110,6 +110,18 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico-caixa', (e) => {
     }
 
     // -----------------------------------------------------------------
+    // Leads por natureza.
+    //
+    // 1.111 negócios foram criados em 72h, mas todos com origem "outro" — é a
+    // importação da base do RD, não lead novo de família. Misturar os dois no
+    // mesmo número faria a tela comemorar 1.111 leads de mídia que não
+    // existem. Aqui eles são contados em separado.
+    // -----------------------------------------------------------------
+    let leadsWhatsapp = 0
+    let leadsImportados = 0
+    let leadsSemTelefone = 0
+
+    // -----------------------------------------------------------------
     // Leads (negócios) — o que a tela de Marketing deveria contar.
     //
     // O card "LEADS" soma `marketing_items.leads_gerados`, campo que alguém
@@ -138,9 +150,19 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico-caixa', (e) => {
         const origem = d.getString('origin') || 'outro'
         const temAd = Boolean(d.getString('ad_id'))
         if (temAd) leadsComAnuncio++
+        const notas = (d.getString('notes') || '').toLowerCase()
+        const ehImportado =
+          notas.indexOf('base histórica') !== -1 ||
+          notas.indexOf('base historica') !== -1 ||
+          notas.indexOf('importad') !== -1 ||
+          notas.indexOf('recontato') !== -1
+        const ehWhatsapp = !ehImportado && Boolean(d.getString('last_inbound_at'))
         if (criado >= desde) {
           leadsNoPeriodo++
           porOrigem[origem] = (porOrigem[origem] || 0) + 1
+          if (ehWhatsapp) leadsWhatsapp++
+          else if (ehImportado) leadsImportados++
+          if (!d.getString('contact_phone')) leadsSemTelefone++
         }
       }
       // Amostra dos últimos leads criados, sem dado pessoal.
@@ -167,6 +189,9 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico-caixa', (e) => {
       leads_no_periodo: leadsNoPeriodo,
       leads_com_anuncio: leadsComAnuncio,
       leads_por_origem_no_periodo: porOrigem,
+      leads_no_periodo_whatsapp: leadsWhatsapp,
+      leads_no_periodo_importados: leadsImportados,
+      leads_no_periodo_sem_telefone: leadsSemTelefone,
       ultimos_leads: ultimosLeads,
       conversas_lidas: todas.length,
       janela_horas: horas,
