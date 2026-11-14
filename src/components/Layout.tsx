@@ -344,7 +344,11 @@ export const Layout: React.FC = () => {
           to: '/agenda-visitas',
           label: 'Agenda de visitas',
           icon: CalendarDays,
-          visible: canViewCRM,
+          // Pedido do Alfredo (14/11): "todos podem acessar os horários de
+          // agendamento das visitas". Antes era canViewCRM, e o financeiro
+          // também vê CRM — mas o atendente (member) ficava de fora, e é ele
+          // quem mais precisa saber se o horário está livre.
+          visible: true,
           description: 'Horários e bloqueios que a família vê no link',
         },
         {

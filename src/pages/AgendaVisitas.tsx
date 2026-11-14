@@ -129,11 +129,36 @@ export const AgendaVisitas: React.FC = () => {
   const [removendo, setRemovendo] = useState<string | null>(null)
   const [confirmarDia, setConfirmarDia] = useState<number | null>(null)
 
+  // O link público vem de `teams.public_slug`. A tela é aberta para TODOS os
+  // setores (pedido do Alfredo em 14/11), mas nem todo perfil tem permissão de
+  // LER a coleção `teams` — para essas pessoas `team` chega vazio e o link
+  // apareceria em branco. Por isso o slug também é lido direto da API, e só
+  // quando o cadastro já carregado não trouxe o campo.
+  const [slugRemoto, setSlugRemoto] = useState('')
+
   const linkPublico = useMemo(() => {
-    const slug = (team as unknown as { public_slug?: string })?.public_slug
+    const doTeam = (team as unknown as { public_slug?: string })?.public_slug
+    const slug = doTeam || slugRemoto
     if (!slug) return ''
     return `${window.location.origin}/visita/${slug}`
-  }, [team])
+  }, [team, slugRemoto])
+
+  useEffect(() => {
+    const doTeam = (team as unknown as { public_slug?: string })?.public_slug
+    if (doTeam || !team?.id) return
+    let vivo = true
+    ;(async () => {
+      try {
+        const t = await pb.collection('teams').getOne<{ public_slug?: string }>(team.id)
+        if (vivo && t.public_slug) setSlugRemoto(t.public_slug)
+      } catch {
+        /* sem permissão de leitura: o link fica oculto, sem quebrar a tela */
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [team?.id, team])
 
   const carregar = async () => {
     if (!team) return
@@ -411,6 +436,19 @@ export const AgendaVisitas: React.FC = () => {
             Atualizar
           </Button>
         </div>
+      </div>
+
+      {/* Aviso da virada: a equipe entra aqui uma vez e entende o fluxo novo.
+          Fica na tela em vez de só no sino porque o sino a pessoa lê e esquece
+          — e é aqui que ela vai voltar quando precisar fechar um dia. */}
+      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+        <p className="text-sm font-semibold text-amber-900">A agenda está no ar</p>
+        <p className="text-sm text-amber-800 mt-1">
+          A família marca a visita sozinha pelo link abaixo. Quando marca, a visita entra no funil
+          como <strong>Visita Agendada</strong> e ela recebe confirmação na hora, lembrete na
+          véspera e aviso uma hora antes. Mudou horário ou bloqueou um dia aqui, mudou na hora na
+          página.
+        </p>
       </div>
 
       {linkPublico && (

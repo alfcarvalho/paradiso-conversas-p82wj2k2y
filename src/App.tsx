@@ -218,16 +218,12 @@ export function App() {
                   </AreaGuard>
                 }
               />
-              {/* Agenda de visitas: quem atende (secretaria/comercial) mexe aqui
-                  nos horários e nos bloqueios sem depender de ninguém. */}
-              <Route
-                path="/agenda-visitas"
-                element={
-                  <AreaGuard area="crm">
-                    <AgendaVisitas />
-                  </AreaGuard>
-                }
-              />
+              {/* Agenda de visitas: TODOS consultam os horários (pedido do
+                  Alfredo em 14/11). Fica fora do AreaGuard de propósito — o
+                  atendente não tem área de CRM e precisa ver a agenda. Quem
+                  pode EDITAR continua sendo quem tem vínculo com a escola,
+                  garantido nas regras das coleções. */}
+              <Route path="/agenda-visitas" element={<AgendaVisitas />} />
               <Route
                 path="/etiquetas"
                 element={

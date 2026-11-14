@@ -409,7 +409,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // Jornada: apresentar → vídeo → visita → só então valores
     // -------------------------------------------------------------------
     const VIDEO_URL = 'https://www.facebook.com/reel/1110949175021977'
-    const VISITA_URL = 'https://calendar.app.google/fbusNKCB2VjSZdCT9'
+    // LINK DE AGENDAMENTO DA ESCOLA (14/11/2026 — dia da virada).
+    //
+    // Antes era https://calendar.app.google/... — um link do Google que NÃO
+    // funciona: a família abria e não conseguia marcar nada, e o bot ainda
+    // dizia "escolha o horário na agenda". Era o pior tipo de falha, porque a
+    // família acreditava que já tinha marcado.
+    //
+    // Agora é a página do próprio CRM: mostra os horários reais da escola
+    // (grade + bloqueios da secretaria), grava a visita no funil e avisa a
+    // equipe. O slug vem do cadastro da escola.
+    const VISITA_SLUG = 'paradiso'
+    const VISITA_URL = 'https://crm-de-vendas-comercial-5ac50.goskip.app/visita/' + VISITA_SLUG
 
     let etapa = 'novo'
     let videoEnviado = false
