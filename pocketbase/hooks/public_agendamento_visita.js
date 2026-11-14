@@ -450,7 +450,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
     // navegador do servidor (UTC), que é o mesmo usado pelo agendamento.
     const visitaIso = quando.toISOString().replace('T', ' ').substring(0, 19) + 'Z'
 
-    const linhaRastro =
+    let linhaRastro =
       '[Agendamento de visita] ' +
       dataBr +
       ' às ' +
@@ -470,6 +470,62 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       if (!deal.getString('contact_phone')) deal.set('contact_phone', telefone)
       if (mae && !deal.getString('mother_name')) deal.set('mother_name', mae)
       if (pai && !deal.getString('father_name')) deal.set('father_name', pai)
+
+      // A FAMÍLIA NÃO PERDE A VISITA QUE JÁ TINHA.
+      //
+      // Este era o defeito mais caro da tela. Quando a família já estava no
+      // funil, o código fazia `deal.set('visit_date', visitaIso)` sem olhar o
+      // que havia antes: a SEGUNDA marcação sobrescrevia a PRIMEIRA. O dado
+      // parecia certo (havia uma visita gravada), então nem o log nem a tela
+      // denunciavam — a família simplesmente aparecia na agenda no dia errado,
+      // e a primeira visita desaparecia sem ninguém ter cancelado.
+      //
+      // Visto em 14/11/2026 no cadastro da família do Alfredo: 4 marcações
+      // feitas, 1 sobrevivente.
+      //
+      // Agora: se já existe visita marcada para OUTRO dia/hora, esta é uma
+      // segunda visita. A anterior vira registro em `activities` (para a
+      // secretaria não perder o compromisso) e a nova entra no negócio, que é
+      // o que a agenda lê hoje.
+      const visitaAnterior = deal.getString('visit_date')
+      if (visitaAnterior) {
+        const anteriorMs = new Date(String(visitaAnterior).replace(' ', 'T')).getTime()
+        const novaMs = new Date(String(visitaIso).replace(' ', 'T')).getTime()
+        const mesmoHorario =
+          !isNaN(anteriorMs) && !isNaN(novaMs) && Math.abs(anteriorMs - novaMs) < 60 * 1000
+        if (!mesmoHorario) {
+          // Guarda a anterior no histórico antes de sobrescrever.
+          try {
+            const actCol = $app.findCollectionByNameOrId('activities')
+            const act = new Record(actCol)
+            act.set('deal', deal.id)
+            act.set('type', 'meeting')
+            act.set(
+              'title',
+              'Visita anterior registrada pela família: ' +
+                String(visitaAnterior).substring(8, 10) +
+                '/' +
+                String(visitaAnterior).substring(5, 7) +
+                ' às ' +
+                String(visitaAnterior).substring(11, 16) +
+                ' — substituída por novo agendamento',
+            )
+            act.set('completed', true)
+            act.set('completed_at', agoraPb)
+            $app.save(act)
+            linhaRastro =
+              linhaRastro +
+              ' · havia visita anterior em ' +
+              String(visitaAnterior).substring(8, 10) +
+              '/' +
+              String(visitaAnterior).substring(5, 7) +
+              ' às ' +
+              String(visitaAnterior).substring(11, 16)
+          } catch (errAnt) {
+            console.log('agendar-visita: falha ao registrar visita anterior: ' + errAnt.message)
+          }
+        }
+      }
       deal.set('visit_date', visitaIso)
       const notasAntigas = deal.getString('notes') || ''
       if (notasAntigas.indexOf(linhaRastro) === -1) {
@@ -488,6 +544,22 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         }
       }
       if (avancar) deal.set('stage', stageVisita)
+
+      // A CRIANÇA PRECISA APARECER NO NEGÓCIO JÁ EXISTENTE.
+      //
+      // Quando a família já está no funil, o código só mexia na etapa e na
+      // data: `child_name` e `child_dob` continuavam vazios. Resultado prático
+      // (visto em 14/11/2026 no cadastro da própria família do Alfredo): a
+      // visita aparecia na agenda sem dizer de qual criança se tratava, e a
+      // secretaria tinha que abrir as observações para descobrir.
+      //
+      // Não sobrescreve quando já há criança gravada: o negócio é da FAMÍLIA,
+      // e uma segunda visita pode ser de outro filho. Nesse caso a criança
+      // nova entra em `deal_children`, que suporta várias.
+      if (!deal.getString('child_name')) {
+        deal.set('child_name', crianca)
+        deal.set('child_dob', nascimento + ' 12:00:00.000Z')
+      }
       deal.set('last_activity_at', agoraPb)
       $app.save(deal)
     } else {
