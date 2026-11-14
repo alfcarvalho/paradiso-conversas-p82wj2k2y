@@ -38,6 +38,8 @@ cronAdd('automation_followups', '0 * * * *', () => {
     let totalEnviados = 0
     let totalSemTelefone = 0
     let totalErroFiltro = 0
+    // Quantos foram ignorados por serem teste ou base histórica (ver FREIO 0).
+    let totalPuladosPorOrigem = 0
 
     // Credenciais da Meta lidas uma vez por execução.
     let wppToken = ''
@@ -240,6 +242,34 @@ cronAdd('automation_followups', '0 * * * *', () => {
 
           // --- 3. A MENSAGEM PARA A FAMÍLIA (isto não existia) ---------
           //
+          // FREIO 0 — QUEM NÃO PODE RECEBER MENSAGEM.
+          //
+          // ACONTECEU (14/11/2026, 14h): a primeira execução com o envio
+          // ligado mandou 20 mensagens — 15 para registros [TESTE] e 5 para
+          // contatos da base histórica do RD Station ("Família Um", "Família
+          // Alves"…), que são recontato importado, não lead novo. O cron
+          // filtrava por ETAPA e por TEMPO, e nunca olhou para a NATUREZA do
+          // registro. Numa base de 3.546 importados, isso viraria 3.546
+          // mensagens para gente que não pediu contato — gasto na Meta e
+          // risco de denúncia de spam no número da escola.
+          //
+          // Duas travas:
+          //   1. nome com [TESTE] / [DEMO] / "Teste" no começo;
+          //   2. rastro de importação histórica nas observações.
+          const tituloDeal = (deal.getString('title') || '').trim()
+          const obsDeal = (deal.getString('notes') || '').toLowerCase()
+          const ehTeste = /^\[(teste|demo)\]/i.test(tituloDeal) || /^teste\b/i.test(tituloDeal)
+          const ehBaseHistorica =
+            obsDeal.indexOf('base histórica') !== -1 ||
+            obsDeal.indexOf('base historica') !== -1 ||
+            obsDeal.indexOf('não é lead novo') !== -1 ||
+            obsDeal.indexOf('nao e lead novo') !== -1 ||
+            obsDeal.indexOf('recontato') !== -1
+          if (ehTeste || ehBaseHistorica) {
+            totalPuladosPorOrigem++
+            continue
+          }
+
           // FREIO 1 — interruptor: sem `followup_auto_send` ligado, não sai
           // nada para o WhatsApp da família. Atividade e aviso para a equipe
           // continuam, que é o comportamento seguro.
@@ -390,7 +420,9 @@ cronAdd('automation_followups', '0 * * * *', () => {
         totalEnviados +
         ' mensagem(ns) enviada(s), ' +
         totalSemTelefone +
-        ' sem telefone' +
+        ' sem telefone, ' +
+        totalPuladosPorOrigem +
+        ' ignorado(s) por serem teste ou base histórica' +
         (totalErroFiltro > 0 ? ', ' + totalErroFiltro + ' etapa(s) com filtro inválido' : ''),
     )
   } catch (err) {

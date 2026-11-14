@@ -620,7 +620,12 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
               conv.set('team', teamId)
               conv.set('phone_number', '+' + telefone)
               conv.set('family_name', 'Contato +' + telefone)
-              conv.set('status', 'bot')
+              // O select `status` só aceita bot_active / human_takeover /
+              // closed / waiting_family. Aqui estava 'bot', que NÃO existe:
+              // o save estourava "Invalid value bot" e o histórico da
+              // confirmação nunca era gravado — a visita ficava no funil, mas
+              // a Central de Conversas não mostrava que a família foi avisada.
+              conv.set('status', 'bot_active')
             }
             let hist = []
             try {
