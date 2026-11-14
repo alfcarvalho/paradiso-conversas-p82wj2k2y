@@ -88,6 +88,15 @@ cronAdd('automation_followups', '0 * * * *', () => {
         }
       } catch (_) {}
 
+      // Freio de mão: o envio para a família nasce DESLIGADO.
+      //
+      // Sem isso, a primeira execução depois do deploy mandaria mensagem para
+      // centenas de famílias de uma vez, gastando crédito da Meta e alcançando
+      // gente que nunca pediu contato. A escola liga quando decidir.
+      const envioLigado = Boolean(team.getBool('followup_auto_send'))
+      const teto = team.getInt('followup_auto_limit') || 20
+      let enviadosNestaExecucao = 0
+
       // Fila da secretaria: usada quando o negócio não tem responsável.
       let filaSecretaria = []
       try {
@@ -259,6 +268,7 @@ cronAdd('automation_followups', '0 * * * *', () => {
           } catch (_) {}
 
           if (sucesso) {
+            enviadosNestaExecucao++
             try {
               deal.set('followup_sent_at', new Date().toISOString())
               deal.set(
