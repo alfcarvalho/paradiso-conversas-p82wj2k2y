@@ -197,6 +197,10 @@ routerAdd(
             conv.set('last_message_at', agora)
             conv.set('message_count', hist.length)
             conv.set('messages_history', JSON.stringify(hist))
+            // Só a mensagem da FAMÍLIA conta como espera. Quando é atendente
+            // respondendo, o relógio NÃO anda — senão a conversa parada
+            // pareceria atendida.
+            if (quem === 'family') conv.set('last_inbound_at', agora)
             $app.save(conv)
             conversationId = conv.id
           }

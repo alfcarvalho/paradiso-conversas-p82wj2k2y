@@ -376,6 +376,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         if (history.length > 60) history = history.slice(history.length - 60)
         conv.set('last_message', message)
         conv.set('last_message_at', nowIso)
+        // Relógio de espera: a família falou e ninguém respondeu. Sem este
+        // campo a conversa parada fica invisível na lista — foi assim que a
+        // mensagem do Alfredo entrou e morreu sem ninguém notar.
+        conv.set('last_inbound_at', pbDate)
         conv.set('message_count', history.length)
         // Sem JSON.stringify: o campo e JSON e o PocketBase serializa sozinho.
         // Stringificar aqui gravava texto dentro do JSON ("[[{\"sen...") e na
@@ -976,6 +980,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     if (familyName) conv.set('family_name', familyName)
     conv.set('last_message', reply)
     conv.set('last_message_at', new Date().toISOString())
+    // Marca a mensagem da família (não a resposta): é o que alimenta o aviso
+    // de espera na lista de conversas.
+    conv.set('last_inbound_at', pbDate)
     conv.set('message_count', history.length)
     // Array puro: deixa o PocketBase serializar o campo JSON.
     conv.set('messages_history', history)

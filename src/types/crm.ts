@@ -322,7 +322,11 @@ export interface WhatsAppConversation extends RecordModel {
   family_name?: string
   last_message?: string
   last_message_at?: string
+  /** Quando a FAMÍLIA falou pela última vez (não o bot nem o atendente). */
+  last_inbound_at?: string
   status: WhatsAppConvStatus
+  assigned_sector?: 'secretaria' | 'financeiro' | 'coordenacao' | 'direcao'
+  assigned_to?: string
   handoff_reason?: string
   message_count?: number
   sentiment?: 'positive' | 'neutral' | 'negative' | 'frustrated'
@@ -381,7 +385,7 @@ export interface AutomationLog extends RecordModel {
   recipient_name?: string
   recipient_contact?: string
   channel: 'whatsapp' | 'email'
-  status: 'enviado' | 'falhou' | 'pendente'
+  status: 'enviado' | 'falhou' | 'pendente' | 'simulado'
   message_preview?: string
   sent_at?: string
   error_details?: string

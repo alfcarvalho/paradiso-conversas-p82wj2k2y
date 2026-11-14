@@ -88,6 +88,39 @@ import {
   formatToWhatsAppMarkers,
 } from '@/components/FormattedMessageRenderer'
 
+// Quanto tempo a família está esperando resposta.
+//
+// Existe porque uma conversa em atendimento humano ficava parada sem que
+// ninguém soubesse: a mensagem entrava, o bot se calava (é o comportamento
+// correto) e a família ficava no vácuo. O aviso na lista é o que faz a
+// secretaria ver quem está esperando — sem devolver a conversa ao bot
+// automaticamente, que foi a decisão do Alfredo em 14/11.
+const esperaMinutos = (conv: WhatsAppConversation): number | null => {
+  const ref = conv.last_inbound_at || conv.last_message_at
+  if (!ref) return null
+  const t = new Date(ref).getTime()
+  if (isNaN(t)) return null
+  const min = Math.floor((Date.now() - t) / 60000)
+  return min < 0 ? 0 : min
+}
+
+const formatarEspera = (min: number): string => {
+  if (min < 1) return 'agora'
+  if (min < 60) return `${min} min`
+  const horas = Math.floor(min / 60)
+  if (horas < 24) return `${horas}h${min % 60 ? ` ${min % 60}min` : ''}`
+  const dias = Math.floor(horas / 24)
+  return `${dias}d${horas % 24 ? ` ${horas % 24}h` : ''}`
+}
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
 export const WhatsAppSimulator: React.FC = () => {
   const { team, user } = useAuth()
   const { toast } = useToast()
@@ -1009,6 +1042,10 @@ export const WhatsAppSimulator: React.FC = () => {
               filteredConversations.map((conv) => {
                 const isSelected = selectedConv?.id === conv.id
                 const isHuman = conv.status === 'human_takeover'
+                // Só conta espera quando é humano quem precisa agir: no bot
+                // ativo a resposta é automática e o número não quer dizer nada.
+                const esperando = isHuman ? esperaMinutos(conv) : null
+                const urgencia = urgenciaDaEspera(esperando)
                 const attendant = getAttendantName(conv)
                 const chips = getConversationChips(conv)
                 const initials = getInitials(conv.family_name || 'Família')
@@ -1020,7 +1057,11 @@ export const WhatsAppSimulator: React.FC = () => {
                     className={`p-3.5 cursor-pointer transition-colors flex items-start gap-3 select-none ${
                       isSelected
                         ? 'bg-teal-50/60 border-l-4 border-teal-600'
-                        : 'hover:bg-slate-50 border-l-4 border-transparent'
+                        : urgencia === 'critico'
+                          ? 'bg-rose-50/50 hover:bg-rose-50 border-l-4 border-rose-500'
+                          : urgencia === 'atencao'
+                            ? 'bg-amber-50/40 hover:bg-amber-50 border-l-4 border-amber-400'
+                            : 'hover:bg-slate-50 border-l-4 border-transparent'
                     }`}
                   >
                     {/* Avatar with Teal Gradient + WhatsApp tiny badge */}
@@ -1071,6 +1112,29 @@ export const WhatsAppSimulator: React.FC = () => {
                           </span>
                         )}
                       </div>
+
+                      {/* Aviso de espera: a família falou e ninguém respondeu.
+                          É o que faltava para a conversa parada não passar
+                          invisível — o bot fica calado por desenho. */}
+                      {esperando !== null && (
+                        <div
+                          className={`mt-1.5 flex items-center gap-1 text-[10px] font-semibold ${
+                            urgencia === 'critico'
+                              ? 'text-rose-700'
+                              : urgencia === 'atencao'
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
+                          }`}
+                          title="Tempo desde a última mensagem da família sem resposta da equipe"
+                        >
+                          <Clock className="w-3 h-3" />
+                          <span>
+                            {esperando < 1
+                              ? 'Esperando resposta agora'
+                              : `Esperando há ${formatarEspera(esperando)}`}
+                          </span>
+                        </div>
+                      )}
 
                       {/* Footer: Attendant Name */}
                       <div className="mt-2 pt-1 border-t border-[#E5E9F0]/60 flex items-center justify-between text-[10px] text-slate-400">
@@ -1244,6 +1308,34 @@ export const WhatsAppSimulator: React.FC = () => {
                 >
                   {/* Messages Flow Area */}
                   <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 min-h-0">
+                    {/* Faixa de espera dentro da conversa: quem abre a conversa
+                        precisa saber que a família está esperando, não só quem
+                        olha a lista. */}
+                    {selectedConv.status === 'human_takeover' &&
+                      (() => {
+                        const min = esperaMinutos(selectedConv)
+                        if (min === null) return null
+                        const urg = urgenciaDaEspera(min)
+                        return (
+                          <div
+                            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-medium ${
+                              urg === 'critico'
+                                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                : urg === 'atencao'
+                                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              Esta conversa está com a equipe — o agente não responde aqui.{' '}
+                              {min < 1
+                                ? 'A família acabou de escrever.'
+                                : `A família espera resposta há ${formatarEspera(min)}.`}
+                            </span>
+                          </div>
+                        )
+                      })()}
                     {messages.length === 0 ? (
                       <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400 space-y-3">
                         <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center border border-[#c7ede6]">
