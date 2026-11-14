@@ -425,13 +425,30 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       } catch (_) {}
     }
 
-    // A família está perguntando valor?
-    const pedePreco =
-      /(quanto|qual|qto|valor|valores|preco|preço|mensalidade|mensalidades|custa|custaria|investimento|quanto fica|quanto sai|tabela)/.test(
+    // -------------------------------------------------------------------
+    // A família está pedindo PREÇO? (e não qualquer outra pergunta)
+    //
+    // O regex anterior tinha `quanto` e `qual` soltos, então "atendem bebê a
+    // partir de quantos anos?", "qual a data de nascimento?" e "quantos alunos
+    // por turma?" contavam como pedido de valor. Isso inflava price_asks e
+    // liberava a tabela de preços sem a família ter perguntado nada — foi o
+    // caso real da Vanessa em 14/11/2026.
+    //
+    // Agora o pedido precisa de uma expressão de dinheiro de verdade.
+    // -------------------------------------------------------------------
+    const PEDE_PRECO =
+      /(quanto\s+(custa|custam|custaria|custariam|fica|ficam|sai|sairia|e\s+o\s+valor|eh\s+o\s+valor|é\s+o\s+valor)|qual\s+(e\s+|é\s+)?(o\s+)?(valor|preco|preço|mensalidade|investimento|tabela)|(valor|valores|preco|preço|preços|mensalidade|mensalidades|investimento|tabela)\s*(d[ao]s?\s*)?(mensalidade|escola|matricula|matrícula|mensal)?|(quanto|qto)\s*(e\s+|é\s+)?(a\s+|o\s+)?(mensalidade|matricula|matrícula|anuidade)|tabela\s+de\s+precos|tabela\s+de\s+preços|quanto\s+vai\s+ficar|quanto\s+ficaria)/
+    const pedePreco = PEDE_PRECO.test(lower.replace(/\s+/g, ' '))
+
+    // Pergunta de ELEGIBILIDADE, não de dinheiro: "a partir de quantos anos?",
+    // "aceitam de 1 ano?", "qual a idade mínima?". Aqui o bot responde a idade
+    // e JÁ convida para a visita — sem falar de valor.
+    const perguntaIdade =
+      /(a\s+partir\s+de\s+quantos|quantos\s+anos|qual\s+a\s+idade|idade\s+minima|idade\s+mínima|aceita\w*\s+(bebe|bebê|crianca|criança)\s+de|atende\w*\s+(bebe|bebê|crianca|criança)\s+de)/.test(
         lower,
       )
 
-    // Conta o pedido; 1ª vez apresenta, 2ª vez informa
+    // Conta o pedido — só conta pedido de preço de verdade
     if (pedePreco) priceAsks = priceAsks + 1
 
     // Já houve apresentação nesta conversa?
@@ -469,7 +486,21 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
     }
 
-    const podeInformarPreco = visitaAgendada || priceAsks >= 2 || viuValorAntes
+    // -------------------------------------------------------------------
+    // Quando o bot PODE falar de dinheiro
+    //
+    // Ordem da direção da escola: primeiro a família conhece a proposta
+    // pedagógica e a visita; o valor vem depois. Critério objetivo:
+    //   1. visita agendada de fato (dia + horário); ou
+    //   2. o convite da visita já foi enviado E a família insistiu de novo
+    //      (3º pedido em diante, não o 2º); ou
+    //   3. a conversa já mostrou números antes — não se esconde o que já foi dito.
+    // Ter recebido a apresentação ou o vídeo NÃO libera o preço.
+    // -------------------------------------------------------------------
+    const jaConvidouVisita =
+      visitaOfertada || etapa === 'visita_ofertada' || etapa === 'visita_agendada'
+    const podeInformarPreco =
+      visitaAgendada || (jaConvidouVisita && priceAsks >= 3) || viuValorAntes
 
     // Rematrícula: a família já é da casa. NÃO convidar para visita nem
     // perguntar se quer conhecer a escola — ela já conhece.
@@ -740,8 +771,23 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           'Se a familia perguntou o preco, diga apenas que na visita a secretaria apresenta as condicoes com calma e que voce ja vai adiantar tudo o que ela precisa saber.'
       } else if (pedePreco && podeInformarPreco) {
         regraPreco =
-          '\n\nATENCAO: a familia ja recebeu o convite da visita. Agora SIM informe o valor, ' +
-          'seguindo a tabela e o padrao de simulacao, com o aviso de IA.'
+          '\n\nATENCAO: a familia ja recebeu o convite da visita e insistiu no valor. Agora informe o valor, ' +
+          'seguindo a tabela e o padrao de simulacao, com o aviso de IA. ' +
+          'Depois do valor, retome o convite da visita — o valor nao substitui a visita.'
+      } else if (perguntaIdade && !podeInformarPreco) {
+        regraPreco =
+          '\n\nPERGUNTA DE IDADE (nao e pergunta de preco): responda a partir de qual idade a escola atende ' +
+          '(1 ano completo) em UMA linha, confirme que ha turma para a idade que a familia citou ' +
+          'e JA convide para a visita na mesma mensagem, com o link da agenda. ' +
+          'E PROIBIDO escrever qualquer valor, R$ ou percentual nesta resposta. ' +
+          'Em vez do preco, diga que na visita a secretaria mostra as condicoes com calma.'
+      }
+
+      // O valor nunca abre a conversa.
+      if (!podeInformarPreco) {
+        regraPreco +=
+          '\n\nVALOR NAO ABRE CONVERSA: nenhuma mensagem traz preco, mensalidade, R$ ou percentual de ' +
+          'desconto enquanto a visita nao estiver agendada. Primeiro a proposta pedagogica e a visita.'
       }
 
       // Rematrícula: nada de vídeo, nada de convite para visita.
