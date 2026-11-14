@@ -222,6 +222,22 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
   for (let i = 0; i < deals.length; i++) {
     const d = deals[i]
 
+    // NUNCA mandar mensagem para registro de demonstração ou teste.
+    // O cron varre TODA visita agendada da base; sem este corte, um registro
+    // [DEMO]/[TESTE] com data no passado recebia mensagem de verdade no
+    // WhatsApp — e alguns desses telefones são números reais de terceiros.
+    const titulo = (d.getString('title') || '').toUpperCase()
+    const marcas = (d.getString('notes') || '').toUpperCase()
+    if (
+      titulo.indexOf('[DEMO]') !== -1 ||
+      titulo.indexOf('[TESTE]') !== -1 ||
+      titulo.indexOf('DEMO') === 0 ||
+      marcas.indexOf('[DEMO]') !== -1 ||
+      marcas.indexOf('TESTE AUTOMATIZADO') !== -1
+    ) {
+      continue
+    }
+
     let vd = null
     try {
       vd = d.getDateTime('visit_date')
