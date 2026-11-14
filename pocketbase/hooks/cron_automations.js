@@ -28,6 +28,17 @@ cronAdd('automation_followups', '0 * * * *', () => {
     const teams = $app.findRecordsByFilter('teams', 'automations_enabled = true', '', 50, 0)
     const now = new Date()
 
+    // Rastro de execução.
+    //
+    // O cron quebrou duas vezes (filtro inválido) e a única forma de saber foi
+    // abrir o log horas depois — o serviço reportava "ok" enquanto não fazia
+    // nada. Estas linhas dão a prova de que ele rodou, achou candidatos e se
+    // enviou ou não. Log curto: o painel de logs tem limite de tamanho.
+    let totalParados = 0
+    let totalEnviados = 0
+    let totalSemTelefone = 0
+    let totalErroFiltro = 0
+
     // Credenciais da Meta lidas uma vez por execução.
     let wppToken = ''
     let wppPhoneId = ''
@@ -141,13 +152,28 @@ cronAdd('automation_followups', '0 * * * *', () => {
         //
         // Etapa final já foi excluída acima (`is_closed = false` em
         // pipeline_stages), então todo negócio aqui está em andamento.
-        const deals = $app.findRecordsByFilter(
-          'deals',
-          `team = '${team.id}' && stage = '${stage.id}' && last_activity_at < '${cutoffIso}'`,
-          '',
-          100,
-          0,
-        )
+        let deals = []
+        try {
+          deals = $app.findRecordsByFilter(
+            'deals',
+            `team = '${team.id}' && stage = '${stage.id}' && last_activity_at < '${cutoffIso}'`,
+            '',
+            100,
+            0,
+          )
+        } catch (errFiltro) {
+          // Filtro inválido NÃO pode derrubar o cron inteiro: antes uma etapa
+          // com problema impedia o trabalho de todas as outras.
+          totalErroFiltro++
+          console.log(
+            'cron follow-up: filtro falhou na etapa ' +
+              stage.getString('name') +
+              ' — ' +
+              errFiltro.message,
+          )
+          continue
+        }
+        totalParados += deals.length
 
         for (let d = 0; d < deals.length; d++) {
           const deal = deals[d]
@@ -234,9 +260,7 @@ cronAdd('automation_followups', '0 * * * *', () => {
 
           const telefone = normalizarTel(deal.getString('contact_phone'))
           if (!telefone) {
-            console.log(
-              'cron follow-up: negócio ' + deal.id + ' sem telefone — família não avisada',
-            )
+            totalSemTelefone++
             continue
           }
           if (!wppToken || !wppPhoneId) {
@@ -300,6 +324,7 @@ cronAdd('automation_followups', '0 * * * *', () => {
 
           if (sucesso) {
             enviadosNestaExecucao++
+            totalEnviados++
             try {
               deal.set('followup_sent_at', new Date().toISOString())
               deal.set(
@@ -358,6 +383,16 @@ cronAdd('automation_followups', '0 * * * *', () => {
         }
       }
     }
+    console.log(
+      'cron follow-up: ' +
+        totalParados +
+        ' negócio(s) parados, ' +
+        totalEnviados +
+        ' mensagem(ns) enviada(s), ' +
+        totalSemTelefone +
+        ' sem telefone' +
+        (totalErroFiltro > 0 ? ', ' + totalErroFiltro + ' etapa(s) com filtro inválido' : ''),
+    )
   } catch (err) {
     console.error('Error in automation_followups cron:', err)
   }
