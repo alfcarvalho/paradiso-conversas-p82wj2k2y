@@ -215,7 +215,10 @@ export const Automations: React.FC = () => {
     if (!team?.id || !testTriggerConfig) return
     setTestingTrigger(true)
     try {
-      await automationsService.testTrigger({
+      // A resposta diz o que REALMENTE aconteceu. Antes a tela afirmava
+      // "executado com sucesso" sempre, mesmo quando nenhuma mensagem saía —
+      // era o mesmo defeito do log, na interface.
+      const resultado: any = await automationsService.testTrigger({
         team_id: team.id,
         trigger_key: testTriggerConfig.trigger_key,
         deal_id: deals.length > 0 ? deals[0].id : null,
@@ -224,10 +227,26 @@ export const Automations: React.FC = () => {
         channel: testChannel,
       })
 
-      toast({
-        title: 'Disparo de teste realizado!',
-        description: `Gatilho executado com sucesso no canal ${testChannel.toUpperCase()}.`,
-      })
+      if (resultado?.status === 'enviado') {
+        toast({
+          title: 'Mensagem enviada de verdade',
+          description: `A Meta aceitou o envio para ${testRecipientContact}. Confira no WhatsApp do destinatário.`,
+        })
+      } else if (resultado?.status === 'falhou') {
+        toast({
+          variant: 'destructive',
+          title: 'Não foi enviado',
+          description:
+            resultado?.detalhe || 'A Meta recusou o envio. O motivo ficou registrado no histórico.',
+        })
+      } else {
+        toast({
+          title: 'Teste simulado — nada foi enviado',
+          description:
+            resultado?.detalhe ||
+            'Nenhuma mensagem saiu. O texto abaixo é só a prévia da automação.',
+        })
+      }
 
       setTestModalOpen(false)
       loadData()
@@ -713,8 +732,12 @@ export const Automations: React.FC = () => {
                       >
                         {lg.status === 'enviado' && <CheckCircle2 className="w-3.5 h-3.5" />}
                         {lg.status === 'falhou' && <AlertCircle className="w-3.5 h-3.5" />}
-                        {lg.status === 'pendente' && <Clock className="w-3.5 h-3.5" />}
-                        <span className="capitalize">{lg.status}</span>
+                        {(lg.status === 'pendente' || lg.status === 'simulado') && (
+                          <Clock className="w-3.5 h-3.5" />
+                        )}
+                        <span className="capitalize">
+                          {lg.status === 'simulado' ? 'Simulado (nada enviado)' : lg.status}
+                        </span>
                       </span>
                     </TableCell>
                     <TableCell className="py-3 text-xs text-slate-500">
