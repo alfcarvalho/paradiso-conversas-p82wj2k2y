@@ -31,6 +31,7 @@ import {
   calculateGradeFromDob,
   validateStudentGradeDob,
 } from '@/types/crm'
+import { GradePicker } from '@/components/GradePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -543,19 +544,14 @@ export const Students: React.FC = () => {
 
           {/* Grade filter */}
           <div>
-            <Select value={filterGrade} onValueChange={setFilterGrade}>
-              <SelectTrigger className="h-9 text-xs bg-slate-50">
-                <SelectValue placeholder="Série / Ano" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as Séries</SelectItem>
-                {(grades.length > 0 ? grades.map((g) => g.name) : SCHOOL_GRADES).map((gr) => (
-                  <SelectItem key={gr} value={gr}>
-                    {gr}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <GradePicker
+              value={filterGrade === 'all' ? '' : filterGrade}
+              onChange={(v) => setFilterGrade(v || 'all')}
+              grades={grades}
+              permitirVazio
+              placeholder="Série / Ano"
+              triggerClassName="h-9 bg-slate-50"
+            />
           </div>
 
           {/* Shift filter */}
@@ -820,20 +816,12 @@ export const Students: React.FC = () => {
                   <div className="space-y-3 pt-1">
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold text-slate-700">Série</Label>
-                      <Select value={editGrade} onValueChange={setEditGrade}>
-                        <SelectTrigger className="h-8 text-xs bg-white">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-56">
-                          {(grades.length > 0 ? grades.map((g) => g.name) : SCHOOL_GRADES).map(
-                            (gr) => (
-                              <SelectItem key={gr} value={gr}>
-                                {gr}
-                              </SelectItem>
-                            ),
-                          )}
-                        </SelectContent>
-                      </Select>
+                      <GradePicker
+                        value={editGrade}
+                        onChange={setEditGrade}
+                        grades={grades}
+                        triggerClassName="h-8 bg-white"
+                      />
                     </div>
 
                     {/* Alerta de divergência de série na edição */}
@@ -1054,18 +1042,13 @@ export const Students: React.FC = () => {
 
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">Série</Label>
-                <Select value={newGrade} onValueChange={setNewGrade}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-56">
-                    {(grades.length > 0 ? grades.map((g) => g.name) : SCHOOL_GRADES).map((gr) => (
-                      <SelectItem key={gr} value={gr}>
-                        {gr}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <GradePicker
+                  value={newGrade}
+                  onChange={setNewGrade}
+                  grades={grades}
+                  sugerida={calculateGradeFromDob(newDob, newYear, grades) || undefined}
+                  triggerClassName="h-9"
+                />
               </div>
             </div>
 

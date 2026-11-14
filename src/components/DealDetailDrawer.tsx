@@ -41,6 +41,7 @@ import {
   whatsappOfficialService,
 } from '@/services/crm'
 import { formatDateBR, getInitials, formatRelativeTimeBR } from '@/lib/formatters'
+import { GradePicker } from '@/components/GradePicker'
 import {
   SCHOOL_GRADES,
   LEAD_ORIGIN_LABELS,
@@ -601,18 +602,12 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
 
                     <div className="space-y-1">
                       <Label className="text-xs text-slate-600 font-normal">Série Letiva</Label>
-                      <Select value={grade} onValueChange={setGrade}>
-                        <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
-                          <SelectValue placeholder="Selecione a série" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-56">
-                          {SCHOOL_GRADES.map((g) => (
-                            <SelectItem key={g} value={g}>
-                              {g}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <GradePicker
+                        value={grade}
+                        onChange={setGrade}
+                        placeholder="Selecione a série"
+                        triggerClassName="h-8 border-[#E5E9F0] rounded-lg"
+                      />
                     </div>
 
                     <div className="space-y-1">

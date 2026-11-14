@@ -53,6 +53,7 @@ import type {
   SchoolGrade,
 } from '@/types/crm'
 import { TagChip, type ChipVariant } from '@/components/TagChip'
+import { GradePicker } from '@/components/GradePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -962,25 +963,15 @@ export const WhatsAppSimulator: React.FC = () => {
             {/* Filter Dropdowns row (Setores / Canais / Séries / Atendentes) */}
             <div className="flex items-center gap-2">
               {/* Série / Etapa */}
-              <Select value={selectedGradeFilter} onValueChange={setSelectedGradeFilter}>
-                <SelectTrigger className="h-7 text-[11px] bg-white border-[#E5E9F0] rounded-md px-2 flex-1 font-medium text-slate-600">
-                  <SelectValue placeholder="Série / Turno" />
-                </SelectTrigger>
-                <SelectContent className="max-h-56">
-                  <SelectItem value="all">Todas as Séries</SelectItem>
-                  {grades.length > 0
-                    ? grades.map((g) => (
-                        <SelectItem key={g.id} value={g.name}>
-                          {g.name}
-                        </SelectItem>
-                      ))
-                    : SCHOOL_GRADES.map((g) => (
-                        <SelectItem key={g} value={g}>
-                          {g}
-                        </SelectItem>
-                      ))}
-                </SelectContent>
-              </Select>
+              <GradePicker
+                value={selectedGradeFilter === 'all' ? '' : selectedGradeFilter}
+                onChange={(v) => setSelectedGradeFilter(v || 'all')}
+                grades={grades}
+                permitirVazio
+                placeholder="Série / Turno"
+                className="flex-1"
+                triggerClassName="h-7 text-[11px] bg-white border-[#E5E9F0] rounded-md px-2 font-medium text-slate-600"
+              />
 
               {/* Atendente responsável */}
               <Select value={selectedAttendantFilter} onValueChange={setSelectedAttendantFilter}>
@@ -1592,18 +1583,13 @@ export const WhatsAppSimulator: React.FC = () => {
 
                         <div className="space-y-1">
                           <Label className="text-xs text-slate-600 font-normal">Série Letiva</Label>
-                          <Select value={dealGrade} onValueChange={setDealGrade}>
-                            <SelectTrigger className="h-8 text-xs border-[#E5E9F0] rounded-lg">
-                              <SelectValue placeholder="Selecione a série" />
-                            </SelectTrigger>
-                            <SelectContent className="max-h-56">
-                              {SCHOOL_GRADES.map((g) => (
-                                <SelectItem key={g} value={g}>
-                                  {g}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <GradePicker
+                            value={dealGrade}
+                            onChange={setDealGrade}
+                            grades={grades}
+                            placeholder="Selecione a série"
+                            triggerClassName="h-8 border-[#E5E9F0] rounded-lg"
+                          />
                         </div>
 
                         <div className="space-y-1">

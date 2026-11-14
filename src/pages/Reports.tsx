@@ -20,6 +20,7 @@ import { useAuth } from '@/context/AuthContext'
 import { dealService, stageService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
 import { SCHOOL_GRADES, LEAD_ORIGIN_LABELS, type Deal, type PipelineStage } from '@/types/crm'
+import { GradePicker } from '@/components/GradePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -359,21 +360,15 @@ export const Reports: React.FC = () => {
               <SelectItem value="year">Ano Atual</SelectItem>
             </SelectContent>
           </Select>
-
           {/* Grade filter */}
-          <Select value={selectedGrade} onValueChange={setSelectedGrade}>
-            <SelectTrigger className="h-9 text-xs bg-slate-50 w-40">
-              <SelectValue placeholder="Todas as Séries" />
-            </SelectTrigger>
-            <SelectContent className="max-h-56">
-              <SelectItem value="all">Todas as Séries</SelectItem>
-              {SCHOOL_GRADES.map((g) => (
-                <SelectItem key={g} value={g}>
-                  {g}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <GradePicker
+            value={selectedGrade === 'all' ? '' : selectedGrade}
+            onChange={(v) => setSelectedGrade(v || 'all')}
+            permitirVazio
+            placeholder="Todas as Séries"
+            className="w-40"
+            triggerClassName="h-9 bg-slate-50"
+          />{' '}
         </div>
       </div>
 
