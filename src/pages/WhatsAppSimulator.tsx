@@ -54,6 +54,7 @@ import type {
 } from '@/types/crm'
 import { TagChip, type ChipVariant } from '@/components/TagChip'
 import { GradePicker } from '@/components/GradePicker'
+import { useRealtime } from '@/hooks/use-realtime'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -246,6 +247,64 @@ export const WhatsAppSimulator: React.FC = () => {
 
   useEffect(() => {
     loadInitialData()
+  }, [team?.id])
+
+  // ---------------------------------------------------------------------
+  // Atualização ao vivo da caixa de entrada.
+  //
+  // ACHADO (14/11/2026): a Caixa de Conversas carregava UMA VEZ, ao abrir a
+  // tela. Mensagem nova de família entrava no banco, o bot respondia, e a
+  // lista continuava igual até alguém recarregar a página. O Alfredo via o
+  // CRM "sem mensagens" com tráfego alto — de fato a mensagem existia, mas a
+  // tela não tinha como saber.
+  //
+  // Escuta a coleção e recarrega. O atraso de 800ms agrupa as várias
+  // gravações que uma única mensagem provoca (conversa, lead, atividades),
+  // para não disparar quatro recarregamentos seguidos.
+  const recarregarTimer = useRef<number | null>(null)
+  useRealtime(
+    'whatsapp_conversations',
+    () => {
+      if (recarregarTimer.current) window.clearTimeout(recarregarTimer.current)
+      recarregarTimer.current = window.setTimeout(() => {
+        // Recarrega só as conversas: é o que mudou. Não mexe no lead em edição.
+        if (!team?.id) return
+        whatsappService
+          .getConversationsByTeam(team.id)
+          .then((convs) => {
+            setConversations(convs)
+            setSelectedConv((atual) => {
+              if (!atual) return convs.length > 0 ? convs[0] : null
+              const novo = convs.find((c) => c.id === atual.id)
+              if (novo) setMessages(novo.messages_history || [])
+              return novo || atual
+            })
+          })
+          .catch(() => {})
+      }, 800)
+    },
+    Boolean(team?.id),
+  )
+
+  // Rede de segurança: se a plataforma não entregar o evento (aba em segundo
+  // plano, conexão caída), atualiza a cada 30s. Barato: uma consulta.
+  useEffect(() => {
+    if (!team?.id) return
+    const t = window.setInterval(() => {
+      whatsappService
+        .getConversationsByTeam(team.id)
+        .then((convs) => {
+          setConversations(convs)
+          setSelectedConv((atual) => {
+            if (!atual) return convs.length > 0 ? convs[0] : null
+            const novo = convs.find((c) => c.id === atual.id)
+            if (novo) setMessages(novo.messages_history || [])
+            return novo || atual
+          })
+        })
+        .catch(() => {})
+    }, 30000)
+    return () => window.clearInterval(t)
   }, [team?.id])
 
   // Helper to find associated deal for a conversation
