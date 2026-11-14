@@ -132,9 +132,14 @@ cronAdd('automation_followups', '0 * * * *', () => {
 
         // Inclui quem NUNCA teve atividade: o campo vazio é comparado pela
         // data de criação do negócio.
+        //
+        // ARMADILHA: `is_closed` NÃO existe em `deals` — ele mora na etapa.
+        // O filtro abaixo é montado só com campos do próprio negócio. Etapa
+        // final já foi excluída acima (`is_closed = false` em pipeline_stages),
+        // então todo negócio aqui está em andamento por construção.
         const deals = $app.findRecordsByFilter(
           'deals',
-          `team = '${team.id}' && stage = '${stage.id}' && is_closed = false && (last_activity_at < '${cutoffIso}' || (last_activity_at = null && created < '${cutoffIso}'))`,
+          `team = '${team.id}' && stage = '${stage.id}' && (last_activity_at < '${cutoffIso}' || (last_activity_at = null && created < '${cutoffIso}'))`,
           '',
           100,
           0,
