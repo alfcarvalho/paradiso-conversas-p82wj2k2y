@@ -61,11 +61,17 @@ routerAdd(
         })
       }
 
-      // Telefone FIXO de preview. Nunca é de uma família: qualquer dígito
-      // diferente criaria conversa e lead de verdade. O sufixo 0000 não é
-      // número válido no Brasil, então nem se alguém esquecer o send:false
-      // uma mensagem sai para alguém.
-      const telefonePreview = '5561000000000'
+      // Telefone FIXO de preview. Nunca é de uma família: o corpo termina em
+      // zeros, que não formam número válido — nem se alguém esquecer o
+      // send:false sai mensagem para alguém.
+      //
+      // O DDD é parametrizável (`ddd`, 2 dígitos) porque o bot responde
+      // diferente para família de fora do DF. Sem isso não dá para testar a
+      // regra de localização: o padrão "5561..." caía justamente no DDD 61 e
+      // o teste passava sem exercitar o caso.
+      const dddPedido = ('' + (body.ddd || '')).replace(/\D/g, '')
+      const dddPreview = dddPedido.length === 2 ? dddPedido : '61'
+      const telefonePreview = '55' + dddPreview + '000000000'
 
       const res = $http.send({
         url:
