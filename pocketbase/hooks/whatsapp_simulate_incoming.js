@@ -1030,8 +1030,11 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       // Ordem importa: só mexe se a mensagem realmente afirma vaga.
       // ---------------------------------------------------------------
       try {
+        // Cobre também a forma no plural e com sujeito oculto ("temos vaga",
+        // "há vagas", "sobrou horário") — a primeira versão deixava passar
+        // "Temos vaga na quinta de manhã, quer que eu reserve?".
         const afirmaVaga =
-          /(esta|está|ta|tá)\s+(disponivel|disponível|livre|vaga|aberto|aberta)|(tem|há|ha)\s+(vaga|horario|horário|disponibilidade)|posso\s+confirmar|confirma(r|do)?\s+(a\s+)?(sua\s+)?visita|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado)/i
+          /(esta|está|ta|tá|estao|estão|temos|tenho|sobrou|sobraram)\s+(disponivel|disponível|disponiveis|disponíveis|livre|livres|vaga|vagas|aberto|aberta|horario|horário|horarios|horários)|(tem|há|ha|existe|existem)\s+(vaga|vagas|horario|horário|horarios|horários|disponibilidade)|posso\s+confirmar|confirma(r|do)?\s+(a\s+)?(sua\s+)?visita|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado|ar)|garanto\s+(a\s+)?vaga/i
         if (afirmaVaga.test(reply)) {
           // Troca a frase que promete vaga por um encaminhamento honesto.
           const frases = reply.split(/(?<=[.!?\n])/)
