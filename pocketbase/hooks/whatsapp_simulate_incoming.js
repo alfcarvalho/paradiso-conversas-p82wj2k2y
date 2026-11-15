@@ -99,6 +99,33 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     const nowBr = new Date().toLocaleDateString('pt-BR')
 
     // -------------------------------------------------------------------
+    // DE ONDE A FAMÍLIA FALA
+    //
+    // PEDIDO DO ALFREDO (14/11/2026): "quando for de outro estado, pergunta se
+    // o interesse é na escola localizada no Guará".
+    //
+    // Por que importa: a escola tem UMA sede, no Guará II. Família de fora do
+    // DF que chega pelo site ou por anúncio costuma estar procurando algo
+    // perto de casa — ou confundiu com outra unidade. Sem essa pergunta o bot
+    // convida para uma visita presencial que não vai acontecer, e a secretaria
+    // gasta tempo com quem não tem como matricular.
+    //
+    // O DDD 61 cobre DF e Entorno (Águas Lindas, Valparaíso, Cidade Ocidental,
+    // Luziânia, Formosa, Planaltina de Goiás). Quem está no Entorno CONSEGUE
+    // vir para o Guará, então NÃO entra na pergunta.
+    //
+    // É uma PERGUNTA, nunca uma recusa: a família "de fora" pode ter acabado
+    // de se mudar, ter parentes aqui ou querer a escola assim mesmo. O bot não
+    // decide pelo cliente.
+    // -------------------------------------------------------------------
+    let dddFamilia = ''
+    try {
+      const soNum = ('' + e164).replace(/\D/g, '')
+      if (soNum.indexOf('55') === 0 && soNum.length >= 12) dddFamilia = soNum.substring(2, 4)
+    } catch (_) {}
+    const foraDoDf = Boolean(dddFamilia) && dddFamilia !== '61'
+
+    // -------------------------------------------------------------------
     // 1. Configuração da equipe, agente e base de conhecimento
     // -------------------------------------------------------------------
     let teamName = 'Escola Paradiso'
@@ -785,6 +812,43 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
             : ' A visita ainda NAO foi convidada.')
       }
 
+      // A família já respondeu que quer a escola do Guará?
+      // Detecta pela própria conversa, para não virar um robô que repete a
+      // mesma pergunta a cada mensagem — o que é pior que não perguntar.
+      let jaFalouDeLocal = false
+      try {
+        for (let i = 0; i < history.length; i++) {
+          const h = history[i]
+          if (h && h.sender === 'family' && h.text) {
+            const tx = ('' + h.text).toLowerCase()
+            if (
+              /(guar[áa]|bras[íi]lia|distrito federal|\bdf\b|mudando|mudar para|vou me mudar|me mudei|morar em bras|estou no df|sou de bras)/.test(
+                tx,
+              )
+            ) {
+              jaFalouDeLocal = true
+              break
+            }
+          }
+        }
+      } catch (_) {}
+
+      // Regra de localização: precede o convite da visita quando a família
+      // fala de outro DDD. Sem isso o bot convida para o Guará uma família do
+      // Rio ou de Goiânia e a conversa morre ali.
+      let regraLocal = ''
+      if (foraDoDf && !jaFalouDeLocal) {
+        regraLocal =
+          '\n\nATENCAO A LOCALIZACAO: o telefone desta familia e do DDD ' +
+          dddFamilia +
+          ', ou seja, de FORA do Distrito Federal. A escola tem UMA unidade, no Guara II (Brasilia-DF). ' +
+          '\nANTES de convidar para a visita presencial, pergunte em UMA linha se o interesse e mesmo na escola do Guara II, DF. ' +
+          '\nExemplo de como perguntar: "Só confirmando: o seu interesse é na nossa escola no Guará II, aqui no Distrito Federal?" ' +
+          '\nNAO presuma que a familia nao pode vir. Pode ser que esteja se mudando, tenha parentes aqui ou queira a escola mesmo de longe. ' +
+          '\nSe a familia ja confirmou que quer a escola do Guara, ou se ela mesma falou que vai se mudar para Brasilia, NAO pergunte de novo: siga a conversa normalmente. ' +
+          '\nNAO diga que a escola "nao atende" esse estado e NAO recuse a familia.'
+      }
+
       let regraPreco = ''
       if (pedePreco && !podeInformarPreco) {
         regraPreco =
@@ -891,6 +955,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         (allQa ? '\n\nOUTRAS PERGUNTAS FREQUENTES:\n' + allQa : '') +
         '\n\n' +
         estadoJornada +
+        regraLocal +
         regraPreco +
         regraVideo +
         regraVisita +
@@ -1031,6 +1096,36 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           /visita|agendar|conhecer/i.test(reply)
         ) {
           reply = reply.trim() + '\n\nEscolha o melhor horário direto na agenda: ' + VISITA_URL
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // TRAVA DE LOCALIZAÇÃO
+      //
+      // Instrução no prompt a IA cumpre quase sempre, mas "quase" não serve
+      // quando custa conversa: se a família é de outro estado e a resposta já
+      // empurra o link da visita sem confirmar que é o Guará, a dúvida fica no
+      // ar e ela simplesmente não responde.
+      //
+      // Aqui a pergunta é INSERIDA na resposta, uma única vez, quando ainda
+      // não foi feita. Não reescreve o resto da mensagem: acrescenta.
+      // ---------------------------------------------------------------
+      if (foraDoDf && !jaFalouDeLocal) {
+        try {
+          const jaPerguntou =
+            /(guar[áa]|bras[íi]lia|distrito federal)/i.test(reply) &&
+            /\?/.test(reply) &&
+            /(interesse|confirma|mesmo|é essa|seria essa|se refere|se refere|qual escola|unidade)/i.test(
+              reply,
+            )
+          if (!jaPerguntou) {
+            reply =
+              reply.trim() +
+              '\n\nSó confirmando: o seu interesse é na nossa escola no Guará II, aqui no Distrito Federal?' +
+              ''
+          }
+        } catch (errLocal) {
+          console.log('trava de localização: ' + errLocal.message)
         }
       }
 
