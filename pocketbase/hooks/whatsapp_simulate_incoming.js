@@ -57,8 +57,23 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     const sendWhatsapp = body.send === true || (body.send !== false && body.simulate_send === true)
     let familyName = (body.family_name || '').trim()
 
+    // MODO PREVIEW (rota /backend/v1/whatsapp/bot-preview)
+    //
+    // Gera a resposta com as mesmas regras e travas, mas NÃO grava conversa,
+    // NÃO cria lead, NÃO mexe na jornada e NÃO envia nada. Serve para testar o
+    // comportamento do bot sem sujar o CRM e sem incomodar família.
+    //
+    // A trava de verdade é aqui no motor, e não só em quem chama: se alguém
+    // mandar send:true junto de preview:true, o preview vence.
+    const ehPreview = body.preview === true
+    if (ehPreview && (!teamId || !message)) {
+      return e.badRequestError('team_id e message são obrigatórios')
+    }
+
     if (!teamId || !phoneNumber || !message) {
-      return e.badRequestError('team_id, phone_number e message são obrigatórios')
+      if (!ehPreview) {
+        return e.badRequestError('team_id, phone_number e message são obrigatórios')
+      }
     }
 
     // -------------------------------------------------------------------
@@ -1095,6 +1110,19 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // -------------------------------------------------------------------
     // 5. Grava o histórico
     // -------------------------------------------------------------------
+    // Preview para aqui: devolve a resposta sem tocar em nada.
+    if (ehPreview) {
+      return e.json(200, {
+        ok: true,
+        preview: true,
+        reply: reply,
+        journey_stage: 'preview',
+        handoff: Boolean(needsHandoff),
+        sent: false,
+        gravado: false,
+      })
+    }
+
     history.push({ sender: 'family', text: message, timestamp: nowIso })
     history.push({ sender: 'bot', text: reply, timestamp: new Date().toISOString() })
 
