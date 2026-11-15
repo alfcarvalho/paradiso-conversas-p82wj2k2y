@@ -838,10 +838,22 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           '\n\nNAO convide para visita e NAO pergunte se a familia quer conhecer a escola — ela ja conhece.'
       } else if (pedeAgendar) {
         // Pedido explícito: o link é a resposta principal da mensagem.
+        //
+        // ACONTECEU (14/11/2026, conversa de teste): a família escreveu "pode
+        // ser quinta às 14h?" e o bot respondeu "Quinta-feira às 14h está
+        // disponível. Posso confirmar sua visita para esse horário?". Era
+        // MENTIRA — ele não consulta agenda nenhuma — e pior: tomou para si a
+        // confirmação, que é da secretaria. Se a família acreditasse, apareceria
+        // na escola num horário que talvez não exista.
+        //
+        // A regra agora é explícita sobre isso, porque instrução vaga a IA
+        // contorna: ela cita o dia que a família propôs e inventa a vaga.
         regraVisita =
           '\n\nA FAMILIA QUER AGENDAR AGORA. Coloque o link ja nesta mensagem, em linha propria, e diga que ela escolhe o horario que ficar melhor: ' +
           VISITA_URL +
-          '\nNAO peca desculpas, NAO diga que vai verificar disponibilidade e NAO invente horario: a pagina mostra os horarios livres de verdade.'
+          '\nPROIBIDO ABSOLUTAMENTE: dizer que um dia/horario "esta disponivel", "tem vaga", "esta livre" ou "posso confirmar". Voce NAO tem a agenda. ' +
+          '\nSe a familia propuser um dia e horario, NAO confirme e NAO negue: diga apenas que a pagina mostra os horarios realmente livres e que, depois de escolher, a visita aparece na agenda da escola. ' +
+          '\nNAO peca desculpas e NAO diga que vai verificar disponibilidade.'
       } else if (ehLeadNovo) {
         // Lead novo: apresentacao + video + link, num texto so.
         regraVisita =
@@ -1007,6 +1019,43 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         }
       }
 
+      // ---------------------------------------------------------------
+      // TRAVA DE DISPONIBILIDADE
+      //
+      // O bloco acima remove "quinta às 14h" de frases sobre visita, mas deixa
+      // a AFIRMAÇÃO passar quando o horário aparece de outro jeito ("às 14h
+      // está disponível", "confirmo para quinta"). Foi exatamente o que
+      // aconteceu em 14/11 e a família quase ficou com uma visita fantasma.
+      //
+      // Ordem importa: só mexe se a mensagem realmente afirma vaga.
+      // ---------------------------------------------------------------
+      try {
+        const afirmaVaga =
+          /(esta|está|ta|tá)\s+(disponivel|disponível|livre|vaga|aberto|aberta)|(tem|há|ha)\s+(vaga|horario|horário|disponibilidade)|posso\s+confirmar|confirma(r|do)?\s+(a\s+)?(sua\s+)?visita|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado)/i
+        if (afirmaVaga.test(reply)) {
+          // Troca a frase que promete vaga por um encaminhamento honesto.
+          const frases = reply.split(/(?<=[.!?\n])/)
+          const trocadas = frases.map((f) => {
+            if (!afirmaVaga.test(f)) return f
+            // Frase que só fala do link não precisa de troca
+            if (f.indexOf(VISITA_URL) !== -1) return f
+            return ''
+          })
+          let nova = trocadas
+            .join('')
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+          const aviso = 'Quem mostra os horários livres é a agenda: ' + VISITA_URL
+          if (nova.length < 30) nova = aviso
+          else if (nova.indexOf(VISITA_URL) === -1) nova = nova + '\n\n' + aviso
+          reply = nova
+          console.log('trava de disponibilidade: afirmação de vaga removida')
+        }
+      } catch (errVaga) {
+        console.log('trava de disponibilidade: ' + errVaga.message)
+      }
+
       // Trava de segurança: se o preço ainda não podia ser informado,
       // remove qualquer valor em reais que a IA tenha escrito por conta própria.
       if (pedePreco && !podeInformarPreco) {
@@ -1104,8 +1153,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       else if (enviouVideoAgora || videoEnviado) novaEtapa = 'apresentado'
       else if (etapa === 'novo') novaEtapa = 'apresentado'
 
-      // Visita confirmada: a família disse dia e horário
-      if (diaDaSemana && horaCitada) novaEtapa = 'visita_agendada'
+      // A FAMÍLIA CITAR DIA E HORA NÃO É VISITA AGENDADA.
+      //
+      // Antes: `if (diaDaSemana && horaCitada) novaEtapa = 'visita_agendada'`.
+      // Bastava a família escrever "pode ser quinta às 14h?" para o CRM marcar
+      // a jornada como agendada — sem ninguém ter conferido vaga e sem a visita
+      // existir na agenda. A secretaria abria o funil, via "visita agendada" e
+      // não achava nada marcado.
+      //
+      // Quem marca visita agora é SÓ a página /visita/<slug>, que confere a
+      // grade e ocupa o horário. Aqui no chat o máximo é 'visita_ofertada'.
+      // A etapa 'visita_agendada' só permanece se já estava lá.
+      if (etapa === 'visita_agendada') novaEtapa = 'visita_agendada'
 
       conv.set('journey_stage', novaEtapa)
     } catch (errJourney) {
@@ -1181,6 +1240,61 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           dealId = novo.id
           conv.set('deal', dealId)
           $app.save(conv)
+
+          // -----------------------------------------------------------
+          // LEAD NOVO ENTRA MUDO NO CRM.
+          //
+          // O bot respondia a família e criava o lead, mas NINGUÉM na escola
+          // ficava sabendo. O único aviso que existia era o de "precisa de
+          // humano" (handoff), então um lead bem atendido pelo bot — que é o
+          // caso bom — passava despercebido até alguém abrir o funil por
+          // conta própria. Na prática: "não estamos recebendo lead nenhum",
+          // mesmo com lead chegando.
+          //
+          // Agora todo lead novo gera um aviso para a secretaria e a direção,
+          // com o nome, o primeiro interesse da família e o link para abrir a
+          // conversa.
+          // -----------------------------------------------------------
+          try {
+            const notifCol = $app.findCollectionByNameOrId('notifications')
+            const fila = []
+            try {
+              const vinculos = $app.findRecordsByFilter('team_members', 'team = {:t}', '', 100, 0, {
+                t: teamId,
+              })
+              for (let v = 0; v < vinculos.length; v++) {
+                const st = vinculos[v].getString('status')
+                if (st && st !== 'active') continue
+                const papel = vinculos[v].getString('role')
+                if (papel === 'admin' || papel === 'secretaria') {
+                  const uid = vinculos[v].getString('user')
+                  if (uid && fila.indexOf(uid) === -1) fila.push(uid)
+                }
+              }
+            } catch (errFila) {
+              console.log('bot: fila da secretaria para aviso de lead: ' + errFila.message)
+            }
+
+            const primeiroTexto = ('' + (body.message || '')).replace(/\s+/g, ' ').trim()
+            const resumo =
+              primeiroTexto.length > 120 ? primeiroTexto.substring(0, 120) + '…' : primeiroTexto
+
+            for (let f = 0; f < fila.length; f++) {
+              try {
+                const n = new Record(notifCol)
+                n.set('user', fila[f])
+                n.set('title', 'Lead novo no WhatsApp: ' + (familyName || 'sem nome'))
+                n.set('message', resumo || 'Família iniciou conversa no WhatsApp.')
+                n.set('link', '/whatsapp')
+                n.set('read', false)
+                $app.save(n)
+              } catch (_) {}
+            }
+            if (!fila.length)
+              console.log('bot: lead novo sem destinatário (time sem admin/secretaria)')
+          } catch (errAviso) {
+            console.log('bot: erro ao avisar lead novo: ' + errAviso.message)
+          }
         }
       } catch (errDeal) {
         console.log('bot: erro ao criar lead:', errDeal.message)
