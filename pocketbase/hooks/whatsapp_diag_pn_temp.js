@@ -80,6 +80,79 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
       out.conta_do_numero.dados = waba.corpo && waba.corpo.data ? waba.corpo.data : waba.corpo
     }
 
+    // O edge acima não existe na API. Para descobrir a conta de verdade,
+    // pedimos como CAMPO do número — e fazemos o mesmo com o número que o CRM
+    // já usa, porque saber se os dois estão na MESMA conta decide se o token
+    // atual serve para o número novo.
+    const porCampo = (id) =>
+      chamar('/' + id + '?fields=id,display_phone_number,whatsapp_business_account')
+
+    const comparar = {}
+    const alvoCampo = porCampo(pnid)
+    comparar.numero_novo = {
+      status: alvoCampo.status,
+      conta:
+        alvoCampo.corpo && alvoCampo.corpo.whatsapp_business_account
+          ? alvoCampo.corpo.whatsapp_business_account
+          : null,
+      erro: alvoCampo.corpo && alvoCampo.corpo.error ? alvoCampo.corpo.error.message : '',
+    }
+
+    let pnidFixo2 = ''
+    try {
+      pnidFixo2 = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+    } catch (_) {}
+    if (pnidFixo2) {
+      const fixoCampo = porCampo(pnidFixo2)
+      comparar.numero_atual_do_crm = {
+        status: fixoCampo.status,
+        conta:
+          fixoCampo.corpo && fixoCampo.corpo.whatsapp_business_account
+            ? fixoCampo.corpo.whatsapp_business_account
+            : null,
+        erro: fixoCampo.corpo && fixoCampo.corpo.error ? fixoCampo.corpo.error.message : '',
+      }
+    }
+
+    const contaNova =
+      comparar.numero_novo.conta && comparar.numero_novo.conta.id
+        ? comparar.numero_novo.conta.id
+        : ''
+    const contaAtual =
+      comparar.numero_atual_do_crm && comparar.numero_atual_do_crm.conta
+        ? comparar.numero_atual_do_crm.conta.id
+        : ''
+    comparar.mesma_conta_do_numero_atual = Boolean(
+      contaNova && contaAtual && contaNova === contaAtual,
+    )
+    out.comparacao_de_conta = comparar
+
+    // Na conta do número novo: o app assinado (é o que faz o webhook receber)
+    // e os números que ela tem.
+    if (contaNova) {
+      const subsWaba = chamar('/' + contaNova + '/subscribed_apps')
+      out.apps_assinados_na_conta = {
+        status: subsWaba.status,
+        erro: subsWaba.corpo && subsWaba.corpo.error ? subsWaba.corpo.error.message : '',
+        dados: subsWaba.corpo && subsWaba.corpo.data ? subsWaba.corpo.data : subsWaba.corpo,
+      }
+      const numsWaba = chamar(
+        '/' +
+          contaNova +
+          '/phone_numbers?fields=id,display_phone_number,verified_name,status,code_verification_status,name_status,quality_rating&limit=100',
+      )
+      const lista = (numsWaba.corpo && numsWaba.corpo.data) || []
+      out.numeros_da_conta = lista.map((n) => ({
+        id: n.id,
+        numero: mascarar(n.display_phone_number),
+        nome: n.verified_name || '',
+        status: n.status || '',
+        verificacao: n.code_verification_status || '',
+        nome_status: n.name_status || '',
+        qualidade: n.quality_rating || '',
+      }))
+    }
+
     // 3. É o mesmo número que o CRM usa hoje?
     let pnidAtual = ''
     try {
