@@ -133,6 +133,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-numero-9x7k2', (e) => {
       inventario.push({
         conta_id: id,
         status_consulta: nums.status,
+        erro_da_meta: nums.corpo && nums.corpo.error ? nums.corpo.error.message || '' : '',
         total_numeros: nums.corpo && Array.isArray(nums.corpo.data) ? nums.corpo.data.length : null,
         numeros:
           nums.corpo && Array.isArray(nums.corpo.data)
