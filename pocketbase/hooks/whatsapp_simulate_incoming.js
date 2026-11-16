@@ -448,6 +448,40 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
 
     // -------------------------------------------------------------------
+    // CONVERSA FECHADA VOLTA A VIVER quando a família escreve de novo.
+    //
+    // Antes, uma conversa fechada (à mão, pelo botão "Encerrar") ficava
+    // muda para sempre: a família pedia informação de novo e o bot nunca
+    // respondia. Agora só human_takeover silencia o bot — conversa closed
+    // reabre com a mensagem da família e o atendimento continua.
+    // -------------------------------------------------------------------
+    let reabertaAgora = false
+    if (conv) {
+      try {
+        if (conv.getString('status') === 'closed') {
+          conv.set('status', 'bot_active')
+          conv.set('handoff_reason', '')
+          reabertaAgora = true
+          console.log('bot: conversa reaberta pela mensagem da família: ' + conv.id)
+        }
+      } catch (_) {}
+    }
+
+    // -------------------------------------------------------------------
+    // DESPEDIDA EXPLÍCITA: a única fala da família que encerra a conversa.
+    //
+    // O motor NUNCA encerra sozinho (nem após a 1ª resposta). Só encerra
+    // quando a família agradece/se despede numa mensagem curta — ou por
+    // silêncio de 24h, o que é papel do cron de reengajamento.
+    // -------------------------------------------------------------------
+    const msgCurta = (message || '').trim().length <= 80
+    const despedida =
+      msgCurta &&
+      /(obrigad[oa]s?\b|valeu|tchau|ate logo|até logo|ate mais|até mais|adeus|ja resolvi|já resolvi)/i.test(
+        (message || '').toLowerCase(),
+      )
+
+    // -------------------------------------------------------------------
     // Jornada: apresentar → vídeo → visita → só então valores
     // -------------------------------------------------------------------
     const VIDEO_URL = 'https://www.facebook.com/reel/1110949175021977'
@@ -1251,11 +1285,15 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // já tem o anúncio de origem, não sobrescreve: uma captura posterior (ou
     // uma mensagem sem referral) apagaria a atribuição original e o lead
     // ficaria sem campanha para sempre.
-    if (body.ad && body.ad.ad_id) {
-      if (!conv.getString('ad_id')) {
-        conv.set('ad_id', body.ad.ad_id || '')
-        conv.set('ad_headline', body.ad.ad_headline || '')
-        conv.set('ctwa_clid', body.ad.ctwa_clid || '')
+    if (body.ad && (body.ad.ad_id || body.ad.ref)) {
+      if (!conv.getString('ad_id') || !conv.getString('ad_ref')) {
+        if (!conv.getString('ad_id')) {
+          conv.set('ad_id', body.ad.ad_id || '')
+          conv.set('ad_headline', body.ad.ad_headline || '')
+          conv.set('ctwa_clid', body.ad.ctwa_clid || '')
+        }
+        // Parâmetro ref do anúncio (wa.me / Click-to-WhatsApp)
+        if (!conv.getString('ad_ref')) conv.set('ad_ref', body.ad.ref || '')
       }
     }
     conv.set('message_count', history.length)
@@ -1299,6 +1337,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     if (needsHandoff) {
       conv.set('status', 'human_takeover')
       conv.set('handoff_reason', handoffReason)
+    } else if (despedida && !jaEhHumano) {
+      // Encerramento SÓ aqui: a família se despediu explicitamente. A outra
+      // saída possível (24h sem resposta) é o cron de reengajamento quem faz.
+      // NUNCA se encerra após a 1ª resposta do bot sem despedida.
+      conv.set('status', 'closed')
+      conv.set('handoff_reason', 'Atendimento finalizado com sucesso')
+      console.log('bot: conversa encerrada por despedida explícita da família: ' + conv.id)
     }
     if (dealId) conv.set('deal', dealId)
     $app.save(conv)
@@ -1340,13 +1385,14 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           // como "Outro" e a escola não conseguia medir mídia paga. Se veio
           // anúncio, a origem é `anuncio_meta` e os dados do anúncio ficam
           // no próprio lead.
-          const anuncio = body.ad && body.ad.ad_id ? body.ad : null
+          const anuncio = body.ad && (body.ad.ad_id || body.ad.ref) ? body.ad : null
           novo.set('origin', anuncio ? 'anuncio_meta' : 'outro')
           if (anuncio) {
             novo.set('ad_id', anuncio.ad_id || '')
             novo.set('ad_headline', anuncio.ad_headline || '')
             novo.set('ad_source_url', anuncio.ad_source_url || '')
             novo.set('ctwa_clid', anuncio.ctwa_clid || '')
+            novo.set('ad_ref', anuncio.ref || '')
           }
           novo.set(
             'notes',
@@ -1431,6 +1477,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         // Marca o primeiro atendimento (SLA) na primeira resposta
         if (!deal.getString('first_response_at')) {
           deal.set('first_response_at', pbDate)
+        }
+        // Atribuição do anúncio no negócio JÁ existente: só preenche se ainda
+        // está vazio, para nunca sobrescrever a origem original do lead.
+        if (body.ad && (body.ad.ad_id || body.ad.ref) && !deal.getString('ad_id')) {
+          deal.set('ad_id', body.ad.ad_id || '')
+          deal.set('ad_headline', body.ad.ad_headline || '')
+          deal.set('ad_source_url', body.ad.ad_source_url || '')
+          deal.set('ctwa_clid', body.ad.ctwa_clid || '')
+          deal.set('ad_ref', body.ad.ref || '')
+          if (deal.getString('origin') !== 'anuncio_meta') deal.set('origin', 'anuncio_meta')
         }
         $app.save(deal)
       } catch (_) {}

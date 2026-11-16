@@ -1,5 +1,5 @@
 import React from 'react'
-import { Sun, Moon, Calendar, MessageSquare, AlertCircle } from 'lucide-react'
+import { Sun, Moon, Calendar, MessageSquare, AlertCircle, Megaphone } from 'lucide-react'
 import { getInitials, formatRelativeTimeBR, formatDateBR } from '@/lib/formatters'
 import { TagChip } from '@/components/TagChip'
 import type { Deal } from '@/types/crm'
@@ -138,6 +138,16 @@ export const DealInboxCard: React.FC<DealInboxCardProps> = ({
                 label={`Visita: ${formatDateBR(deal.visit_date)}`}
                 variant="violet"
                 icon={<Calendar className="w-2.5 h-2.5 text-violet-600" />}
+                size="xs"
+              />
+            )}
+
+            {/* Ad attribution (Click-to-WhatsApp) */}
+            {deal.ad_headline && (
+              <TagChip
+                label={`Anúncio: ${deal.ad_headline}`}
+                variant="rose"
+                icon={<Megaphone className="w-2.5 h-2.5 text-rose-600" />}
                 size="xs"
               />
             )}

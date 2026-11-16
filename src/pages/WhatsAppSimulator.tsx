@@ -268,19 +268,19 @@ export const WhatsAppSimulator: React.FC = () => {
       if (recarregarTimer.current) window.clearTimeout(recarregarTimer.current)
       recarregarTimer.current = window.setTimeout(() => {
         // Recarrega só as conversas: é o que mudou. Não mexe no lead em edição.
-        if (!team?.id) return
-        whatsappService
-          .getConversationsByTeam(team.id)
-          .then((convs) => {
-            setConversations(convs)
-            setSelectedConv((atual) => {
-              if (!atual) return convs.length > 0 ? convs[0] : null
-              const novo = convs.find((c) => c.id === atual.id)
-              if (novo) setMessages(novo.messages_history || [])
-              return novo || atual
+        if (!team?.id)
+          return whatsappService
+            .getConversationsByTeam(team.id)
+            .then((convs) => {
+              setConversations(convs)
+              setSelectedConv((atual) => {
+                if (!atual) return convs.length > 0 ? convs[0] : null
+                const novo = convs.find((c) => c.id === atual.id)
+                if (novo) setMessages(novo.messages_history || [])
+                return novo || atual
+              })
             })
-          })
-          .catch(() => {})
+            .catch(() => {})
       }, 800)
     },
     Boolean(team?.id),
@@ -441,6 +441,12 @@ export const WhatsAppSimulator: React.FC = () => {
     // If there is an active visit scheduled
     if (matchedDeal?.visit_date) {
       chips.push({ label: 'agendamentos', variant: 'violet' })
+    }
+
+    // Ad attribution (Click-to-WhatsApp): priority over the matched deal
+    const adHeadline = matchedDeal?.ad_headline || conv.ad_headline
+    if (adHeadline) {
+      chips.push({ label: `Anúncio: ${adHeadline}`, variant: 'rose' })
     }
 
     return chips
@@ -1151,7 +1157,7 @@ export const WhatsAppSimulator: React.FC = () => {
 
                       {/* Chips row (grade / shift / leads / agendamentos) + unread badge */}
                       <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                        {chips.slice(0, 3).map((chip, idx) => (
+                        {chips.slice(0, 4).map((chip, idx) => (
                           <TagChip key={idx} label={chip.label} variant={chip.variant} size="xs" />
                         ))}
 

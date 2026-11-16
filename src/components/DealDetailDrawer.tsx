@@ -55,6 +55,7 @@ import {
   type WhatsAppMessage,
 } from '@/types/crm'
 import { TagChip } from '@/components/TagChip'
+import { Megaphone } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 
 interface DealDetailDrawerProps {
@@ -479,6 +480,14 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
                         variant={isRemat ? 'purple' : 'cyan'}
                         size="xs"
                       />
+                      {deal.ad_headline && (
+                        <TagChip
+                          label={`Anúncio: ${deal.ad_headline}`}
+                          variant="rose"
+                          icon={<Megaphone className="w-2.5 h-2.5 text-rose-600" />}
+                          size="xs"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>

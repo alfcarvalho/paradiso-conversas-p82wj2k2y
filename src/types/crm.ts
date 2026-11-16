@@ -83,6 +83,8 @@ export interface Deal extends RecordModel {
   ad_headline?: string
   ad_source_url?: string
   ctwa_clid?: string
+  // Parâmetro `ref` do link do anúncio (wa.me/<numero>?ref=...)
+  ad_ref?: string
 
   // Dados da criança
   child_name?: string
@@ -344,7 +346,12 @@ export interface WhatsAppConversation extends RecordModel {
   /** Anúncio Click-to-WhatsApp que iniciou a conversa, quando houver. */
   ad_id?: string
   ad_headline?: string
+  ad_source_url?: string
   ctwa_clid?: string
+  /** Parâmetro `ref` do link do anúncio (wa.me/<numero>?ref=...) */
+  ad_ref?: string
+  /** Quando o ÚNICO reengajamento automático foi enviado (4h sem resposta). */
+  reengagement_sent_at?: string
   handoff_reason?: string
   message_count?: number
   sentiment?: 'positive' | 'neutral' | 'negative' | 'frustrated'

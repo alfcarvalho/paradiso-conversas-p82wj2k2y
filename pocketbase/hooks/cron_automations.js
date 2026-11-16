@@ -429,3 +429,217 @@ cronAdd('automation_followups', '0 * * * *', () => {
     console.error('Error in automation_followups cron:', err)
   }
 })
+
+// ============================================================================
+// Cron de reengajamento: conversa do bot parada há 4h recebe UMA mensagem.
+//
+// PROBLEMA (16/11/2026): a família clicava no anúncio, o bot respondia uma vez
+// e a conversa morria — ninguém retomava. Agora, se a última fala é do bot há
+// mais de 4h e a família não respondeu, o bot volta a falar UMA única vez.
+// `reengagement_sent_at` na conversa marca que já houve reengajamento: sem
+// limite de 1x, o bot perseguia a família toda hora.
+// ============================================================================
+
+cronAdd('automation_reengajamento', '*/15 * * * *', () => {
+  try {
+    const agora = Date.now()
+    const QUATRO_HORAS = 4 * 60 * 60 * 1000
+    const VINTE_E_QUATRO_HORAS = 24 * 60 * 60 * 1000
+    // Nota: declarada DENTRO do callback — o JSVM do PocketBase executa
+    // callbacks em pool separado e não enxerga declarações top-level.
+    const MENSAGEM_REENGAJAMENTO =
+      'Oi! Ficou alguma dúvida sobre a escola? Posso ajudar a agendar uma visita 💛'
+
+    // Times com envio automático ligado (mesmo interruptor do follow-up).
+    let teams = []
+    try {
+      teams = $app.findRecordsByFilter('teams', 'followup_auto_send = true', '', 50, 0)
+    } catch (errTeams) {
+      console.log('cron reengajamento: falha ao listar times: ' + errTeams.message)
+      return
+    }
+
+    for (let t = 0; t < teams.length; t++) {
+      const team = teams[t]
+
+      // Credenciais da Meta: secrets primeiro, fallback no whatsapp_settings
+      // do time (cada escola usa o número dela).
+      let wppToken = ''
+      let wppPhoneId = ''
+      try {
+        wppToken = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+        wppPhoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      } catch (_) {}
+      if (!wppToken) wppToken = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+      if (!wppPhoneId) wppPhoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      if (!wppToken || !wppPhoneId) {
+        try {
+          const cfgs = $app.findRecordsByFilter(
+            'whatsapp_settings',
+            'team = {:t}',
+            '-updated',
+            1,
+            0,
+            { t: team.id },
+          )
+          if (cfgs.length > 0) {
+            if (!wppToken) wppToken = (cfgs[0].getString('access_token') || '').trim()
+            if (!wppPhoneId) wppPhoneId = (cfgs[0].getString('phone_number_id') || '').trim()
+          }
+        } catch (_) {}
+      }
+      if (!wppToken || !wppPhoneId) continue
+
+      let convs = []
+      try {
+        convs = $app.findRecordsByFilter(
+          'whatsapp_conversations',
+          "team = {:t} && status = 'bot_active' && reengagement_sent_at = ''",
+          '-last_message_at',
+          200,
+          0,
+          { t: team.id },
+        )
+      } catch (errFiltro) {
+        console.log('cron reengajamento: filtro falhou: ' + errFiltro.message)
+        continue
+      }
+
+      let enviados = 0
+      let encerradas24h = 0
+
+      for (let c = 0; c < convs.length; c++) {
+        const conv = convs[c]
+
+        // Há quanto tempo a família não fala e o bot não fala.
+        let lastInbound = 0
+        let lastMessage = 0
+        try {
+          const li = conv.getString('last_inbound_at') || ''
+          const lm = conv.getString('last_message_at') || ''
+          if (li) lastInbound = new Date(li).getTime()
+          if (lm) lastMessage = new Date(lm).getTime()
+        } catch (_) {}
+
+        // --- Encerramento por silêncio (24h sem resposta da família) ------
+        // A última fala é do bot (lastMessage >= lastInbound) e a família
+        // está calada há 24h: encerra. Se a família falou por último,
+        // quem deve responder é a equipe — não encerra nada.
+        const silencioMs = agora - (lastInbound || 0)
+        if (lastInbound > 0 && lastMessage >= lastInbound && silencioMs >= VINTE_E_QUATRO_HORAS) {
+          try {
+            conv.set('status', 'closed')
+            conv.set('handoff_reason', 'Encerrada por 24h sem resposta da família')
+            $app.save(conv)
+            encerradas24h++
+          } catch (errEnc) {
+            console.log('cron reengajamento: erro ao encerrar: ' + errEnc.message)
+          }
+          continue
+        }
+
+        // --- Reengajamento único (4h sem resposta da família) -------------
+        // Condição: a ÚLTIMA mensagem é do BOT há ≥ 4h. Se a família falou
+        // por último, o bot/atendente é quem deve responder.
+        if (lastMessage <= 0 || lastMessage < lastInbound) continue
+        const semRespostaMs = agora - lastMessage
+        if (semRespostaMs < QUATRO_HORAS) continue
+
+        try {
+          const telefone = (conv.getString('phone_number') || '').replace(/\D/g, '')
+          if (!telefone) continue
+
+          const res = $http.send({
+            url: 'https://graph.facebook.com/v21.0/' + wppPhoneId + '/messages',
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + wppToken,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: telefone,
+              type: 'text',
+              text: { preview_url: false, body: MENSAGEM_REENGAJAMENTO },
+            }),
+            timeout: 20,
+          })
+          const sucesso = res.statusCode >= 200 && res.statusCode < 300
+
+          // Marca reengagement_sent_at SÓ no sucesso: falha de rede não pode
+          // custar o único reengajamento da conversa.
+          if (!sucesso) {
+            const rj = res.json || {}
+            console.log(
+              'cron reengajamento: falhou para ' +
+                telefone +
+                ' — ' +
+                ((rj.error && rj.error.message) || 'HTTP ' + res.statusCode),
+            )
+            continue
+          }
+
+          conv.set('reengagement_sent_at', new Date().toISOString())
+
+          // Registra na conversa para a secretaria ver.
+          let hist = []
+          try {
+            const raw = conv.get('messages_history')
+            if (raw)
+              hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+          } catch (_) {
+            hist = []
+          }
+          if (!Array.isArray(hist)) hist = []
+          hist.push({
+            sender: 'bot',
+            text: MENSAGEM_REENGAJAMENTO,
+            timestamp: new Date().toISOString(),
+          })
+          if (hist.length > 60) hist = hist.slice(hist.length - 60)
+          conv.set('last_message', MENSAGEM_REENGAJAMENTO)
+          conv.set('last_message_at', new Date().toISOString())
+          conv.set('message_count', hist.length)
+          conv.set('messages_history', JSON.stringify(hist))
+          $app.save(conv)
+          enviados++
+
+          // Log de automação
+          try {
+            const logCol = $app.findCollectionByNameOrId('automations_log')
+            const log = new Record(logCol)
+            log.set('team', team.id)
+            log.set('trigger_key', 'reengagement')
+            log.set('recipient_name', conv.getString('family_name') || telefone)
+            log.set('recipient_contact', telefone)
+            log.set('channel', 'whatsapp')
+            log.set('status', 'enviado')
+            log.set('message_preview', MENSAGEM_REENGAJAMENTO)
+            log.set('sent_at', new Date().toISOString())
+            $app.save(log)
+          } catch (_) {}
+        } catch (errConv) {
+          console.log('cron reengajamento: erro na conversa: ' + errConv.message)
+        }
+      }
+
+      if (convs.length > 0) {
+        console.log(
+          'cron reengajamento: time ' +
+            team.id +
+            ' — ' +
+            enviados +
+            ' reengajamento(s) enviado(s), ' +
+            encerradas24h +
+            ' encerrada(s) por 24h de silêncio (de ' +
+            convs.length +
+            ' conversa(s) ativa(s))',
+        )
+      }
+    }
+  } catch (err) {
+    console.error('Error in automation_reengajamento cron:', err)
+  }
+})

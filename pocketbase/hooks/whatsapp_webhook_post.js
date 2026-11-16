@@ -209,6 +209,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 // conversão possa ser devolvida à Meta no futuro.
                 ctwa_clid: (ref.ctwa_clid || '').trim(),
                 source_type: (ref.source_type || '').trim(),
+                // Parâmetro `ref` configurado no link do anúncio
+                // (wa.me/<numero>?ref=...): identifica a campanha/peça sem
+                // depender do id numérico da Meta. Nem todo anúncio o tem.
+                ref: (ref.ref || '').trim(),
               }
             }
           } catch (_) {}
