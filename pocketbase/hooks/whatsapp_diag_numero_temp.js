@@ -92,6 +92,14 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-numero-9x7k2', (e) => {
     // ------------------------------------------------------------------
     // 3. Inventário de números de cada conta (WABA) alcançada
     // ------------------------------------------------------------------
+    // O `debug_token` não devolveu target_ids (a Meta só preenche em alguns
+    // tipos de token), então aceitamos a conta informada na query. É o ID que
+    // está gravado em `whatsapp_settings.business_account_id`.
+    const contaInformada = ('' + (q.conta || '')).trim()
+    if (contaInformada && contas.indexOf(contaInformada) === -1) {
+      contas.push(contaInformada)
+    }
+
     const inventario = []
     for (let i = 0; i < contas.length && i < 10; i++) {
       const id = contas[i]
