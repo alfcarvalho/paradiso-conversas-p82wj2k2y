@@ -171,6 +171,49 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
       out.apps_assinados.dados = subs.corpo
     }
 
+    // 5. Teste de envio REAL pelo número novo.
+    //
+    // `status: DISCONNECTED` pode significar várias coisas diferentes (código
+    // expirado, número não registrado, conta sem pagamento). O erro devolvido
+    // pela Meta ao tentar enviar diz qual é, sem adivinhação. Só roda quando
+    // `teste=1` e há um destino informado — é um envio de verdade, com custo
+    // de mensagem, e por isso não roda por padrão.
+    if (q.teste === '1' && q.para) {
+      let para = ('' + q.para).replace(/\D/g, '')
+      if (para.length === 10 || para.length === 11) para = '55' + para
+      try {
+        const env = $http.send({
+          url: 'https://graph.facebook.com/v21.0/' + pnid + '/messages',
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: para,
+            type: 'text',
+            text: { preview_url: false, body: 'Teste de conexao do numero da escola.' },
+          }),
+          timeout: 25,
+        })
+        const corpo = env.json || {}
+        out.teste_de_envio = {
+          status: env.statusCode,
+          sucesso: env.statusCode >= 200 && env.statusCode < 300,
+          erro: corpo.error ? corpo.error.message || '' : '',
+          codigo: corpo.error ? corpo.error.code || 0 : 0,
+          subcodigo: corpo.error ? corpo.error.error_subcode || 0 : 0,
+          detalhe: corpo.error ? corpo.error.error_data || {} : {},
+          id_mensagem: corpo.messages && corpo.messages[0] ? corpo.messages[0].id : '',
+        }
+      } catch (errEnvio) {
+        out.teste_de_envio = { status: 0, sucesso: false, erro: errEnvio.message }
+      }
+    }
+
     return e.json(200, out)
   } catch (err) {
     return e.json(200, { ok: false, erro: err.message })
