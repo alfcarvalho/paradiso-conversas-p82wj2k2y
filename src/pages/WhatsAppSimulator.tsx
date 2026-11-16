@@ -28,6 +28,7 @@ import {
   Smile,
   FileText,
   Filter,
+  Megaphone,
   CheckCircle2,
   Trash2,
   AlertCircle,
@@ -1251,6 +1252,28 @@ export const WhatsAppSimulator: React.FC = () => {
                       <h2 className="text-sm font-bold text-slate-900 tracking-tight truncate">
                         {selectedConv.family_name || 'Família'}
                       </h2>
+                      {/* Indicação de anúncio na conversa aberta.
+                          O webhook grava `ad_id`/`ad_headline` quando a Meta
+                          manda o bloco `referral` na primeira mensagem. Antes
+                          esse dado existia no banco e não aparecia em lugar
+                          nenhum — quem atende não sabia de qual anúncio a
+                          família veio, e não dava para conferir se a captura
+                          estava funcionando sem abrir o log do servidor. */}
+                      {selectedConv.ad_id ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-medium">
+                          <Megaphone className="w-3 h-3 text-sky-600" />
+                          {selectedConv.ad_headline || 'Veio de anúncio'}
+                        </span>
+                      ) : (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 text-slate-500 border border-slate-200 text-[11px] font-medium"
+                          title="A Meta só envia a identificação do anúncio em anúncios Click-to-WhatsApp nativos, na primeira mensagem da conversa."
+                        >
+                          <Megaphone className="w-3 h-3 text-slate-400" />
+                          Sem identificação de anúncio
+                        </span>
+                      )}
+
                       {/* WhatsApp phone badge */}
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-mono font-medium">
                         <Phone className="w-3 h-3 text-emerald-600" />
