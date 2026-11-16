@@ -1,27 +1,30 @@
-// Cron de follow-up: a família é quem precisa receber a mensagem.
+// Conserta o disparo em loop da automação pós-visita ("monte de tique").
 //
-// O PROBLEMA (diagnóstico de 13/11, item C4)
+// RELATO (16/11/2026): cada conversa no /whatsapp com dezenas de bolhas
+// idênticas (message_count chegou a 60), a última sempre a mesma mensagem de
+// saída da secretaria. No automations_log, às 15:00 UTC de 16/11, o gatilho
+// post_visit disparou para ~10 famílias de uma vez — todas já avisadas antes
+// (14/11 14:00), e a mensagem do cron ficava no HISTÓRICO DA CONVERSA mesmo
+// sem deal associado (ex.: Família Fernandes, conversa de 27/08, deal sem
+// data de visita).
 //
-// Este cron criava uma ATIVIDADE para o responsável e uma NOTIFICAÇÃO no app —
-// e parava aí. Nenhuma mensagem saía para a família. O nome da automação é
-// "follow-up", mas o que ela fazia era lembrar o vendedor de fazer o follow-up
-// manualmente. Se ninguém abrisse o CRM, a família nunca era procurada.
+// CAUSA (comprovada nos dados): o cron de follow-up marcava
+// `deals.followup_sent_at` mas NUNCA checava esse campo antes de enviar, e
+// não há data de visita no deal → a cada hora ele reenviava a mesma mensagem
+// para todos os negócios parados, e a gravação na conversa empilhava bolhas.
+// A guarda `followup_sent_at` já existia no diagnóstico
+// (automations_followup_check.js) mas faltava no cron.
 //
-// Havia ainda três defeitos menores que apareceram junto:
-//
-//   1. `if (!ownerId) continue` — negócio sem responsável era PULADO. Como
-//      2.508 de 2.509 negócios não têm dono, o cron praticamente não rodava.
-//      Agora, sem dono, a atividade vai para a fila da secretaria.
-//   2. `last_activity_at < cutoff` — negócio que NUNCA teve atividade tem o
-//      campo vazio, e comparação com vazio não é verdadeira em SQL. Ou seja:
-//      justamente o lead mais esquecido (nunca tocado) era o único que o cron
-//      ignorava. Agora conta `created` nesse caso.
-//   3. O texto da mensagem era fixo: não usava o template configurado em
-//      `automations_config` e não preenchia os marcadores ({{familia}} etc).
-//
-// DECISÃO DE SEGURANÇA: o cron NÃO manda mensagem para quem já recebeu uma
-// neste ciclo. O campo `followup_sent_at` no negócio marca isso e evita
-// mandar a mesma coisa todo dia para a mesma família.
+// CORREÇÃO NESTE ARQUIVO (mesmo arquivo dos crons, cron_automations.js):
+//   1. post_visit (cron automation_followups): guarda ANTES de qualquer efeito
+//      — pula deal com `followup_sent_at` preenchido ou `post_visit_status`
+//      diferente de vazio/'pendente'. Após envio bem-sucedido grava
+//      `post_visit_sent_at` + `post_visit_status = 'enviado'` (os dois
+//      marcadores já existem no schema desde a migration 0004).
+//   2. Reengajamento e encerramento por 24h de silêncio NÃO MUDAM: já são
+//      idempotentes (`reengagement_sent_at` na conversa, 1x por conversa).
+//   3. A limpeza das bolhas duplicadas (mesmo texto repetido) e o recálculo de
+//      message_count ficam na migration 0054.
 
 cronAdd('automation_followups', '0 * * * *', () => {
   try {
@@ -40,6 +43,8 @@ cronAdd('automation_followups', '0 * * * *', () => {
     let totalErroFiltro = 0
     // Quantos foram ignorados por serem teste ou base histórica (ver FREIO 0).
     let totalPuladosPorOrigem = 0
+    // Quantos já haviam recebido a mensagem de pós-visita (guarda nova).
+    let totalJaAvisados = 0
 
     // Credenciais da Meta lidas uma vez por execução.
     let wppToken = ''
@@ -181,9 +186,29 @@ cronAdd('automation_followups', '0 * * * *', () => {
           const deal = deals[d]
           const ownerId = deal.getString('owner')
 
-          // Já recebeu follow-up neste ciclo? Não repete.
-          const enviadoEm = deal.getString('followup_sent_at')
-          if (enviadoEm) continue
+          // ============================================================
+          // GUARDA DE IDEMPOTÊNCIA — ANTES de qualquer efeito.
+          //
+          // Era AQUI que faltava a trava: o cron gravava
+          // `followup_sent_at` depois do envio, mas nunca LIA o campo antes
+          // de mandar. A cada execução horária, todo negócio parado
+          // recebia a MESMA mensagem de novo — as "dezenas de tiques"
+          // idênticas no /whatsapp de 16/11. Dois marcadores, os dois já
+          // existentes no schema desde a migration 0004:
+          //   • followup_sent_at — gravado por este cron desde o começo;
+          //   • post_visit_status ('pendente'|'enviado'|'respondido') e
+          //     post_visit_sent_at — campos do fluxo de pós-visita.
+          // O diagnóstico (automations_followup_check.js) JÁ checava
+          // followup_sent_at; o cron não. Falha anterior não pode travar
+          // para sempre: só marca quando a Meta ACEITA (sucesso), igual
+          // ao que o reengajamento já fazia com reengagement_sent_at.
+          // ============================================================
+          const jaRecebeu = deal.getString('followup_sent_at')
+          const statusPos = (deal.getString('post_visit_status') || '').trim()
+          if (jaRecebeu || (statusPos && statusPos !== 'pendente')) {
+            totalJaAvisados++
+            continue
+          }
 
           // --- 1. Atividade para quem vai agir -------------------------
           const jaTemAtividade = $app.findRecordsByFilter(
@@ -355,14 +380,24 @@ cronAdd('automation_followups', '0 * * * *', () => {
           if (sucesso) {
             enviadosNestaExecucao++
             totalEnviados++
+            // MARCA QUE JÁ ENVIOU — o marcador que faltava LER. Só grava
+            // quando a Meta aceitou: falha de rede não pode custar o único
+            // contato da família.
             try {
               deal.set('followup_sent_at', new Date().toISOString())
+              deal.set('post_visit_sent_at', new Date().toISOString())
+              deal.set('post_visit_status', 'enviado')
               deal.set(
                 'last_activity_at',
                 new Date().toISOString().replace('T', ' ').substring(0, 19) + 'Z',
               )
               $app.save(deal)
-            } catch (_) {}
+            } catch (errMarca) {
+              // Sem a marca, a próxima hora reenvia — registrar o erro.
+              console.log(
+                'cron follow-up: FALHA AO MARCAR deal ' + deal.id + ': ' + errMarca.message,
+              )
+            }
 
             // Registra na conversa do WhatsApp, para a secretaria ver o que
             // foi enviado automaticamente.
@@ -419,6 +454,8 @@ cronAdd('automation_followups', '0 * * * *', () => {
         ' negócio(s) parados, ' +
         totalEnviados +
         ' mensagem(ns) enviada(s), ' +
+        totalJaAvisados +
+        ' já avisado(s) — pulado(s), ' +
         totalSemTelefone +
         ' sem telefone, ' +
         totalPuladosPorOrigem +
@@ -438,6 +475,10 @@ cronAdd('automation_followups', '0 * * * *', () => {
 // mais de 4h e a família não respondeu, o bot volta a falar UMA única vez.
 // `reengagement_sent_at` na conversa marca que já houve reengajamento: sem
 // limite de 1x, o bot perseguia a família toda hora.
+//
+// NÃO ALTERADO nesta correção (pedido explícito): o reengajamento continua 1x
+// por conversa via `reengagement_sent_at`, e o encerramento do bot continua
+// sendo só por despedida explícita ou 24h de silêncio.
 // ============================================================================
 
 cronAdd('automation_reengajamento', '*/15 * * * *', () => {
