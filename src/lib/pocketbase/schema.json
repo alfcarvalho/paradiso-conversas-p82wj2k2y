@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-16T13:09:19.396Z",
+  "generatedAt": "2026-11-16T14:12:32.313Z",
   "collections": [
     {
       "name": "users",
@@ -677,6 +677,12 @@
         {
           "name": "sibling_discount_max_percent",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ad_ref",
+          "type": "text",
           "required": false,
           "system": false
         }
@@ -1668,6 +1674,18 @@
         },
         {
           "name": "ctwa_clid",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reengagement_sent_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ad_ref",
           "type": "text",
           "required": false,
           "system": false
