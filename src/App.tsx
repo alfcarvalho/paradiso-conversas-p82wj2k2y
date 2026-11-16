@@ -83,7 +83,14 @@ function HomeRedirect() {
   return <Navigate to="/entrar" replace />
 }
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute({
+  children,
+  allowNoTeam = false,
+}: {
+  children: React.ReactNode
+  /** Rotas que existem justamente para CRIAR o primeiro time (ex.: /criar-escola). */
+  allowNoTeam?: boolean
+}) {
   const { user, loading, team, userTeams } = useAuth()
 
   if (loading) {
@@ -103,8 +110,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/entrar" replace />
   }
 
-  // If user has no teams, redirect to create-team
-  if (!team && userTeams.length === 0) {
+  // Se o usuário ainda não tem time, manda para /criar-escola — EXCETO quando a
+  // própria rota é a de criar escola. Sem essa exceção, /criar-escola se
+  // redirecionava para si mesma num loop infinito e a tela ficava branca
+  // (causa do relato de 16/11).
+  if (!allowNoTeam && !team && userTeams.length === 0) {
     return <Navigate to="/criar-escola" replace />
   }
 
@@ -133,7 +143,7 @@ export function App() {
             <Route
               path="/criar-escola"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute allowNoTeam>
                   <CreateTeam />
                 </ProtectedRoute>
               }

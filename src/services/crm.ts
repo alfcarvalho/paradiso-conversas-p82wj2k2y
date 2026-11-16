@@ -1228,6 +1228,8 @@ export const whatsappService = {
     family_name?: string
     message: string
     conversation_id?: string | null
+    /** Envia a resposta do agente pela API oficial da Meta (teste real). */
+    simulate_send?: boolean
   }) {
     const res = await fetch(
       `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/simulate-incoming`,

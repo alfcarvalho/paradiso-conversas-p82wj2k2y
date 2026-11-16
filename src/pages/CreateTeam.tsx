@@ -3,14 +3,15 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { teamService } from '@/services/crm'
 import { VinculoMark } from '@/components/VinculoBrand'
+import { CreateTeamErrorBoundary } from '@/components/CreateTeamErrorBoundary'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 
-export const CreateTeam: React.FC = () => {
-  const { user, refreshAuth } = useAuth()
+const CreateTeamForm: React.FC = () => {
+  const { user, logout, refreshAuth } = useAuth()
   const navigate = useNavigate()
   const { toast } = useToast()
 
@@ -95,6 +96,23 @@ export const CreateTeam: React.FC = () => {
         </form>
       </div>
     </div>
+  )
+}
+
+/**
+ * Tela /criar-escola.
+ *
+ * Envolvida por uma barreira de erro LOCAL: se algo falhar no render
+ * (sessão perdida, erro em componente filho), a pessoa vê uma mensagem
+ * utilizável com "Tentar novamente" e "Sair" — nunca uma tela branca.
+ */
+export const CreateTeam: React.FC = () => {
+  const { logout } = useAuth()
+
+  return (
+    <CreateTeamErrorBoundary onLogout={logout}>
+      <CreateTeamForm />
+    </CreateTeamErrorBoundary>
   )
 }
 
