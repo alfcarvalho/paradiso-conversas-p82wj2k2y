@@ -20,6 +20,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     // 1. Corpo cru, para validação da assinatura
     // -----------------------------------------------------------------
     let rawBody = ''
+    let origemCorpo = 'reader'
     try {
       if (e.request && e.request.body) {
         if (typeof toString === 'function') {
@@ -30,7 +31,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       }
     } catch (_) {}
 
+    // DIAGNÓSTICO (temporário): a assinatura HMAC depende do corpo CRU, byte a
+    // byte. Se o corpo lido vier vazio ou re-serializado, o hash nunca bate —
+    // mesmo com o App Secret correto. Logamos o tamanho e a origem para saber
+    // sem abrir o conteúdo da mensagem.
     if (!rawBody) {
+      origemCorpo = 'json_reserializado'
       try {
         rawBody = JSON.stringify(body)
       } catch (_) {
@@ -84,7 +90,21 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     const computed = ($security.hs256(rawBody, appSecret) || '').toLowerCase()
 
     if (!computed || computed !== expected) {
-      console.log('Webhook WhatsApp REJEITADO: assinatura inválida.')
+      // DIAGNÓSTICO (temporário): sem estes números é impossível saber se o
+      // problema é corpo vazio, App Secret errado ou assinatura ausente.
+      // Não registra o corpo nem o segredo — só tamanhos e o prefixo do hash.
+      console.log(
+        'Webhook WhatsApp REJEITADO: assinatura inválida. corpo_bytes=' +
+          rawBody.length +
+          ' origem=' +
+          origemCorpo +
+          ' assinatura_recebida=' +
+          (expected ? expected.substring(0, 8) + '…' : 'vazia') +
+          ' assinatura_calculada=' +
+          (computed ? computed.substring(0, 8) + '…' : 'vazia') +
+          ' app_secret_bytes=' +
+          appSecret.length,
+      )
       return e.string(401, 'Unauthorized: invalid signature')
     }
 
