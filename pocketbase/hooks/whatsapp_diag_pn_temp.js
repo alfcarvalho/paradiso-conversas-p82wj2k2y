@@ -1,12 +1,12 @@
 // DIAGNÓSTICO TEMPORÁRIO — estado de um Phone Number ID na Meta.
 //
-// Usado para conferir o número que a escola acabou de cadastrar antes de ligar
-// no CRM. A rota é pública porque a verificação precisa rodar sem sessão; por
-// isso devolve o número MASCARADO e nunca o token.
+// Confere o número que a escola acabou de cadastrar antes de ligar no CRM:
+// dados do número, conta (WABA), app assinado, e teste de envio opcional.
 //
+// Não devolve telefone completo, nome de família nem o token.
 // REMOVER depois do diagnóstico.
 
-routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
+routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
   try {
     let token = ''
     try {
@@ -44,7 +44,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
     // 1. Dados do número
     const campos =
       '?fields=id,display_phone_number,verified_name,name_status,quality_rating,' +
-      'platform_type,code_verification_status,account_mode,status,is_official_business_account,throughput'
+      'platform_type,code_verification_status,account_mode,status,is_official_business_account'
     const num = chamar('/' + pnid + campos)
     out.consulta_numero = { status: num.status }
     if (num.corpo && num.corpo.error) {
@@ -52,24 +52,25 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
       out.consulta_numero.codigo = num.corpo.error.code || 0
       out.consulta_numero.subcodigo = num.corpo.error.error_subcode || 0
     } else {
+      const c = num.corpo || {}
       out.consulta_numero.dados = {
-        id: num.corpo.id || '',
-        numero: mascarar(num.corpo.display_phone_number),
-        numero_completo_mascarado: num.corpo.display_phone_number
-          ? ('' + num.corpo.display_phone_number).replace(/\d(?=\d{4})/g, '*')
+        id: c.id || '',
+        numero: mascarar(c.display_phone_number),
+        numero_completo_mascarado: c.display_phone_number
+          ? ('' + c.display_phone_number).replace(/\d(?=\d{4})/g, '*')
           : '',
-        nome_verificado: num.corpo.verified_name || '',
-        name_status: num.corpo.name_status || '',
-        qualidade: num.corpo.quality_rating || '',
-        plataforma: num.corpo.platform_type || '',
-        verificacao_codigo: num.corpo.code_verification_status || '',
-        modo: num.corpo.account_mode || '',
-        status: num.corpo.status || '',
-        oficial: num.corpo.is_official_business_account,
+        nome_verificado: c.verified_name || '',
+        name_status: c.name_status || '',
+        qualidade: c.quality_rating || '',
+        plataforma: c.platform_type || '',
+        verificacao_codigo: c.code_verification_status || '',
+        modo: c.account_mode || '',
+        status: c.status || '',
+        oficial: c.is_official_business_account,
       }
     }
 
-    // 2. A que conta WhatsApp (WABA) este número pertence
+    // 2. A conta (WABA) do número, se o token alcançar
     const waba = chamar(
       '/' + pnid + '/whatsapp_business_account?fields=id,name,account_review_status',
     )
@@ -80,89 +81,28 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
       out.conta_do_numero.dados = waba.corpo && waba.corpo.data ? waba.corpo.data : waba.corpo
     }
 
-    // O edge acima não existe na API. Para descobrir a conta de verdade,
-    // pedimos como CAMPO do número — e fazemos o mesmo com o número que o CRM
-    // já usa, porque saber se os dois estão na MESMA conta decide se o token
-    // atual serve para o número novo.
-    const porCampo = (id) =>
-      chamar('/' + id + '?fields=id,display_phone_number,whatsapp_business_account')
-
-    const comparar = {}
-    const alvoCampo = porCampo(pnid)
-    comparar.numero_novo = {
-      status: alvoCampo.status,
-      conta:
-        alvoCampo.corpo && alvoCampo.corpo.whatsapp_business_account
-          ? alvoCampo.corpo.whatsapp_business_account
-          : null,
-      erro: alvoCampo.corpo && alvoCampo.corpo.error ? alvoCampo.corpo.error.message : '',
-    }
-
-    let pnidFixo2 = ''
-    try {
-      pnidFixo2 = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-    } catch (_) {}
-    if (pnidFixo2) {
-      const fixoCampo = porCampo(pnidFixo2)
-      comparar.numero_atual_do_crm = {
-        status: fixoCampo.status,
-        conta:
-          fixoCampo.corpo && fixoCampo.corpo.whatsapp_business_account
-            ? fixoCampo.corpo.whatsapp_business_account
-            : null,
-        erro: fixoCampo.corpo && fixoCampo.corpo.error ? fixoCampo.corpo.error.message : '',
-      }
-    }
-
-    const contaNova =
-      comparar.numero_novo.conta && comparar.numero_novo.conta.id
-        ? comparar.numero_novo.conta.id
-        : ''
-    const contaAtual =
-      comparar.numero_atual_do_crm && comparar.numero_atual_do_crm.conta
-        ? comparar.numero_atual_do_crm.conta.id
-        : ''
-    comparar.mesma_conta_do_numero_atual = Boolean(
-      contaNova && contaAtual && contaNova === contaAtual,
-    )
-    out.comparacao_de_conta = comparar
-
-    // Na conta do número novo: o app assinado (é o que faz o webhook receber)
-    // e os números que ela tem.
-    if (contaNova) {
-      const subsWaba = chamar('/' + contaNova + '/subscribed_apps')
-      out.apps_assinados_na_conta = {
-        status: subsWaba.status,
-        erro: subsWaba.corpo && subsWaba.corpo.error ? subsWaba.corpo.error.message : '',
-        dados: subsWaba.corpo && subsWaba.corpo.data ? subsWaba.corpo.data : subsWaba.corpo,
-      }
-      const numsWaba = chamar(
-        '/' +
-          contaNova +
-          '/phone_numbers?fields=id,display_phone_number,verified_name,status,code_verification_status,name_status,quality_rating&limit=100',
-      )
-      const lista = (numsWaba.corpo && numsWaba.corpo.data) || []
-      out.numeros_da_conta = lista.map((n) => ({
-        id: n.id,
-        numero: mascarar(n.display_phone_number),
-        nome: n.verified_name || '',
-        status: n.status || '',
-        verificacao: n.code_verification_status || '',
-        nome_status: n.name_status || '',
-        qualidade: n.quality_rating || '',
+    // 3. Contas que o token alcança (para saber se o número novo está numa
+    //    dessas, e qual usar em WHATSAPP_BUSINESS_ACCOUNT_ID)
+    const negocios = chamar('/me/businesses?fields=id,name,owned_whatsapp_business_accounts')
+    out.contas_do_token = { status: negocios.status }
+    if (negocios.corpo && negocios.corpo.error) {
+      out.contas_do_token.erro = negocios.corpo.error.message || ''
+    } else {
+      const b = (negocios.corpo && negocios.corpo.data) || []
+      out.contas_do_token.dados = b.map((x) => ({
+        business_id: x.id,
+        business_nome: x.name || '',
+        wabas: (
+          (x.owned_whatsapp_business_accounts && x.owned_whatsapp_business_accounts.data) ||
+          []
+        ).map((w) => ({
+          id: w.id,
+          nome: w.name || '',
+        })),
       }))
     }
 
-    // 3. É o mesmo número que o CRM usa hoje?
-    let pnidAtual = ''
-    try {
-      pnidAtual = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-    } catch (_) {}
-    if (!pnidAtual) pnidAtual = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-    out.e_o_numero_configurado_no_crm = Boolean(pnidAtual) && pnidAtual === pnid
-    out.pnid_configurado_no_crm = pnidAtual
-
-    // 4. O webhook da escola está assinado nesta conta?
+    // 4. Apps assinados no número (é o que faz o webhook receber)
     const subs = chamar('/' + pnid + '/subscribed_apps')
     out.apps_assinados = { status: subs.status }
     if (subs.corpo && subs.corpo.error) {
@@ -171,13 +111,17 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-9x7k2', (e) => {
       out.apps_assinados.dados = subs.corpo
     }
 
-    // 5. Teste de envio REAL pelo número novo.
-    //
-    // `status: DISCONNECTED` pode significar várias coisas diferentes (código
-    // expirado, número não registrado, conta sem pagamento). O erro devolvido
-    // pela Meta ao tentar enviar diz qual é, sem adivinhação. Só roda quando
-    // `teste=1` e há um destino informado — é um envio de verdade, com custo
-    // de mensagem, e por isso não roda por padrão.
+    // 5. É o número que o CRM usa hoje?
+    let pnidAtual = ''
+    try {
+      pnidAtual = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+    } catch (_) {}
+    if (!pnidAtual) pnidAtual = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+    out.e_o_numero_configurado_no_crm = Boolean(pnidAtual) && pnidAtual === pnid
+    out.pnid_configurado_no_crm = pnidAtual
+
+    // 6. Teste de envio REAL. Só roda com teste=1 e para=... — é mensagem de
+    //    verdade, com custo, então não roda por padrão.
     if (q.teste === '1' && q.para) {
       let para = ('' + q.para).replace(/\D/g, '')
       if (para.length === 10 || para.length === 11) para = '55' + para
