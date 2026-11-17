@@ -497,6 +497,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // equipe. O slug vem do cadastro da escola.
     const VISITA_SLUG = 'paradiso'
     const VISITA_URL = 'https://crm-de-vendas-comercial-5ac50.goskip.app/visita/' + VISITA_SLUG
+    // O link de agendamento nunca vai cru na mensagem: a família recebe a
+    // página pelo nome (a própria página se intitula "Agendamento <Escola>").
+    const NOME_AGENDA = 'Agendamento ' + VISITA_SLUG.charAt(0).toUpperCase() + VISITA_SLUG.slice(1)
 
     let etapa = 'novo'
     let videoEnviado = false
@@ -814,6 +817,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         '\n\n' +
         'REGRAS OBRIGATÓRIAS DE FORMATO:\n' +
         '- Responda em português do Brasil, no máximo 4 linhas.\n' +
+        '- RESPONDA à pergunta da família usando a base de conhecimento acima: mandar só o link de agendamento NUNCA é resposta.\n' +
+        '- Todo link vem no fim, precedido de texto, chamando a página de agendamento de "' +
+        NOME_AGENDA +
+        '" — nunca a URL crua.\n' +
         '- Uma única pergunta ao final, e só se fizer sentido.\n' +
         '- Sem markdown com asteriscos duplos. Para negrito use *texto*.\n' +
         '- Não se apresente como IA. Você atende pela secretaria.\n' +
@@ -962,7 +969,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         // A regra agora é explícita sobre isso, porque instrução vaga a IA
         // contorna: ela cita o dia que a família propôs e inventa a vaga.
         regraVisita =
-          '\n\nA FAMILIA QUER AGENDAR AGORA. Coloque o link ja nesta mensagem, em linha propria, e diga que ela escolhe o horario que ficar melhor: ' +
+          '\n\nA FAMILIA QUER AGENDAR AGORA. Coloque o link ja nesta mensagem, em linha propria, apresentando a pagina como "' +
+          NOME_AGENDA +
+          '", e diga que ela escolhe o horario que ficar melhor: ' +
           VISITA_URL +
           '\nPROIBIDO ABSOLUTAMENTE: dizer que um dia/horario "esta disponivel", "tem vaga", "esta livre" ou "posso confirmar". Voce NAO tem a agenda. ' +
           '\nSe a familia propuser um dia e horario, NAO confirme e NAO negue: diga apenas que a pagina mostra os horarios realmente livres e que, depois de escolher, a visita aparece na agenda da escola. ' +
@@ -972,12 +981,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         regraVisita =
           '\n\nLEAD NOVO — convide para a visita ja nesta mensagem e inclua o link da agenda: ' +
           VISITA_URL +
-          '\nDiga, em uma linha, que ela escolhe o dia e o horario direto no link e que a visita e acompanhada pela equipe. ' +
+          '\nDiga, em uma linha, que ela escolhe o dia e o horario direto no ' +
+          NOME_AGENDA +
+          ' e que a visita e acompanhada pela equipe. ' +
           'PROIBIDO inventar dia e horario: quem mostra a disponibilidade e a pagina.'
       } else if (!visitaOfertada || falaDeVisita) {
         regraVisita =
           '\n\nVISITA: convide a familia para conhecer a escola e envie o link da agenda para ela escolher o horario: ' +
           VISITA_URL +
+          '\nApresente o link pelo nome, como "' +
+          NOME_AGENDA +
+          '" — nunca jogue a URL crua.' +
           '\nPROIBIDO inventar dia e horario ("terca as 10h", "quinta as 15h"). Voce NAO sabe a disponibilidade. ' +
           'Diga que ela escolhe o melhor horario direto no link, e que a secretaria confirma.'
       }
@@ -1101,7 +1115,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
             'gi',
           )
           // so age em frases que falam de horario de visita
-          const frases = reply.split(/(?<=[.!?\\n])/)
+          const frases = reply.split(/(?<=[.!?])/)
           const limpas = frases.map((f) => {
             if (!/(visita|agendar|horario|horário|atende|vaga|conhecer)/i.test(f)) return f
             const semHorario = f.replace(reDataHora, '')
@@ -1133,7 +1147,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           // família reconhece (a própria página se intitula "Agendamento ...").
           reply =
             reply.trim() +
-            '\n\nVocê pode escolher o melhor horário no Agendamento Paradiso: ' +
+            '\n\nVocê pode escolher o melhor horário no ' +
+            NOME_AGENDA +
+            ': ' +
             VISITA_URL
         }
       }
@@ -1183,7 +1199,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         // "há vagas", "sobrou horário") — a primeira versão deixava passar
         // "Temos vaga na quinta de manhã, quer que eu reserve?".
         const afirmaVaga =
-          /(esta|está|ta|tá|estao|estão|temos|tenho|sobrou|sobraram)\s+(disponivel|disponível|disponiveis|disponíveis|livre|livres|vaga|vagas|aberto|aberta|horario|horário|horarios|horários)|(tem|há|ha|existe|existem)\s+(vaga|vagas|horario|horário|horarios|horários|disponibilidade)|posso\s+confirmar|confirma(r|do)?\s+(a\s+)?(sua\s+)?visita|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado|ar)|garanto\s+(a\s+)?vaga/i
+          /(esta|está|ta|tá|estao|estão|temos|tenho|sobrou|sobraram)\s+(disponivel|disponível|disponiveis|disponíveis|livre|livres|vaga|vagas|aberto|aberta|horario|horário|horarios|horários)|(tem|há|ha|existe|existem)\s+(vaga|vagas|horario|horário|horarios|horários|disponibilidade)|posso\s+confirmar\s+(o\s+|a\s+|sua\s+)?(visita|horario|horário|presenca|presença)|confirma(r|do)?\s+(a\s+)?(sua\s+)?visita|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado|ar)|garanto\s+(a\s+)?vaga/i
         if (afirmaVaga.test(reply)) {
           // Troca a frase que promete vaga por um encaminhamento honesto.
           const frases = reply.split(/(?<=[.!?\n])/)
@@ -1198,9 +1214,22 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
             .replace(/[ \t]{2,}/g, ' ')
             .replace(/\n{3,}/g, '\n\n')
             .trim()
-          const aviso = 'Quem mostra os horários livres é a agenda: ' + VISITA_URL
-          if (nova.length < 30) nova = aviso
-          else if (nova.indexOf(VISITA_URL) === -1) nova = nova + '\n\n' + aviso
+          const aviso =
+            'Você pode escolher o melhor horário no ' + NOME_AGENDA + ': ' + VISITA_URL
+          if (nova.length < 30) {
+            // A resposta inteira foi removida por prometer vaga: sai um texto
+            // completo e honesto — NUNCA só o link (era isso que a família
+            // recebia: uma URL crua no lugar da resposta à pergunta dela).
+            nova =
+              'Não quero te passar um horário que já possa ter sido ocupado. ' +
+              'Você pode escolher o melhor horário no ' +
+              NOME_AGENDA +
+              ': ' +
+              VISITA_URL +
+              ' — lá aparecem só os horários realmente livres.'
+          } else if (nova.indexOf(VISITA_URL) === -1) {
+            nova = nova + '\n\n' + aviso
+          }
           reply = nova
           console.log('trava de disponibilidade: afirmação de vaga removida')
         }
@@ -1238,6 +1267,31 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       } else if (temValor && !temAviso) {
         // Garante o aviso quando há valor e a IA esqueceu
         reply = reply + '\n\n' + AVISO
+      }
+
+      // ---------------------------------------------------------------
+      // NUNCA RESPONDER SÓ COM O LINK
+      // Depois das travas, a resposta pode ter virado apenas a URL da
+      // agenda. A família perguntou algo: mantém um texto que faz sentido
+      // e o link entra apresentado pelo nome da página.
+      // ---------------------------------------------------------------
+      try {
+        const semLink = reply
+          .split(VISITA_URL)
+          .join(' ')
+          .replace(/[^a-zA-ZÀ-ÿ]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (reply.indexOf(VISITA_URL) !== -1 && semLink.length < 25) {
+          reply =
+            'Para eu não te passar um horário que já possa ter sido ocupado: quem mostra os horários realmente livres é a escola, no ' +
+            NOME_AGENDA +
+            ' — ' +
+            VISITA_URL +
+            '. Lá mesmo a visita já fica marcada. Posso ajudar em outra dúvida?'
+        }
+      } catch (errSoLink) {
+        console.log('trava so-link: ' + errSoLink.message)
       }
     }
 
