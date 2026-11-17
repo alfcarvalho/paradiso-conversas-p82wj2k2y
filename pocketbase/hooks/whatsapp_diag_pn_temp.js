@@ -44,7 +44,8 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
     // 1. Dados do número
     const campos =
       '?fields=id,display_phone_number,verified_name,name_status,quality_rating,' +
-      'platform_type,code_verification_status,account_mode,status,is_official_business_account'
+      'platform_type,code_verification_status,account_mode,status,is_official_business_account,' +
+      'health_status'
     const num = chamar('/' + pnid + campos)
     out.consulta_numero = { status: num.status }
     if (num.corpo && num.corpo.error) {
@@ -68,6 +69,16 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
         status: c.status || '',
         oficial: c.is_official_business_account,
       }
+      // `health_status` traz a entidade WABA onde o número vive HOJE. É a
+      // única forma de descobrir a conta quando o token não lista contas, e é
+      // o que explica o "Paid Message Account" no erro de envio.
+      const hs = (c.health_status && c.health_status.entities) || []
+      out.health_status = hs.map((x) => ({
+        entidade: x.entity_type || '',
+        id: x.id || '',
+        pode_enviar: x.can_send_message || '',
+        motivos: x.errors || [],
+      }))
     }
 
     // 2. A conta (WABA) do número, se o token alcançar
