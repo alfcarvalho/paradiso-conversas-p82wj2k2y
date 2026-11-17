@@ -32,6 +32,7 @@ routerAdd('POST', '/backend/v1/whatsapp/diag-agenda-n7q2', (e) => {
       for (let i = 0; i < ds.length; i++) {
         const d = ds[i]
         visitas.push({
+          telefone_cru: d.getString('contact_phone'),
           deal_id: d.id,
           titulo: (d.getString('title') || '').slice(0, 40),
           contato: d.getString('contact_name') || '',
@@ -134,7 +135,38 @@ routerAdd('POST', '/backend/v1/whatsapp/diag-agenda-n7q2', (e) => {
       atividadesCancel.push({ erro: errA.message })
     }
 
+    // 5) Tenta limpar um visit_date e reler: prova se o campo aceita vazio.
+    let testeLimpeza = null
+    try {
+      const alvoTeste = $app.findRecordsByFilter(
+        'deals',
+        'team = {:t} && visit_date != "" && title ~ "Carvalho"',
+        '',
+        1,
+        0,
+        { t: teamId },
+      )
+      if (alvoTeste.length > 0) {
+        const dT = alvoTeste[0]
+        const antes = dT.getString('visit_date')
+        dT.set('visit_date', '')
+        $app.save(dT)
+        const relido = $app.findRecordById('deals', dT.id)
+        testeLimpeza = {
+          deal: dT.id,
+          antes: antes,
+          depois_string: relido.getString('visit_date'),
+          campo_bruto: '' + relido.get('visit_date'),
+        }
+      } else {
+        testeLimpeza = { erro: 'nenhum deal com Carvalho e visita' }
+      }
+    } catch (errL) {
+      testeLimpeza = { erro: errL.message }
+    }
+
     return e.json(200, {
+      teste_limpeza: testeLimpeza,
       visitas_na_agenda: visitas,
       total_visitas: visitas.length,
       conversa: conversa,
