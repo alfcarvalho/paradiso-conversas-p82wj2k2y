@@ -8,7 +8,7 @@
 // O segredo nunca sai do servidor nem aparece na resposta.
 // REMOVER depois da validação.
 
-routerAdd('POST', '/backend/v1/whatsapp/validar-secret-h2p6', (e) => {
+routerAdd('POST', '/backend/v1/whatsapp/conferir-chave-app-h2p6', (e) => {
   try {
     let secret = ''
     try {
