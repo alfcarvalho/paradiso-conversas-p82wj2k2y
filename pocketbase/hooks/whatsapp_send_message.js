@@ -182,16 +182,88 @@ routerAdd(
             }
 
             // histórico atual
+            // -----------------------------------------------------------------
+            // LEITURA CORRETA DO HISTÓRICO (corrigido 17/11/2026)
+            //
+            // `messages_history` é json e o PocketBase o entrega como BYTES
+            // (lista de números). A versão anterior fazia
+            // `JSON.parse(JSON.stringify(raw))`, que com bytes vira um array de
+            // NÚMEROS. A mensagem nova era empurrada nesse array e gravada
+            // assim — cada gravação inflava o campo e a tela mostrava centenas
+            // de bolhas vazias com tique na conversa.
+            //
+            // Agora: decodifica bytes UTF-8 (incluindo emoji, 4 bytes), e
+            // grava sempre ARRAY DE OBJETOS.
+            // -----------------------------------------------------------------
+            const decodificarBytes = (h) => {
+              let s = ''
+              for (let i = 0; i < h.length; i++) {
+                const bNum = h[i]
+                if (bNum < 0x80) s += String.fromCharCode(bNum)
+                else if (bNum >= 0xc0 && bNum < 0xe0 && i + 1 < h.length) {
+                  s += String.fromCharCode(((bNum & 0x1f) << 6) | (h[i + 1] & 0x3f))
+                  i += 1
+                } else if (bNum >= 0xe0 && bNum < 0xf0 && i + 2 < h.length) {
+                  s += String.fromCharCode(
+                    ((bNum & 0x0f) << 12) | ((h[i + 1] & 0x3f) << 6) | (h[i + 2] & 0x3f),
+                  )
+                  i += 2
+                } else if (bNum >= 0xf0 && i + 3 < h.length) {
+                  const cp =
+                    ((bNum & 0x07) << 18) |
+                    ((h[i + 1] & 0x3f) << 12) |
+                    ((h[i + 2] & 0x3f) << 6) |
+                    (h[i + 3] & 0x3f)
+                  const c2 = cp - 0x10000
+                  s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+                  i += 3
+                } else i += 1
+              }
+              return s
+            }
+            const lerHist = (bruto) => {
+              let valor = bruto
+              for (let tent = 0; tent < 4; tent++) {
+                if (typeof valor === 'string') {
+                  try {
+                    valor = JSON.parse(valor)
+                    continue
+                  } catch (_) {
+                    return []
+                  }
+                }
+                if (Array.isArray(valor)) {
+                  let soNumeros = valor.length > 0
+                  for (let i2 = 0; i2 < valor.length; i2++) {
+                    if (typeof valor[i2] !== 'number') {
+                      soNumeros = false
+                      break
+                    }
+                  }
+                  if (soNumeros) {
+                    try {
+                      valor = JSON.parse(decodificarBytes(valor))
+                      continue
+                    } catch (_) {
+                      return []
+                    }
+                  }
+                  return valor
+                }
+                return []
+              }
+              return []
+            }
+
             let hist = []
             try {
-              const raw = conv.get('messages_history')
-              if (raw) {
-                hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
-              }
+              hist = lerHist(conv.get('messages_history'))
             } catch (_) {
               hist = []
             }
             if (!Array.isArray(hist)) hist = []
+            // Descarta entrada sem texto: era bolha vazia, só o tique.
+            hist = hist.filter((m) => m && typeof m === 'object' && ('' + (m.text || '')).trim())
 
             const agora = new Date().toISOString()
             const quem = (body.sender || '').trim() === 'bot' ? 'bot' : 'human'
@@ -208,6 +280,8 @@ routerAdd(
             // respondendo, o relógio NÃO anda — senão a conversa parada
             // pareceria atendida.
             if (quem === 'family') conv.set('last_inbound_at', agora)
+            // Array de objetos: formato correto do campo json.
+            conv.set('messages_history', hist)
             $app.save(conv)
             conversationId = conv.id
           }
