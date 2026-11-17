@@ -1129,7 +1129,12 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           reply.indexOf(VISITA_URL) === -1 &&
           /visita|agendar|conhecer/i.test(reply)
         ) {
-          reply = reply.trim() + '\n\nEscolha o melhor horário direto na agenda: ' + VISITA_URL
+          // O link nunca vai cru: apresenta com texto antes, pelo nome que a
+          // família reconhece (a própria página se intitula "Agendamento ...").
+          reply =
+            reply.trim() +
+            '\n\nVocê pode escolher o melhor horário no Agendamento Paradiso: ' +
+            VISITA_URL
         }
       }
 
