@@ -797,8 +797,24 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
       const convoText = convoLines.length > 0 ? convoLines.join('\n') : '(primeira mensagem)'
 
-      const displayName = body.contact_name || body.profile_name || ''
-      const greeting = firstName ? 'A família já é conhecida: ' + firstName + '.' : ''
+      // -----------------------------------------------------------------
+      // DE ONDE VEM O NOME QUE O BOT USA
+      //
+      // ACONTECEU (17/11/2026): o bot cumprimentou por "Vanessa" uma pessoa
+      // que nunca disse esse nome. O nome vinha do campo `family_name` da
+      // conversa — um registro que pode ser de outro uso do mesmo número, ou
+      // de um contato importado. O bot tratava isso como fato.
+      //
+      // Regra nova: o nome só é usado quando vem do PERFIL DO WHATSAPP desta
+      // mensagem (o que a própria pessoa tem no aparelho). O `family_name`
+      // gravado continua servindo para a secretaria identificar a conversa na
+      // Central, mas NÃO entra na boca do bot.
+      // -----------------------------------------------------------------
+      const displayName = (body.contact_name || body.profile_name || '').trim()
+      const nomeDoPerfil = displayName.replace(/^Fam[íi]lia\s+/i, '').split(' ')[0]
+      const greeting = nomeDoPerfil
+        ? 'A família já é conhecida: ' + nomeDoPerfil + '.'
+        : 'NAO use nenhum nome para chamar a familia: voce nao sabe o nome dela. Se precisar, pergunte.'
 
       // A família falou de família fundadora? (regra 1.1 do manual)
       const falouFundadora = /fundadora/.test(lower)
