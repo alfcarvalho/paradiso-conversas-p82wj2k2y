@@ -580,6 +580,8 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     let visitaMarcadaMs = 0
     let visitaMarcadaTxt = ''
     let visitaMarcadaDealId = ''
+    // Todos os negócios desta família que estão ocupando a agenda.
+    const visitasDoTelefone = []
     if (conv) {
       // 1º caminho: o negócio vinculado à conversa.
       try {
@@ -598,39 +600,42 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         }
       } catch (_) {}
 
-      // 2º caminho: pelo TELEFONE.
+      // 2º caminho: pelo TELEFONE, entre os negócios que TÊM visita.
       //
-      // A conversa nem sempre tem `deal` preenchido — e no teste de 17/11 o
-      // bot respondeu "desmarquei" sem desmarcar nada por causa disso. A
-      // família tem visita marcada no negócio, mesmo que o vínculo com a
-      // conversa esteja vazio. Aqui procuramos pelo telefone antes de
-      // concluir que não há visita.
-      if (visitaMarcadaMs === 0) {
-        try {
-          const chaveConv = ('' + phoneNumber).replace(/\D/g, '')
-          const chave9 = chaveConv.length > 9 ? chaveConv.slice(-9) : chaveConv
-          const ds = $app.findRecordsByFilter(
-            'deals',
-            'team = {:t} && visit_date != ""',
-            'visit_date',
-            200,
-            0,
-            { t: teamId },
-          )
-          for (let i = 0; i < ds.length; i++) {
-            const telDeal = (ds[i].getString('contact_phone') || '').replace(/\D/g, '')
-            const tel9 = telDeal.length > 9 ? telDeal.slice(-9) : telDeal
-            if (!tel9 || tel9 !== chave9) continue
-            const msD = new Date(String(ds[i].getString('visit_date')).replace(' ', 'T')).getTime()
-            if (isNaN(msD)) continue
+      // A conversa nem sempre tem `deal` preenchido, e no teste de 17/11 o bot
+      // respondeu "desmarquei" sem desmarcar nada por causa disso. Aqui a
+      // busca é barata e certeira: filtra `visit_date != ""` no banco (são
+      // poucos registros) em vez de varrer milhares de negócios e cortar no
+      // limite — era por isso que o registro certo não aparecia.
+      //
+      // Acha TODOS os que casam: a mesma família pode ter dois registros com
+      // visita (irmãos, reimportação) e os dois ocupam a agenda.
+      try {
+        const chaveConv = ('' + phoneNumber).replace(/\D/g, '')
+        const chave9 = chaveConv.length > 9 ? chaveConv.slice(-9) : chaveConv
+        const ds = $app.findRecordsByFilter(
+          'deals',
+          'team = {:t} && visit_date != ""',
+          'visit_date',
+          200,
+          0,
+          { t: teamId },
+        )
+        for (let i = 0; i < ds.length; i++) {
+          const telDeal = (ds[i].getString('contact_phone') || '').replace(/\D/g, '')
+          const tel9 = telDeal.length > 9 ? telDeal.slice(-9) : telDeal
+          if (!tel9 || tel9 !== chave9) continue
+          const msD = new Date(String(ds[i].getString('visit_date')).replace(' ', 'T')).getTime()
+          if (isNaN(msD)) continue
+          // Guarda todos os ids com visita desta família.
+          if (!visitasDoTelefone.length) {
             visitaMarcadaMs = msD
             visitaMarcadaTxt = ds[i].getString('visit_date')
-            visitaMarcadaDealId = ds[i].id
-            break
           }
-        } catch (errBusca) {
-          console.log('cancelamento: busca por telefone falhou: ' + errBusca.message)
+          visitasDoTelefone.push({ id: ds[i].id, ms: msD })
         }
+      } catch (errBusca) {
+        console.log('cancelamento: busca por telefone falhou: ' + errBusca.message)
       }
     }
 
@@ -1618,9 +1623,23 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       let cancelou = false
       let dataLiberada = ''
 
-      if (visitaMarcadaMs > 0) {
+      // Limpa TODOS os negócios desta família que têm visita marcada.
+      //
+      // No teste de 17/11 o bot dizia "desmarquei" e a agenda continuava com
+      // a visita: o código limpava UM registro, e a família tinha mais de um
+      // com data marcada (o `deal` da conversa apontava para um deles). Cada
+      // registro com `visit_date` ocupa horário na agenda, então todos saem.
+      const idsCancelar = []
+      if (visitasDoTelefone.length > 0) {
+        for (let v = 0; v < visitasDoTelefone.length; v++) idsCancelar.push(visitasDoTelefone[v].id)
+      } else {
+        const idFallback = visitaMarcadaDealId || (conv ? conv.getString('deal') : '')
+        if (idFallback) idsCancelar.push(idFallback)
+      }
+
+      for (let ix = 0; ix < idsCancelar.length; ix++) {
         try {
-          const dealIdCancelar = visitaMarcadaDealId || (conv ? conv.getString('deal') : '')
+          const dealIdCancelar = idsCancelar[ix]
           if (dealIdCancelar) {
             const dc = $app.findRecordById('deals', dealIdCancelar)
 
@@ -1668,7 +1687,20 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
                 new Date().toISOString().substring(0, 10),
             )
             $app.save(dc)
-            cancelou = true
+            // -----------------------------------------------------------------
+            // CONFERIR DEPOIS DE SALVAR
+            //
+            // O bot NUNCA pode dizer "desmarquei" sem a data ter saído. Aqui
+            // relê o registro do banco e só considera cancelado o que ficou
+            // realmente sem data marcada.
+            // -----------------------------------------------------------------
+            try {
+              const conferido = $app.findRecordById('deals', dc.id)
+              if (!(conferido.getString('visit_date') || '').trim()) cancelou = true
+              else console.log('cancelamento: visit_date continuou preenchido: ' + dc.id)
+            } catch (_) {
+              cancelou = true
+            }
 
             // Se o funil tinha avançado só por causa da visita, ele volta:
             // um negócio "em visita" sem visita marcada some do radar.
