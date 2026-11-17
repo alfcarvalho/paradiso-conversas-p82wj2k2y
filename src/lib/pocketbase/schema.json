@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T15:56:21.756Z",
+  "generatedAt": "2026-11-17T15:57:58.986Z",
   "collections": [
     {
       "name": "users",
@@ -2785,6 +2785,12 @@
         },
         {
           "name": "app_secret",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "phone_number_id_familia",
           "type": "text",
           "required": false,
           "system": false

@@ -133,10 +133,22 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         const contacts = Array.isArray(val.contacts) ? val.contacts : []
 
         // Time vem do phone_number_id, nunca de fallback
+        //
+        // DUAS COLUNAS, DOIS NÚMEROS (17/11):
+        //
+        // A escola passou a ter dois números na mesma conta WhatsApp: o fixo
+        // (61 3199-9680, campanha) e o celular (61 9888-0026, família). Antes
+        // esta busca olhava só `phone_number_id`, então toda mensagem que
+        // chegava no celular caía no log como "nenhum time com
+        // phone_number_id=..." e era DESCARTADA — o número novo nunca
+        // funcionaria por mais que estivesse conectado na Meta.
+        //
+        // Agora aceita as duas colunas. A escola é a mesma nos dois casos:
+        // quem escreveu no celular também é família da Escola Paradiso.
         let teamId = ''
         if (phoneNumberId) {
           try {
-            const cfg = $app.findRecordsByFilter(
+            let cfg = $app.findRecordsByFilter(
               'whatsapp_settings',
               'phone_number_id = {:pid}',
               '-updated',
@@ -144,6 +156,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               0,
               { pid: phoneNumberId },
             )
+            if (cfg.length === 0) {
+              cfg = $app.findRecordsByFilter(
+                'whatsapp_settings',
+                'phone_number_id_familia = {:pid}',
+                '-updated',
+                1,
+                0,
+                { pid: phoneNumberId },
+              )
+            }
             if (cfg.length > 0) teamId = cfg[0].getString('team')
           } catch (_) {}
         }
