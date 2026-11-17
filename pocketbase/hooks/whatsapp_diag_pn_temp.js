@@ -1,8 +1,8 @@
 // DIAGNÓSTICO TEMPORÁRIO — estado de um Phone Number ID na Meta.
 //
-// Confere o número que a escola acabou de recadastrar antes de ligar no CRM:
-// dados do número, conta (WABA) via health_status, leitura avulsa de objetos
-// da Graph e teste de envio opcional.
+// Confere o número que a escola recadastrou antes de ligar no CRM: dados do
+// número, conta (WABA) via health_status, leitura avulsa de um objeto da Graph
+// e teste de envio opcional.
 //
 // Não devolve telefone completo, nome de família nem o token.
 // REMOVER depois do diagnóstico.
@@ -92,27 +92,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
       }))
     }
 
-    // 2. Contas que o token alcança
-    const negocios = chamar('/me/businesses?fields=id,name,owned_whatsapp_business_accounts')
-    out.contas_do_token = { status: negocios.status }
-    if (negocios.corpo && negocios.corpo.error) {
-      out.contas_do_token.erro = negocios.corpo.error.message || ''
-    } else {
-      const b = (negocios.corpo && negocios.corpo.data) || []
-      out.contas_do_token.dados = b.map((x) => ({
-        business_id: x.id,
-        business_nome: x.name || '',
-        wabas: (
-          (x.owned_whatsapp_business_accounts && x.owned_whatsapp_business_accounts.data) ||
-          []
-        ).map((w) => ({
-          id: w.id,
-          nome: w.name || '',
-        })),
-      }))
-    }
-
-    // 3. É o número que o CRM usa hoje?
+    // 2. É o número que o CRM usa hoje?
     let pnidAtual = ''
     try {
       pnidAtual = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
@@ -121,7 +101,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
     out.e_o_numero_configurado_no_crm = Boolean(pnidAtual) && pnidAtual === pnid
     out.pnid_configurado_no_crm = pnidAtual
 
-    // 4. Teste de envio REAL. Só roda com teste=1 e para=... — é mensagem de
+    // 3. Teste de envio REAL. Só roda com teste=1 e para=... — é mensagem de
     //    verdade, com custo, então não roda por padrão.
     if (q.teste === '1' && q.para) {
       let para = ('' + q.para).replace(/\D/g, '')
