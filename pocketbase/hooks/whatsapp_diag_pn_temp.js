@@ -111,6 +111,36 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
       out.apps_assinados.dados = subs.corpo
     }
 
+    // 4b. Contas atribuídas ao token por outras rotas
+    const atribuidas = chamar('/me/assigned_whatsapp_business_accounts')
+    out.contas_atribuidas = {
+      status: atribuidas.status,
+      erro: atribuidas.corpo && atribuidas.corpo.error ? atribuidas.corpo.error.message : '',
+      dados: atribuidas.corpo && atribuidas.corpo.data ? atribuidas.corpo.data : null,
+    }
+
+    // 4c. O que o próprio token declara: escopos, ativos e app
+    const dep = chamar('/debug_token?input_token=' + encodeURIComponent(token))
+    out.sobre_o_token = { status: dep.status }
+    if (dep.corpo && dep.corpo.error) {
+      out.sobre_o_token.erro = dep.corpo.error.message || ''
+    } else {
+      const d = (dep.corpo && dep.corpo.data) || {}
+      out.sobre_o_token.dados = {
+        app_id: d.app_id || '',
+        tipo: d.type || '',
+        valido: d.is_valid,
+        emissao: d.issued_at || 0,
+        expira: d.expires_at || 0,
+        escopos: d.scopes || [],
+        escopos_detalhados: (d.granular_scopes || []).map((g) => ({
+          escopo: g.scope,
+          alvos: g.target_ids || [],
+        })),
+        id_usuario: d.user_id || '',
+      }
+    }
+
     // 5. É o número que o CRM usa hoje?
     let pnidAtual = ''
     try {
