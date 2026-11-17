@@ -71,7 +71,50 @@ routerAdd('POST', '/backend/v1/whatsapp/teste-final-n7q2', (e) => {
       envio = r2.json || { status: r2.statusCode }
     }
 
+    // Conferência: o que ficou gravado na conversa do número de teste.
+    // Serve para provar a correção da bolha duplicada.
+    let conversaTeste = null
+    try {
+      const convs = $app.findRecordsByFilter(
+        'whatsapp_conversations',
+        'team = {:t}',
+        '-updated',
+        5,
+        0,
+        { t: teamId },
+      )
+      for (let i = 0; i < convs.length; i++) {
+        const c = convs[i]
+        const tel = (c.getString('phone_number') || '').replace(/\D/g, '')
+        if (tel.slice(-9) !== destino.slice(-9)) continue
+        let hist = []
+        try {
+          const raw = c.get('messages_history')
+          if (raw)
+            hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+        } catch (_) {}
+        if (!Array.isArray(hist)) hist = []
+        const textos = hist.map((h) => ('' + ((h || {}).text || '')).slice(0, 30))
+        conversaTeste = {
+          id: c.id,
+          status: c.getString('status'),
+          total_mensagens: hist.length,
+          textos: textos,
+          // Quantas vezes o MESMO texto aparece: 1 = sem duplicata.
+          repetidos: textos.reduce((acc, t) => {
+            if (!t) return acc
+            acc[t] = (acc[t] || 0) + 1
+            return acc
+          }, {}),
+        }
+        break
+      }
+    } catch (errC) {
+      conversaTeste = { erro: errC.message }
+    }
+
     return e.json(200, {
+      conversa_teste: conversaTeste,
       selecao: {
         total: r1.total,
         fontes: r1.fontes,
