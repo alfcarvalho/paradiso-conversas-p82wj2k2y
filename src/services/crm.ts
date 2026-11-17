@@ -1540,6 +1540,84 @@ export const rdConversasService = {
 }
 
 // --- WHATSAPP OFICIAL (META CLOUD API) ---
+/**
+ * NOVA CONVERSA — a ESCOLA inicia o contato com a família.
+ *
+ * Substitui o uso de `whatsappService.simulateIncoming` no botão "Iniciar Nova
+ * Conversa". O simulateIncoming finge que a FAMÍLIA escreveu: o texto entra
+ * como mensagem recebida, o bot responde e a conversa cai na caixa da escola.
+ * Não é envio — é simulação de recebimento. Estas funções enviam de verdade,
+ * da escola para a família, pelo número de família.
+ */
+export const novaConversaService = {
+  /** Quem receberia, sem enviar nada. Serve para a prévia do modal. */
+  async contatosElegiveis(payload: {
+    team_id: string
+    carteiras?: string[]
+    serie?: string
+    turno?: string
+    busca?: string
+    telefone?: string
+  }): Promise<{ success: boolean; total: number; amostra: any[]; tem_mais: boolean }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/contatos-elegiveis`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(payload),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error || 'Erro ao contar os contatos')
+    return data
+  },
+
+  /** Envia de verdade: da escola para a família. */
+  async enviar(payload: {
+    team_id: string
+    mensagem: string
+    carteiras?: string[]
+    serie?: string
+    turno?: string
+    busca?: string
+    telefone?: string
+    template_name?: string
+    template_lang?: string
+    confirmar?: boolean
+    limite?: number
+  }): Promise<{
+    success: boolean
+    total: number
+    enviados: number
+    falhas: number
+    fora_da_janela?: number
+    requer_confirmacao?: boolean
+    limite?: number
+    message: string
+    resultados: Array<{ nome: string; telefone: string; ok: boolean; motivo: string }>
+  }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/nova-conversa`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(payload),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok || data.success === false) {
+      throw new Error(data?.error || 'Erro ao enviar a nova conversa')
+    }
+    return data
+  },
+}
+
 export const whatsappOfficialService = {
   async getStatus(teamId?: string): Promise<import('@/types/crm').WhatsAppOfficialStatus> {
     const query = teamId ? `?team_id=${encodeURIComponent(teamId)}` : ''

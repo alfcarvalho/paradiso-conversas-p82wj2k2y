@@ -38,6 +38,8 @@ import { useAuth } from '@/context/AuthContext'
 import {
   whatsappService,
   whatsappOfficialService,
+  novaConversaService,
+  walletsService,
   dealService,
   activityService,
   teamService,
@@ -183,13 +185,33 @@ export const WhatsAppSimulator: React.FC = () => {
   >('follow-up')
   const [newActivityDate, setNewActivityDate] = useState('')
 
-  // New Conversation Modal
+  // ---------------------------------------------------------------------
+  // MODAL: NOVA CONVERSA — A ESCOLA ESCREVE PARA A FAMÍLIA
+  //
+  // ANTES este modal pedia "Mensagem Inicial da Família", ou seja, inventava
+  // uma mensagem RECEBIDA. O texto entrava como se a família tivesse escrito,
+  // o bot respondia e a conversa caía na caixa da escola. A secretaria
+  // queria o contrário: escrever para a família.
+  //
+  // AGORA: o texto é a mensagem que a ESCOLA envia, e o destinatário é
+  // escolhido por carteira de contato, série e turno (ou um número avulso).
+  // ---------------------------------------------------------------------
   const [isNewConvModalOpen, setIsNewConvModalOpen] = useState(false)
-  const [newFamilyName, setNewFamilyName] = useState('Família Santos')
-  const [newPhone, setNewPhone] = useState('(11) 98765-4321')
-  const [newInitialMsg, setNewInitialMsg] = useState(
-    'Olá! Gostaria de agendar uma visita na escola.',
+  const [newMessage, setNewMessage] = useState(
+    'Olá! Aqui é a secretaria da Escola Paradiso. Podemos conversar sobre a matrícula do seu filho?',
   )
+  const [wallets, setWallets] = useState<Array<{ id: string; name: string; code?: string }>>([])
+  const [selWallets, setSelWallets] = useState<string[]>([])
+  const [selGrade, setSelGrade] = useState<string>('')
+  const [selShift, setSelShift] = useState<string>('')
+  const [modoDestino, setModoDestino] = useState<'carteira' | 'avulso'>('carteira')
+  const [avulsoPhone, setAvulsoPhone] = useState('')
+  const [previaTotal, setPreviaTotal] = useState<number | null>(null)
+  const [previaAmostra, setPreviaAmostra] = useState<
+    Array<{ nome: string; telefone: string; serie?: string; turno?: string }>
+  >([])
+  const [contandoPrevia, setContandoPrevia] = useState(false)
+  const [sendingNewConv, setSendingNewConv] = useState(false)
 
   // Transfer Attendant Modal
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
@@ -216,17 +238,21 @@ export const WhatsAppSimulator: React.FC = () => {
     if (!team?.id) return
     setFetching(true)
     try {
-      const [convsData, dealsData, membersData, gradesData] = await Promise.all([
+      const [convsData, dealsData, membersData, gradesData, walletsData] = await Promise.all([
         whatsappService.getConversationsByTeam(team.id).catch(() => [] as WhatsAppConversation[]),
         dealService.getDealsByTeam(team.id).catch(() => [] as Deal[]),
         teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
         schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
+        // Carteiras de contato da escola: é por elas que a secretaria escolhe
+        // para quem escrever na nova conversa.
+        walletsService.getByTeam(team.id).catch(() => [] as any[]),
       ])
 
       setConversations(convsData)
       setDeals(dealsData)
       setTeamMembers(membersData)
       setGrades(gradesData)
+      setWallets(walletsData as Array<{ id: string; name: string; code?: string }>)
 
       // Auto-select first conversation if none selected yet
       if (convsData.length > 0 && !selectedConv) {
@@ -510,8 +536,8 @@ export const WhatsAppSimulator: React.FC = () => {
     const text = (customText || inputText).trim()
     if (!text || !team?.id || loading) return
 
-    const phone = selectedConv?.phone_number || newPhone || '5511999990000'
-    const family = selectedConv?.family_name || newFamilyName || 'Família'
+    const phone = selectedConv?.phone_number || avulsoPhone || ''
+    const family = selectedConv?.family_name || 'Família'
     const cleanPhone = phone.replace(/\D/g, '')
 
     // Optimistic message append
@@ -849,29 +875,102 @@ export const WhatsAppSimulator: React.FC = () => {
     }
   }
 
-  // Create brand new conversation thread
-  const handleCreateNewThread = async () => {
-    if (!team?.id || !newPhone.trim()) return
+  // -------------------------------------------------------------------
+  // NOVA CONVERSA — envia DE VERDADE, da escola para a família.
+  //
+  // ANTES esta função chamava `whatsappService.simulateIncoming`, que é o
+  // motor de mensagem RECEBIDA: o texto da secretaria entrava como se a
+  // família tivesse escrito, o bot acordava, respondia, e a conversa caía na
+  // caixa da escola. Era por isso que "iniciar nova conversa" parecia enviar
+  // para dentro.
+  //
+  // AGORA: a mensagem sai pela API oficial, do número de família, para os
+  // contatos escolhidos (carteira de contato, série e turno), e a conversa
+  // nasce como atendimento da secretaria.
+  // -------------------------------------------------------------------
+  const filtrosDaSelecao = () => ({
+    carteiras: modoDestino === 'carteira' ? selWallets : [],
+    serie: modoDestino === 'carteira' ? selGrade : '',
+    turno: modoDestino === 'carteira' ? selShift : '',
+    telefone: modoDestino === 'avulso' ? avulsoPhone.trim() : '',
+  })
+
+  // Prévia: quem receberia. Só conta, não envia nada.
+  const contarDestinatarios = async () => {
+    if (!team?.id) return
+    setContandoPrevia(true)
     try {
-      const created = await whatsappService.simulateIncoming({
+      const res = await novaConversaService.contatosElegiveis({
         team_id: team.id,
-        phone_number: newPhone.trim(),
-        family_name: newFamilyName.trim() || 'Nova Família',
-        message: newInitialMsg.trim() || 'Olá! Gostaria de informações.',
+        ...filtrosDaSelecao(),
+      })
+      setPreviaTotal(res.total)
+      setPreviaAmostra(res.amostra || [])
+    } catch (err: any) {
+      setPreviaTotal(null)
+      setPreviaAmostra([])
+      toast({ variant: 'destructive', title: 'Erro ao contar contatos', description: err.message })
+    } finally {
+      setContandoPrevia(false)
+    }
+  }
+
+  const handleCreateNewThread = async (forcar = false) => {
+    if (!team?.id) return
+    if (!newMessage.trim()) {
+      toast({ variant: 'destructive', title: 'Escreva a mensagem que a escola vai enviar' })
+      return
+    }
+    if (modoDestino === 'avulso' && !avulsoPhone.trim()) {
+      toast({ variant: 'destructive', title: 'Informe o número da família' })
+      return
+    }
+    if (modoDestino === 'carteira' && selWallets.length === 0 && !selGrade && !selShift) {
+      toast({
+        variant: 'destructive',
+        title: 'Escolha a carteira, a série ou o turno',
+        description: 'Sem filtro a mensagem sairia para toda a base da escola.',
+      })
+      return
+    }
+
+    setSendingNewConv(true)
+    try {
+      const res = await novaConversaService.enviar({
+        team_id: team.id,
+        mensagem: newMessage.trim(),
+        ...filtrosDaSelecao(),
+        confirmar: forcar,
       })
 
+      // Acima do teto: a tela pede confirmação em vez de disparar em silêncio.
+      if (res.requer_confirmacao) {
+        const ok = window.confirm(
+          `${res.total} famílias serão alcançadas (o teto por envio é ${res.limite}).\n\n` +
+            'Cada mensagem é paga e não tem como desfazer.\n\nConfirma o envio para todas?',
+        )
+        setSendingNewConv(false)
+        if (ok) await handleCreateNewThread(true)
+        return
+      }
+
       setIsNewConvModalOpen(false)
+      setPreviaTotal(null)
+      setPreviaAmostra([])
       toast({
-        title: 'Conversa iniciada',
-        description: 'Nova sessão aberta na Central WhatsApp.',
+        title: res.enviados > 0 ? 'Mensagem enviada pela escola' : 'Nada foi enviado',
+        description: res.message,
+        variant: res.enviados > 0 ? undefined : 'destructive',
       })
       await loadInitialData()
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Erro ao criar conversa',
+        title: 'Erro ao enviar a mensagem',
         description: err.message,
       })
+    } finally {
+      setSendingNewConv(false)
     }
   }
 
@@ -1946,45 +2045,195 @@ export const WhatsAppSimulator: React.FC = () => {
       {/* MODAL: NOVA CONVERSA NO WHATSAPP                          */}
       {/* ========================================================= */}
       <Dialog open={isNewConvModalOpen} onOpenChange={setIsNewConvModalOpen}>
-        <DialogContent className="max-w-md bg-white border-[#E5E9F0] p-5 rounded-2xl shadow-xl">
+        <DialogContent className="max-w-lg bg-white border-[#E5E9F0] p-5 rounded-2xl shadow-xl">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 border border-[#c7ede6] flex items-center justify-center">
                 <MessageSquare className="w-4 h-4" />
               </div>
-              <span>Iniciar Nova Conversa WhatsApp</span>
+              <span>Enviar mensagem da escola</span>
             </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-3 py-2">
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Nome do Responsável / Família</Label>
-              <Input
-                value={newFamilyName}
-                onChange={(e) => setNewFamilyName(e.target.value)}
-                placeholder="Ex: Família Carvalho"
-                className="h-9 text-xs border-[#E5E9F0] rounded-lg"
-              />
+            {/* Para quem */}
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={modoDestino === 'carteira' ? 'default' : 'outline'}
+                onClick={() => setModoDestino('carteira')}
+                className={`h-8 text-xs rounded-lg flex-1 ${
+                  modoDestino === 'carteira'
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                    : 'border-[#E5E9F0]'
+                }`}
+              >
+                Por carteira de contato
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={modoDestino === 'avulso' ? 'default' : 'outline'}
+                onClick={() => {
+                  setModoDestino('avulso')
+                  setPreviaTotal(null)
+                  setPreviaAmostra([])
+                }}
+                className={`h-8 text-xs rounded-lg flex-1 ${
+                  modoDestino === 'avulso'
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                    : 'border-[#E5E9F0]'
+                }`}
+              >
+                Um número só
+              </Button>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Número do WhatsApp (com DDD)</Label>
-              <Input
-                value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
-                placeholder="Ex: (11) 98765-4321"
-                className="h-9 text-xs font-mono border-[#E5E9F0] rounded-lg"
-              />
-            </div>
+            {modoDestino === 'avulso' ? (
+              <div className="space-y-1">
+                <Label className="text-xs text-slate-600">WhatsApp da família (com DDD)</Label>
+                <Input
+                  value={avulsoPhone}
+                  onChange={(e) => setAvulsoPhone(e.target.value)}
+                  placeholder="Ex: (61) 99888-0026"
+                  className="h-9 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                />
+              </div>
+            ) : (
+              <>
+                {/* Carteira de contato */}
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Carteira de contato</Label>
+                  {wallets.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">
+                      Nenhuma carteira cadastrada. Selecione por série ou turno abaixo.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {wallets.map((w) => {
+                        const ativa = selWallets.indexOf(w.id) !== -1
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() => {
+                              setSelWallets((prev) =>
+                                prev.indexOf(w.id) !== -1
+                                  ? prev.filter((x) => x !== w.id)
+                                  : [...prev, w.id],
+                              )
+                              setPreviaTotal(null)
+                            }}
+                            className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
+                              ativa
+                                ? 'bg-teal-600 text-white border-teal-600'
+                                : 'bg-white text-slate-600 border-[#E5E9F0] hover:border-teal-300'
+                            }`}
+                          >
+                            {w.name}
+                            {w.code ? ` · ${w.code}` : ''}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
 
+                {/* Série e turno */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-600">Série / turma</Label>
+                    <Select
+                      value={selGrade || 'todas'}
+                      onValueChange={(v) => {
+                        setSelGrade(v === 'todas' ? '' : v)
+                        setPreviaTotal(null)
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs border-[#E5E9F0] rounded-lg">
+                        <SelectValue placeholder="Todas" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todas">Todas as séries</SelectItem>
+                        {grades.map((g: any) => (
+                          <SelectItem key={g.id || g.name} value={g.name}>
+                            {g.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-600">Turno</Label>
+                    <Select
+                      value={selShift || 'todos'}
+                      onValueChange={(v) => {
+                        setSelShift(v === 'todos' ? '' : v)
+                        setPreviaTotal(null)
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs border-[#E5E9F0] rounded-lg">
+                        <SelectValue placeholder="Todos" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos os turnos</SelectItem>
+                        <SelectItem value="matutino">Matutino</SelectItem>
+                        <SelectItem value="vespertino">Vespertino</SelectItem>
+                        <SelectItem value="integral">Integral</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Prévia: quem receberia */}
+                <div className="rounded-lg border border-[#E5E9F0] bg-[#F8FAFC] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-600">
+                      {contandoPrevia
+                        ? 'Contando...'
+                        : previaTotal === null
+                          ? 'Confira quem vai receber'
+                          : `${previaTotal} contato(s) selecionado(s)`}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={contarDestinatarios}
+                      disabled={contandoPrevia}
+                      className="h-7 text-[11px] border-[#E5E9F0] rounded-md"
+                    >
+                      <Filter className="w-3 h-3 mr-1" />
+                      Conferir
+                    </Button>
+                  </div>
+                  {previaAmostra.length > 0 && (
+                    <div className="mt-2 space-y-0.5 max-h-24 overflow-y-auto">
+                      {previaAmostra.map((c, i) => (
+                        <div key={i} className="text-[10px] text-slate-500 flex justify-between">
+                          <span className="truncate">{c.nome}</span>
+                          <span className="font-mono">{c.telefone}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* Mensagem */}
             <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Mensagem Inicial da Família</Label>
+              <Label className="text-xs text-slate-600">Mensagem que a escola vai enviar</Label>
               <Textarea
-                value={newInitialMsg}
-                onChange={(e) => setNewInitialMsg(e.target.value)}
-                placeholder="Ex: Olá! Gostaria de agendar uma visita para conhecer o colégio."
+                value={newMessage}
+                onChange={(e) => setNewMessage(e.target.value)}
+                placeholder="Ex: Olá! Aqui é a secretaria da escola. Podemos falar sobre a matrícula?"
                 className="text-xs min-h-[80px] border-[#E5E9F0] rounded-lg"
               />
+              <p className="text-[10px] text-slate-400">
+                O bot não responde por cima: a conversa fica com a secretaria.
+              </p>
             </div>
           </div>
 
@@ -1999,11 +2248,12 @@ export const WhatsAppSimulator: React.FC = () => {
             </Button>
             <Button
               size="sm"
-              onClick={handleCreateNewThread}
-              disabled={!newPhone.trim() || !newInitialMsg.trim()}
+              onClick={() => handleCreateNewThread()}
+              disabled={sendingNewConv || !newMessage.trim()}
               className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white rounded-lg shadow-2xs font-medium"
             >
-              Criar Conversa
+              <Send className="w-3 h-3 mr-1" />
+              {sendingNewConv ? 'Enviando...' : 'Enviar para a família'}
             </Button>
           </DialogFooter>
         </DialogContent>
