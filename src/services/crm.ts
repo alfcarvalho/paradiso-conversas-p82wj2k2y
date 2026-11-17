@@ -1578,14 +1578,18 @@ export const novaConversaService = {
   /** Envia de verdade: da escola para a família. */
   async enviar(payload: {
     team_id: string
-    mensagem: string
+    mensagem?: string
     carteiras?: string[]
     serie?: string
     turno?: string
     busca?: string
     telefone?: string
-    template_name?: string
-    template_lang?: string
+    /** ID do registro em message_templates: nome e idioma vêm do banco. */
+    template_id?: string
+    /** Valores de {{1}}, {{2}}… Aceita {nome} e {primeiro_nome} por contato. */
+    template_values?: string[]
+    /** Envia só para este número, ignorando a seleção. */
+    teste_phone?: string
     confirmar?: boolean
     limite?: number
   }): Promise<{

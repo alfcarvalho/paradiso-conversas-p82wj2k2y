@@ -40,6 +40,7 @@ import {
   whatsappOfficialService,
   novaConversaService,
   walletsService,
+  templatesService,
   dealService,
   activityService,
   teamService,
@@ -212,6 +213,23 @@ export const WhatsAppSimulator: React.FC = () => {
   >([])
   const [contandoPrevia, setContandoPrevia] = useState(false)
   const [sendingNewConv, setSendingNewConv] = useState(false)
+  const [fontesPrevia, setFontesPrevia] = useState<{ alunos?: number; negocios?: number }>({})
+
+  // ---------------------------------------------------------------------
+  // TEMPLATE E TESTE
+  //
+  // Texto livre só chega a quem falou com a escola nas últimas 24h. Para
+  // "iniciar conversa" a família NÃO falou — então template aprovado é o
+  // único caminho que entrega de verdade. Por isso ele é o modo padrão.
+  // ---------------------------------------------------------------------
+  const [templates, setTemplates] = useState<
+    Array<{ id: string; name: string; body?: string; status?: string; meta_template_name?: string }>
+  >([])
+  const [selTemplateId, setSelTemplateId] = useState<string>('')
+  const [tplValues, setTplValues] = useState<string[]>([])
+  const [modoEnvio, setModoEnvio] = useState<'template' | 'texto'>('template')
+  const [modoTeste, setModoTeste] = useState(false)
+  const [testePhone, setTestePhone] = useState('')
 
   // Transfer Attendant Modal
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
@@ -238,21 +256,26 @@ export const WhatsAppSimulator: React.FC = () => {
     if (!team?.id) return
     setFetching(true)
     try {
-      const [convsData, dealsData, membersData, gradesData, walletsData] = await Promise.all([
-        whatsappService.getConversationsByTeam(team.id).catch(() => [] as WhatsAppConversation[]),
-        dealService.getDealsByTeam(team.id).catch(() => [] as Deal[]),
-        teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
-        schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
-        // Carteiras de contato da escola: é por elas que a secretaria escolhe
-        // para quem escrever na nova conversa.
-        walletsService.getByTeam(team.id).catch(() => [] as any[]),
-      ])
+      const [convsData, dealsData, membersData, gradesData, walletsData, tplData] =
+        await Promise.all([
+          whatsappService.getConversationsByTeam(team.id).catch(() => [] as WhatsAppConversation[]),
+          dealService.getDealsByTeam(team.id).catch(() => [] as Deal[]),
+          teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
+          schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
+          // Carteiras de contato da escola: é por elas que a secretaria escolhe
+          // para quem escrever na nova conversa.
+          walletsService.getByTeam(team.id).catch(() => [] as any[]),
+          // Templates aprovados: é o único caminho que ENTREGA mensagem para
+          // família que não falou com a escola nas últimas 24 horas.
+          templatesService.getByTeam(team.id).catch(() => [] as any[]),
+        ])
 
       setConversations(convsData)
       setDeals(dealsData)
       setTeamMembers(membersData)
       setGrades(gradesData)
       setWallets(walletsData as Array<{ id: string; name: string; code?: string }>)
+      setTemplates(tplData as any[])
 
       // Auto-select first conversation if none selected yet
       if (convsData.length > 0 && !selectedConv) {
@@ -540,14 +563,17 @@ export const WhatsAppSimulator: React.FC = () => {
     const family = selectedConv?.family_name || 'Família'
     const cleanPhone = phone.replace(/\D/g, '')
 
-    // Optimistic message append
-    const optimisticMsg: WhatsAppMessage = {
-      sender: selectedConv?.status === 'human_takeover' ? 'human' : 'family',
-      text,
-      timestamp: new Date().toISOString(),
-    }
-    const nextMessages = [...messages, optimisticMsg]
-    setMessages(nextMessages)
+    // -----------------------------------------------------------------
+    // SEM BOLHA OTIMISTA — causa do "monte de tique"
+    //
+    // ANTES: a mensagem era mostrada na tela na hora (bolha otimista) E o
+    // servidor também a gravava no histórico. As duas versões conviviam, e o
+    // realtime reenviava a lista do banco. Resultado: a mesma bolha aparecia
+    // repetida várias vezes, cada uma com o seu tique de enviado.
+    //
+    // AGORA: a tela não inventa bolha. Envia, e relê a conversa do servidor —
+    // que é a única fonte da verdade do histórico.
+    // -----------------------------------------------------------------
     if (!customText) setInputText('')
     setLoading(true)
 
@@ -572,21 +598,23 @@ export const WhatsAppSimulator: React.FC = () => {
           window.open(`https://wa.me/${cleanPhone}?text=${encoded}`, '_blank')
         }
 
-        // Grava so o historico.
+        // -----------------------------------------------------------------
+        // HISTÓRICO: não regrava o histórico inteiro pela tela.
         //
-        // BUG CORRIGIDO: aqui havia um SEGUNDO envio pela Meta
-        // (`whatsappOfficialService.sendMessage` de novo, logo apos o primeiro).
-        // Em atendimento humano a familia recebia a MESMA mensagem duas vezes.
-        // O envio acontece uma unica vez, no bloco acima.
+        // O endpoint de envio JÁ grava a mensagem no messages_history. Antes,
+        // a tela regravava a lista completa logo depois — com a bolha
+        // otimista junto — e o resultado era a mesma bolha repetida várias
+        // vezes, cada uma com um tique. Era essa a origem do "monte de tique".
+        //
+        // Agora só relê do servidor, que é a fonte da verdade.
+        // -----------------------------------------------------------------
         if (selectedConv) {
-          const updated = await whatsappService.updateConversation(selectedConv.id, {
-            messages_history: nextMessages,
-            last_message: text,
-            last_message_at: new Date().toISOString(),
-            message_count: (selectedConv.message_count || 0) + 1,
-          })
-          setSelectedConv(updated)
-          setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+          try {
+            const refreshed = await whatsappService.getConversation(selectedConv.id)
+            setSelectedConv(refreshed)
+            setMessages(refreshed.messages_history || [])
+            setConversations((prev) => prev.map((c) => (c.id === refreshed.id ? refreshed : c)))
+          } catch (_) {}
         }
       } else {
         // If bot is active, simulate incoming through agent backend hook
@@ -906,6 +934,7 @@ export const WhatsAppSimulator: React.FC = () => {
       })
       setPreviaTotal(res.total)
       setPreviaAmostra(res.amostra || [])
+      setFontesPrevia((res as any).fontes || {})
     } catch (err: any) {
       setPreviaTotal(null)
       setPreviaAmostra([])
@@ -917,28 +946,46 @@ export const WhatsAppSimulator: React.FC = () => {
 
   const handleCreateNewThread = async (forcar = false) => {
     if (!team?.id) return
-    if (!newMessage.trim()) {
-      toast({ variant: 'destructive', title: 'Escreva a mensagem que a escola vai enviar' })
-      return
-    }
-    if (modoDestino === 'avulso' && !avulsoPhone.trim()) {
-      toast({ variant: 'destructive', title: 'Informe o número da família' })
-      return
-    }
-    if (modoDestino === 'carteira' && selWallets.length === 0 && !selGrade && !selShift) {
+
+    const usandoTemplate = modoEnvio === 'template' && Boolean(selTemplateId)
+
+    if (!usandoTemplate && !newMessage.trim()) {
       toast({
         variant: 'destructive',
-        title: 'Escolha a carteira, a série ou o turno',
-        description: 'Sem filtro a mensagem sairia para toda a base da escola.',
+        title: 'Escolha um template ou escreva a mensagem',
       })
       return
+    }
+    if (modoTeste && !testePhone.trim()) {
+      toast({ variant: 'destructive', title: 'Informe o número que vai receber o teste' })
+      return
+    }
+    if (!modoTeste) {
+      if (modoDestino === 'avulso' && !avulsoPhone.trim()) {
+        toast({ variant: 'destructive', title: 'Informe o número da família' })
+        return
+      }
+      if (modoDestino === 'carteira' && selWallets.length === 0 && !selGrade && !selShift) {
+        toast({
+          variant: 'destructive',
+          title: 'Escolha a carteira, a série ou o turno',
+          description: 'Sem filtro a mensagem sairia para toda a base da escola.',
+        })
+        return
+      }
     }
 
     setSendingNewConv(true)
     try {
       const res = await novaConversaService.enviar({
         team_id: team.id,
-        mensagem: newMessage.trim(),
+        mensagem: usandoTemplate ? '' : newMessage.trim(),
+        // Template vai por ID: o nome e o idioma reais vêm do banco, não da
+        // tela — evita enviar um nome que não existe na Meta.
+        template_id: usandoTemplate ? selTemplateId : '',
+        template_values: usandoTemplate ? tplValues : [],
+        // Teste: um único destinatário, ignorando a seleção.
+        teste_phone: modoTeste ? testePhone.trim() : '',
         ...filtrosDaSelecao(),
         confirmar: forcar,
       })
@@ -2222,19 +2269,143 @@ export const WhatsAppSimulator: React.FC = () => {
               </>
             )}
 
-            {/* Mensagem */}
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Mensagem que a escola vai enviar</Label>
-              <Textarea
-                value={newMessage}
-                onChange={(e) => setNewMessage(e.target.value)}
-                placeholder="Ex: Olá! Aqui é a secretaria da escola. Podemos falar sobre a matrícula?"
-                className="text-xs min-h-[80px] border-[#E5E9F0] rounded-lg"
-              />
-              <p className="text-[10px] text-slate-400">
-                O bot não responde por cima: a conversa fica com a secretaria.
-              </p>
+            {/* ---------------------------------------------------------
+                COMO ENVIAR: template ou texto livre
+                --------------------------------------------------------- */}
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={modoEnvio === 'template' ? 'default' : 'outline'}
+                onClick={() => setModoEnvio('template')}
+                className={`h-8 text-xs rounded-lg flex-1 ${
+                  modoEnvio === 'template'
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                    : 'border-[#E5E9F0]'
+                }`}
+              >
+                <FileText className="w-3 h-3 mr-1" />
+                Template aprovado
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={modoEnvio === 'texto' ? 'default' : 'outline'}
+                onClick={() => setModoEnvio('texto')}
+                className={`h-8 text-xs rounded-lg flex-1 ${
+                  modoEnvio === 'texto'
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                    : 'border-[#E5E9F0]'
+                }`}
+              >
+                <MessageSquare className="w-3 h-3 mr-1" />
+                Texto livre
+              </Button>
             </div>
+
+            {modoEnvio === 'template' ? (
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Template aprovado na Meta</Label>
+                  <Select
+                    value={selTemplateId || 'nenhum'}
+                    onValueChange={(v) => {
+                      const id = v === 'nenhum' ? '' : v
+                      setSelTemplateId(id)
+                      // Ao escolher, prepara um campo por variável {{1}} {{2}}...
+                      const t = templates.find((x) => x.id === id)
+                      const qtd = (t?.body || '').match(/\{\{\d+\}\}/g)?.length || 0
+                      setTplValues(new Array(qtd).fill('{primeiro_nome}'))
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-xs border-[#E5E9F0] rounded-lg">
+                      <SelectValue placeholder="Escolha o template" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="nenhum">Escolha o template</SelectItem>
+                      {templates
+                        .filter((t: any) => !t.status || t.status === 'approved')
+                        .map((t: any) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-slate-400">
+                    O template chega mesmo para quem não falou com a escola nas últimas 24h. Texto
+                    livre não.
+                  </p>
+                </div>
+
+                {tplValues.length > 0 && (
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-600">
+                      Variáveis do template ({tplValues.length})
+                    </Label>
+                    {tplValues.map((v, i) => (
+                      <Input
+                        key={i}
+                        value={v}
+                        onChange={(e) => {
+                          const copia = [...tplValues]
+                          copia[i] = e.target.value
+                          setTplValues(copia)
+                        }}
+                        placeholder={`{{${i + 1}}} — ex: {primeiro_nome}`}
+                        className="h-8 text-xs border-[#E5E9F0] rounded-lg"
+                      />
+                    ))}
+                    <p className="text-[10px] text-slate-400">
+                      Use <strong>{'{primeiro_nome}'}</strong> ou <strong>{'{nome}'}</strong> para
+                      preencher com o nome de cada família.
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label className="text-xs text-slate-600">Mensagem que a escola vai enviar</Label>
+                <Textarea
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  placeholder="Ex: Olá! Aqui é a secretaria da escola. Podemos falar sobre a matrícula?"
+                  className="text-xs min-h-[80px] border-[#E5E9F0] rounded-lg"
+                />
+                <p className="text-[10px] text-amber-600">
+                  Texto livre só chega a quem falou com a escola nas últimas 24 horas.
+                </p>
+              </div>
+            )}
+
+            {/* ---------------------------------------------------------
+                TESTE: envia só para um número, sem tocar na carteira
+                --------------------------------------------------------- */}
+            <div className="rounded-lg border border-[#E5E9F0] p-2.5 space-y-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={modoTeste}
+                  onChange={(e) => setModoTeste(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                <span className="text-[11px] text-slate-600">
+                  Modo teste — envia só para um número
+                </span>
+              </label>
+              {modoTeste && (
+                <Input
+                  value={testePhone}
+                  onChange={(e) => setTestePhone(e.target.value)}
+                  placeholder="Ex: (61) 99928-8607"
+                  className="h-9 text-xs font-mono border-[#E5E9F0] rounded-lg"
+                />
+              )}
+            </div>
+
+            <p className="text-[10px] text-slate-400">
+              O bot não responde por cima: a conversa fica com a secretaria.
+            </p>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">

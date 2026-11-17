@@ -5,37 +5,36 @@
 //
 // O botão "Iniciar Nova Conversa WhatsApp" chamava
 // /backend/v1/whatsapp/simulate-incoming — o motor que processa mensagem QUE
-// A FAMÍLIA ENVIOU. Ou seja: a secretaria escrevia "Olá, gostaríamos de
-// falar", o sistema gravava essa mensagem como se tivesse vindo da família,
-// o bot acordava e respondia, e a conversa caía na caixa da escola como
+// A FAMÍLIA ENVIOU. A secretaria escrevia, o sistema gravava como se a família
+// tivesse escrito, o bot respondia, e a conversa caía na caixa da escola como
 // atendimento RECEBIDO. Não era envio: era simulação de recebimento.
+//
+// SEGUNDA CORREÇÃO (mesmo dia): "fiz seleção de carteira, série e turno e não
+// veio nenhum contato". Causa: a seleção lia SÓ `deals`. Na base desta escola
+// os negócios são quase todos importados do RD — sem `wallet`, `grade` e
+// `shift` preenchidos. A carteira de contato de verdade de uma escola são os
+// ALUNOS matriculados (students), que têm telefone do pai e da mãe, série e
+// turno. Agora a busca cobre as DUAS fontes e diz de onde veio cada contato.
 //
 // O QUE ESTE ARQUIVO FAZ
 //
-//   POST /backend/v1/whatsapp/contatos-elegiveis
-//     Resolve QUEM receberia, sem enviar nada: devolve contagem e amostra,
-//     para a secretaria conferir antes de disparar.
+//   POST /backend/v1/whatsapp/contatos-elegiveis  → só conta, não envia
+//   POST /backend/v1/whatsapp/nova-conversa       → envia de verdade
 //
-//   POST /backend/v1/whatsapp/nova-conversa
-//     Envia de verdade, da escola para a família, pelo número de FAMÍLIA.
-//     A conversa nasce em human_takeover: quem escreveu foi uma pessoa da
-//     secretaria, então o bot NÃO entra respondendo por cima.
+//   Fontes: alunos (matriculados) + negócios (leads e candidatos).
+//   Filtros: carteira de contato, série, turno, busca por nome, número avulso.
+//   Modos de envio: texto livre (24h) ou TEMPLATE aprovado (sempre chega).
+//   Canal de teste: `teste_phone` envia para UM número e ignora a seleção.
 //
-// DE ONDE VEM O CONTATO
+// DE ONDE VEM O TELEFONE
+//   alunos  → mother_phone / father_phone
+//   negócios → contact_phone
 //
-// Dos negócios (deals) da escola, que é a carteira de contato real:
-// contact_phone, contact_name, grade, shift e wallet. É a mesma fonte que a
-// campanha usa, então a contagem bate com a de Marketing.
-//   carteira → deals.wallet · série → deals.grade · turno → deals.shift
-// Também aceita telefone avulso, para falar com uma família específica.
-//
-// REGRA DA META QUE NÃO DÁ PARA IGNORAR
-//
-// Texto livre só chega a quem falou com a escola nas últimas 24 horas. Fora
-// disso a Meta recusa (131047) e a mensagem NÃO é entregue. Aqui o erro volta
-// por contato, com o motivo em português, em vez de fingir sucesso. Para quem
-// está fora da janela existe o caminho de template aprovado (aba Campanhas);
-// este endpoint também aceita template_name quando a secretaria escolher um.
+// REGRA DA META
+//   Texto livre só chega a quem falou com a escola nas últimas 24h. Fora
+//   disso a Meta recusa (131047) e nada é entregue. Para "iniciar conversa"
+//   com quem não falou, o caminho é TEMPLATE aprovado — por isso ele é o modo
+//   recomendado na tela.
 //
 // NOTA TÉCNICA: os auxiliares são declarados DENTRO de cada handler. No JSVM
 // do PocketBase os callbacks rodam em pool separado e não enxergam funções de
@@ -47,10 +46,7 @@
 // ---------------------------------------------------------------------------
 routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
   try {
-    // Autorização: usuário logado OU chamada interna do servidor.
-    // Mesmo padrão do whatsapp_simulate_incoming: a chave interna
-    // (BOT_INTERNAL_KEY) vive só nos segredos do servidor e permite
-    // conferir a seleção sem depender de uma sessão no navegador.
+    // Autorização: usuário logado OU chamada interna (chave do servidor).
     let internalKey = ''
     try {
       internalKey = ($secrets.get('BOT_INTERNAL_KEY') || '').trim()
@@ -62,8 +58,17 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
     const isUser = Boolean(e.auth && e.auth.id)
     if (!isInternal && !isUser) return e.unauthorizedError('Não autorizado')
 
-    const LIMITE_VARREDURA = 5000
-
+    const normTexto = (s) =>
+      ('' + (s || ''))
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    const chaveTelefone = (tel) => {
+      const d = ('' + (tel || '')).replace(/\D/g, '')
+      return d.length > 9 ? d.slice(-9) : d
+    }
     const normalizarTelefone = (bruto) => {
       let d = ('' + (bruto || '')).replace(/\D/g, '')
       if (!d) return ''
@@ -71,37 +76,47 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
       else if (d.length > 13) d = d.slice(-13)
       return d
     }
-    const chaveTelefone = (tel) => {
-      const d = ('' + (tel || '')).replace(/\D/g, '')
-      return d.length > 9 ? d.slice(-9) : d
+    // Série "bate" quando uma contém a outra: a tela lista "Infantil 4" e o
+    // banco pode guardar "Inf 4" ou "Infantil IV". Comparação exata aqui
+    // devolvia zero e parecia que a seleção estava quebrada.
+    const serieCombina = (doRegistro, daTela) => {
+      const a = normTexto(doRegistro)
+      const b = normTexto(daTela)
+      if (!b) return true
+      if (!a) return false
+      if (a === b) return true
+      if (a.indexOf(b) !== -1 || b.indexOf(a) !== -1) return true
+      // Compara só os números/romano final ("infantil 4" x "infantil iv")
+      const numA = (a.match(/\d+/) || [''])[0]
+      const numB = (b.match(/\d+/) || [''])[0]
+      if (numA && numB && numA === numB) {
+        const raizA = a.replace(/[\d]+.*$/, '').trim()
+        const raizB = b.replace(/[\d]+.*$/, '').trim()
+        if (raizA && raizB && (raizA.indexOf(raizB) !== -1 || raizB.indexOf(raizA) !== -1))
+          return true
+      }
+      return false
     }
-    const normTexto = (s) =>
-      ('' + (s || ''))
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .trim()
 
     const body = e.requestInfo().body || {}
     const teamId = ('' + (body.team_id || '')).trim()
     if (!teamId) return e.json(400, { success: false, error: 'team_id é obrigatório.' })
 
     const carteiras = Array.isArray(body.carteiras) ? body.carteiras : []
-    const serie = normTexto(body.serie)
+    const serie = ('' + (body.serie || '')).trim()
     const turno = ('' + (body.turno || '')).trim().toLowerCase()
     const busca = normTexto(body.busca)
     const telefoneAvulso = ('' + (body.telefone || '')).replace(/\D/g, '')
 
-    const contatos = []
-    const vistos = {}
-
-    // --- Telefone avulso: falar com uma família específica --------------
+    // --- Telefone avulso: uma família específica ------------------------
     if (telefoneAvulso) {
       const tel = normalizarTelefone(telefoneAvulso)
+      const contatos = []
       if (tel) {
         let nome = ''
+        const chave = chaveTelefone(tel)
         try {
-          const achados = $app.findRecordsByFilter(
+          const ds = $app.findRecordsByFilter(
             'deals',
             'team = {:t} && contact_phone != ""',
             '-updated',
@@ -109,19 +124,36 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
             0,
             { t: teamId },
           )
-          const chave = chaveTelefone(tel)
-          for (let i = 0; i < achados.length; i++) {
-            if (chaveTelefone(achados[i].getString('contact_phone')) === chave) {
-              nome = achados[i].getString('contact_name') || achados[i].getString('title') || ''
+          for (let i = 0; i < ds.length; i++) {
+            if (chaveTelefone(ds[i].getString('contact_phone')) === chave) {
+              nome = ds[i].getString('contact_name') || ds[i].getString('title') || ''
               break
             }
           }
         } catch (_) {}
+        if (!nome) {
+          try {
+            const st = $app.findRecordsByFilter('students', 'team = {:t}', '-updated', 500, 0, {
+              t: teamId,
+            })
+            for (let i = 0; i < st.length; i++) {
+              const r = st[i]
+              if (
+                chaveTelefone(r.getString('mother_phone')) === chave ||
+                chaveTelefone(r.getString('father_phone')) === chave
+              ) {
+                nome = 'Responsável de ' + (r.getString('full_name') || 'aluno')
+                break
+              }
+            }
+          } catch (_) {}
+        }
         contatos.push({
           nome: nome || 'Contato +' + tel,
           telefone: tel,
           serie: '',
           turno: '',
+          origem: 'avulso',
         })
       }
       return e.json(200, {
@@ -132,70 +164,115 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
           telefone: '•••••' + c.telefone.slice(-4),
           serie: '',
           turno: '',
+          origem: c.origem,
         })),
         tem_mais: false,
       })
     }
 
-    // --- Carteira de contato: negócios da escola ------------------------
-    let deals = []
+    const contatos = []
+    const vistos = {}
+
+    // -----------------------------------------------------------------
+    // FONTE 1 — ALUNOS MATRICULADOS (a carteira real da escola)
+    // -----------------------------------------------------------------
+    let alunosComFone = 0
     try {
-      deals = $app.findRecordsByFilter(
+      const st = $app.findRecordsByFilter('students', 'team = {:t}', '-updated', 5000, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < st.length; i++) {
+        const r = st[i]
+
+        // Aluno que saiu da escola não recebe mensagem de matrícula.
+        const stAluno = (r.getString('status') || '').toLowerCase()
+        if (stAluno && stAluno !== 'ativo') continue
+
+        if (serie && !serieCombina(r.getString('grade'), serie)) continue
+        if (turno && (r.getString('shift') || '').toLowerCase() !== turno) continue
+
+        const nomeAluno = r.getString('full_name') || 'aluno'
+        const resp =
+          r.getString('mother_name') || r.getString('father_name') || 'Responsável de ' + nomeAluno
+        if (busca) {
+          const alvo = normTexto(resp + ' ' + nomeAluno)
+          if (alvo.indexOf(busca) === -1) continue
+        }
+        if (normTexto(resp).indexOf('[teste]') !== -1) continue
+
+        const tels = [r.getString('mother_phone'), r.getString('father_phone')]
+        for (let t = 0; t < tels.length; t++) {
+          const tel = normalizarTelefone(tels[t])
+          if (!tel) continue
+          alunosComFone++
+          const chave = chaveTelefone(tel)
+          if (vistos[chave]) continue
+          vistos[chave] = true
+          contatos.push({
+            nome: resp,
+            telefone: tel,
+            serie: r.getString('grade') || '',
+            turno: r.getString('shift') || '',
+            origem: 'aluno',
+          })
+        }
+      }
+    } catch (errSt) {
+      console.log('contatos-elegiveis: alunos falharam: ' + errSt.message)
+    }
+
+    // -----------------------------------------------------------------
+    // FONTE 2 — NEGÓCIOS (leads, candidatos e contatos avulsos)
+    //
+    // É daqui que vem a carteira por `wallet`. Um negócio da escola que já
+    // virou aluno é pulado: a família já entrou pela fonte 1.
+    // -----------------------------------------------------------------
+    let dealsComFone = 0
+    try {
+      const ds = $app.findRecordsByFilter(
         'deals',
         'team = {:t} && contact_phone != ""',
         '-updated',
-        LIMITE_VARREDURA,
+        5000,
         0,
         { t: teamId },
       )
-    } catch (err) {
-      console.log('contatos-elegiveis: falha ao listar negócios: ' + err.message)
-      return e.json(500, { success: false, error: err.message })
-    }
+      for (let i = 0; i < ds.length; i++) {
+        const d = ds[i]
 
-    for (let i = 0; i < deals.length; i++) {
-      const d = deals[i]
+        const carteiraDeal = d.getString('wallet') || ''
+        if (carteiras.length > 0 && carteiras.indexOf(carteiraDeal) === -1) continue
+        if (serie && !serieCombina(d.getString('grade'), serie)) continue
+        if (turno && (d.getString('shift') || '').toLowerCase() !== turno) continue
 
-      const carteiraDeal = d.getString('wallet') || ''
-      if (carteiras.length > 0 && carteiras.indexOf(carteiraDeal) === -1) continue
+        const nome =
+          d.getString('contact_name') || d.getString('title') || d.getString('child_name') || ''
+        if (busca) {
+          const alvo = normTexto(nome + ' ' + (d.getString('child_name') || ''))
+          if (alvo.indexOf(busca) === -1) continue
+        }
+        if (normTexto(nome).indexOf('[teste]') !== -1) continue
 
-      if (serie) {
-        const g = normTexto(d.getString('grade'))
-        if (!g || g.indexOf(serie) === -1) continue
+        const tel = normalizarTelefone(d.getString('contact_phone'))
+        if (!tel) continue
+        dealsComFone++
+
+        // Um telefone, uma mensagem: irmãos costumam ter dois negócios e
+        // receberiam a mesma mensagem duas vezes.
+        const chave = chaveTelefone(tel)
+        if (vistos[chave]) continue
+        vistos[chave] = true
+
+        contatos.push({
+          nome: nome || 'Contato +' + tel,
+          telefone: tel,
+          serie: d.getString('grade') || '',
+          turno: d.getString('shift') || '',
+          origem: 'negocio',
+        })
       }
-
-      if (turno) {
-        const t = (d.getString('shift') || '').toLowerCase()
-        if (t !== turno) continue
-      }
-
-      const nome =
-        d.getString('contact_name') || d.getString('title') || d.getString('child_name') || ''
-
-      if (busca) {
-        const alvo = normTexto(nome + ' ' + (d.getString('child_name') || ''))
-        if (alvo.indexOf(busca) === -1) continue
-      }
-
-      // Nunca dispara para registro de teste: gastaria mensagem paga sem
-      // nenhuma chance de retorno.
-      if (normTexto(nome).indexOf('[teste]') !== -1) continue
-
-      const tel = normalizarTelefone(d.getString('contact_phone'))
-      if (!tel) continue
-
-      // Uma mensagem por telefone: irmãos costumam ter dois negócios e
-      // receberiam a mesma mensagem duas vezes.
-      const chave = chaveTelefone(tel)
-      if (vistos[chave]) continue
-      vistos[chave] = true
-
-      contatos.push({
-        nome: nome || 'Contato +' + tel,
-        telefone: tel,
-        serie: d.getString('grade') || '',
-        turno: d.getString('shift') || '',
-      })
+    } catch (errD) {
+      console.log('contatos-elegiveis: negócios falharam: ' + errD.message)
     }
 
     const amostra = contatos.slice(0, 15).map((c) => ({
@@ -205,6 +282,7 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
       telefone: '•••••' + c.telefone.slice(-4),
       serie: c.serie,
       turno: c.turno,
+      origem: c.origem,
     }))
 
     return e.json(200, {
@@ -212,6 +290,11 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
       total: contatos.length,
       amostra: amostra,
       tem_mais: contatos.length > amostra.length,
+      // De onde veio a contagem: sem isso, "zero contato" não se explica.
+      fontes: {
+        alunos: alunosComFone,
+        negocios: dealsComFone,
+      },
     })
   } catch (err) {
     console.log('contatos-elegiveis erro: ' + err.message)
@@ -220,11 +303,14 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
 })
 
 // ---------------------------------------------------------------------------
-// POST /backend/v1/whatsapp/nova-conversa — envia da escola para a família
+// POST /backend/v1/whatsapp/nova-conversa — a ESCOLA envia para a família
+//
+// Body: team_id, mensagem | template_id (+ template_values), filtros
+//       (carteiras, serie, turno, busca, telefone), teste_phone, confirmar
 // ---------------------------------------------------------------------------
 routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
   try {
-    // Autorização: usuário logado OU chamada interna do servidor.
+    // Autorização: usuário logado OU chamada interna.
     let internalKey = ''
     try {
       internalKey = ($secrets.get('BOT_INTERNAL_KEY') || '').trim()
@@ -236,8 +322,17 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
     const isUser = Boolean(e.auth && e.auth.id)
     if (!isInternal && !isUser) return e.unauthorizedError('Não autorizado')
 
-    const LIMITE_VARREDURA = 5000
-
+    const normTexto = (s) =>
+      ('' + (s || ''))
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    const chaveTelefone = (tel) => {
+      const d = ('' + (tel || '')).replace(/\D/g, '')
+      return d.length > 9 ? d.slice(-9) : d
+    }
     const normalizarTelefone = (bruto) => {
       let d = ('' + (bruto || '')).replace(/\D/g, '')
       if (!d) return ''
@@ -245,28 +340,96 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
       else if (d.length > 13) d = d.slice(-13)
       return d
     }
-    const chaveTelefone = (tel) => {
-      const d = ('' + (tel || '')).replace(/\D/g, '')
-      return d.length > 9 ? d.slice(-9) : d
+    const serieCombina = (doRegistro, daTela) => {
+      const a = normTexto(doRegistro)
+      const b = normTexto(daTela)
+      if (!b) return true
+      if (!a) return false
+      if (a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1) return true
+      const numA = (a.match(/\d+/) || [''])[0]
+      const numB = (b.match(/\d+/) || [''])[0]
+      if (numA && numB && numA === numB) {
+        const raizA = a.replace(/[\d]+.*$/, '').trim()
+        const raizB = b.replace(/[\d]+.*$/, '').trim()
+        if (raizA && raizB && (raizA.indexOf(raizB) !== -1 || raizB.indexOf(raizA) !== -1))
+          return true
+      }
+      return false
     }
-    const normTexto = (s) =>
-      ('' + (s || ''))
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .trim()
 
     const body = e.requestInfo().body || {}
     const teamId = ('' + (body.team_id || '')).trim()
     const mensagem = ('' + (body.mensagem || '')).trim()
-    const templateName = ('' + (body.template_name || '')).trim()
-    const templateLang = ('' + (body.template_lang || 'pt_BR')).trim()
+    const templateId = ('' + (body.template_id || '')).trim()
+    let templateName = ''
+    let templateLang = 'pt_BR'
+    let componenteHeader = null
+    let valoresTpl = []
 
     if (!teamId) return e.json(400, { success: false, error: 'team_id é obrigatório.' })
-    if (!mensagem && !templateName) {
+
+    // --- Template escolhido: nome e idioma vêm do BANCO, não da tela ----
+    let tpl = null
+    if (templateId) {
+      try {
+        tpl = $app.findRecordById('message_templates', templateId)
+        if (tpl.getString('team') !== teamId) {
+          return e.json(400, { success: false, error: 'O template não é desta escola.' })
+        }
+        templateName = tpl.getString('meta_template_name') || tpl.getString('name')
+        templateLang = tpl.getString('language') || 'pt_BR'
+        if (!templateName) {
+          return e.json(400, {
+            success: false,
+            error: 'Este template não tem o nome da Meta. Corrija em Templates.',
+          })
+        }
+        const stTpl = tpl.getString('status')
+        if (stTpl && stTpl !== 'approved') {
+          return e.json(400, {
+            success: false,
+            error:
+              'O template "' +
+              templateName +
+              '" está como "' +
+              stTpl +
+              '" na Meta. Só template aprovado pode ser enviado.',
+          })
+        }
+        const ht = tpl.getString('header_type')
+        const hm = (tpl.getString('header_media_url') || '').trim()
+        if (ht === 'image' && hm) {
+          componenteHeader = {
+            type: 'header',
+            parameters: [{ type: 'image', image: { link: hm } }],
+          }
+        } else if (ht === 'video' && hm) {
+          componenteHeader = {
+            type: 'header',
+            parameters: [{ type: 'video', video: { link: hm } }],
+          }
+        } else if (ht === 'document' && hm) {
+          componenteHeader = {
+            type: 'header',
+            parameters: [{ type: 'document', document: { link: hm } }],
+          }
+        }
+      } catch (errTpl) {
+        return e.json(400, { success: false, error: 'Template não encontrado: ' + errTpl.message })
+      }
+    }
+
+    try {
+      const rawVals = body.template_values
+      if (Array.isArray(rawVals)) {
+        for (let i = 0; i < rawVals.length; i++) valoresTpl.push('' + rawVals[i])
+      }
+    } catch (_) {}
+
+    if (!templateName && !mensagem) {
       return e.json(400, {
         success: false,
-        error: 'Escreva a mensagem ou escolha um template aprovado.',
+        error: 'Escolha um template aprovado ou escreva a mensagem.',
       })
     }
     if (mensagem.length > 4000) {
@@ -284,7 +447,6 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
     } catch (_) {}
     if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
     if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-
     if (!token || !phoneNumberId) {
       return e.json(400, {
         success: false,
@@ -293,9 +455,9 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
       })
     }
 
-    // --- Quem recebe (mesma lógica do contador) -------------------------
+    // --- Quem recebe ----------------------------------------------------
     const carteiras = Array.isArray(body.carteiras) ? body.carteiras : []
-    const serie = normTexto(body.serie)
+    const serie = ('' + (body.serie || '')).trim()
     const turno = ('' + (body.turno || '')).trim().toLowerCase()
     const busca = normTexto(body.busca)
     const telefoneAvulso = ('' + (body.telefone || '')).replace(/\D/g, '')
@@ -305,81 +467,88 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
 
     if (telefoneAvulso) {
       const tel = normalizarTelefone(telefoneAvulso)
-      if (tel) {
-        let nome = ''
-        try {
-          const chave = chaveTelefone(tel)
-          const achados = $app.findRecordsByFilter(
-            'deals',
-            'team = {:t} && contact_phone != ""',
-            '-updated',
-            500,
-            0,
-            { t: teamId },
-          )
-          for (let i = 0; i < achados.length; i++) {
-            if (chaveTelefone(achados[i].getString('contact_phone')) === chave) {
-              nome = achados[i].getString('contact_name') || achados[i].getString('title') || ''
-              break
-            }
-          }
-        } catch (_) {}
-        contatos.push({
-          nome: nome || 'Contato +' + tel,
-          telefone: tel,
-          deal_id: '',
-        })
-      }
+      if (tel) contatos.push({ nome: 'Contato +' + tel, telefone: tel, deal_id: '' })
     } else {
-      let deals = []
+      // FONTE 1 — alunos matriculados
       try {
-        deals = $app.findRecordsByFilter(
+        const st = $app.findRecordsByFilter('students', 'team = {:t}', '-updated', 5000, 0, {
+          t: teamId,
+        })
+        for (let i = 0; i < st.length; i++) {
+          const r = st[i]
+          const stAluno = (r.getString('status') || '').toLowerCase()
+          if (stAluno && stAluno !== 'ativo') continue
+          if (serie && !serieCombina(r.getString('grade'), serie)) continue
+          if (turno && (r.getString('shift') || '').toLowerCase() !== turno) continue
+
+          const nomeAluno = r.getString('full_name') || 'aluno'
+          const resp =
+            r.getString('mother_name') ||
+            r.getString('father_name') ||
+            'Responsável de ' + nomeAluno
+          if (busca && normTexto(resp + ' ' + nomeAluno).indexOf(busca) === -1) continue
+          if (normTexto(resp).indexOf('[teste]') !== -1) continue
+
+          const tels = [r.getString('mother_phone'), r.getString('father_phone')]
+          for (let t = 0; t < tels.length; t++) {
+            const tel = normalizarTelefone(tels[t])
+            if (!tel) continue
+            const chave = chaveTelefone(tel)
+            if (vistos[chave]) continue
+            vistos[chave] = true
+            contatos.push({ nome: resp, telefone: tel, deal_id: r.getString('deal') || '' })
+          }
+        }
+      } catch (errSt) {
+        console.log('nova-conversa: alunos falharam: ' + errSt.message)
+      }
+
+      // FONTE 2 — negócios (carteira de contato por wallet)
+      try {
+        const ds = $app.findRecordsByFilter(
           'deals',
           'team = {:t} && contact_phone != ""',
           '-updated',
-          LIMITE_VARREDURA,
+          5000,
           0,
           { t: teamId },
         )
+        for (let i = 0; i < ds.length; i++) {
+          const d = ds[i]
+          const carteiraDeal = d.getString('wallet') || ''
+          if (carteiras.length > 0 && carteiras.indexOf(carteiraDeal) === -1) continue
+          if (serie && !serieCombina(d.getString('grade'), serie)) continue
+          if (turno && (d.getString('shift') || '').toLowerCase() !== turno) continue
+
+          const nome =
+            d.getString('contact_name') || d.getString('title') || d.getString('child_name') || ''
+          if (
+            busca &&
+            normTexto(nome + ' ' + (d.getString('child_name') || '')).indexOf(busca) === -1
+          )
+            continue
+          if (normTexto(nome).indexOf('[teste]') !== -1) continue
+
+          const tel = normalizarTelefone(d.getString('contact_phone'))
+          if (!tel) continue
+          const chave = chaveTelefone(tel)
+          if (vistos[chave]) continue
+          vistos[chave] = true
+          contatos.push({ nome: nome || 'Contato +' + tel, telefone: tel, deal_id: d.id })
+        }
       } catch (errD) {
-        console.log('nova-conversa: falha ao listar negócios: ' + errD.message)
+        console.log('nova-conversa: negócios falharam: ' + errD.message)
       }
+    }
 
-      for (let i = 0; i < deals.length; i++) {
-        const d = deals[i]
-        const carteiraDeal = d.getString('wallet') || ''
-        if (carteiras.length > 0 && carteiras.indexOf(carteiraDeal) === -1) continue
-
-        if (serie) {
-          const g = normTexto(d.getString('grade'))
-          if (!g || g.indexOf(serie) === -1) continue
-        }
-        if (turno) {
-          const t = (d.getString('shift') || '').toLowerCase()
-          if (t !== turno) continue
-        }
-
-        const nome =
-          d.getString('contact_name') || d.getString('title') || d.getString('child_name') || ''
-        if (busca) {
-          const alvo = normTexto(nome + ' ' + (d.getString('child_name') || ''))
-          if (alvo.indexOf(busca) === -1) continue
-        }
-        if (normTexto(nome).indexOf('[teste]') !== -1) continue
-
-        const tel = normalizarTelefone(d.getString('contact_phone'))
-        if (!tel) continue
-
-        const chave = chaveTelefone(tel)
-        if (vistos[chave]) continue
-        vistos[chave] = true
-
-        contatos.push({
-          nome: nome || 'Contato +' + tel,
-          telefone: tel,
-          deal_id: d.id,
-        })
-      }
+    // --- Canal de TESTE: um único número, ignorando a seleção -----------
+    // Pedido do Alfredo: "testar envio no meu número". Testar disparando
+    // para a escola inteira seria caro e sem volta.
+    const testePhone = ('' + (body.teste_phone || '')).replace(/\D/g, '')
+    if (testePhone) {
+      const telTeste = normalizarTelefone(testePhone)
+      contatos.length = 0
+      contatos.push({ nome: 'Teste ' + telTeste.slice(-4), telefone: telTeste, deal_id: '' })
     }
 
     if (contatos.length === 0) {
@@ -388,16 +557,16 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
         total: 0,
         enviados: 0,
         falhas: 0,
-        message: 'Nenhum contato encontrado com esses filtros.',
+        message:
+          'Nenhum contato encontrado com esses filtros. Ajuste a carteira, a série ou o turno.',
         resultados: [],
       })
     }
 
     // Teto de segurança: um clique errado com milhares de famílias custa
-    // caro e não tem volta. Acima do teto, exige confirmação explícita.
+    // caro e não tem volta. Acima do teto exige confirmação explícita.
     const limite = Number(body.limite) > 0 ? Number(body.limite) : 200
-    const confirmar = body.confirmar === true
-    if (contatos.length > limite && !confirmar) {
+    if (!testePhone && contatos.length > limite && body.confirmar !== true) {
       return e.json(200, {
         success: true,
         requer_confirmacao: true,
@@ -421,13 +590,35 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
     for (let i = 0; i < contatos.length; i++) {
       const c = contatos[i]
 
+      // Monta o corpo: template (sempre entrega) ou texto livre (24h).
       let payload
       if (templateName) {
+        const componentes = []
+        if (componenteHeader) componentes.push(componenteHeader)
+        if (valoresTpl.length > 0) {
+          const params = []
+          for (let v = 0; v < valoresTpl.length; v++) {
+            let val = valoresTpl[v]
+            // {nome} e {primeiro_nome} variam por contato: sem isso
+            // "Olá, {{1}}" chegaria igual para a escola inteira.
+            if (val === '{nome}') val = c.nome || 'família'
+            else if (val === '{primeiro_nome}') {
+              const primeiro = ('' + (c.nome || '')).replace(/^Fam[íi]lia\s+/i, '').split(' ')[0]
+              val = primeiro || 'família'
+            }
+            params.push({ type: 'text', text: val })
+          }
+          componentes.push({ type: 'body', parameters: params })
+        }
         payload = {
           messaging_product: 'whatsapp',
           to: c.telefone,
           type: 'template',
-          template: { name: templateName, language: { code: templateLang } },
+          template: {
+            name: templateName,
+            language: { code: templateLang },
+            components: componentes,
+          },
         }
       } else {
         payload = {
@@ -441,7 +632,6 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
 
       let enviadoOk = false
       let motivo = ''
-
       try {
         const res = $http.send({
           url: graphUrl,
@@ -456,12 +646,10 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
         })
         const rj = res.json || {}
         const err = rj.error || {}
-
         if (res.statusCode >= 200 && res.statusCode < 300) {
           enviadoOk = true
         } else if (err.code === 131047 || err.error_subcode === 2494010) {
-          // Janela de 24h fechada: só template aprovado passa.
-          motivo = 'janela de 24h fechada — precisa de template aprovado'
+          motivo = 'janela de 24h fechada — use um template aprovado'
           foraDaJanela++
         } else if (err.code === 190 || res.statusCode === 401) {
           motivo = 'credencial do WhatsApp inválida'
@@ -474,7 +662,7 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
 
       if (enviadoOk) {
         enviados++
-        // --- Registra a conversa -----------------------------------------
+        // --- Registra a conversa ---------------------------------------
         // Nasce em human_takeover: quem escreveu foi a secretaria, então o
         // bot não pode entrar respondendo por cima.
         try {
@@ -484,7 +672,7 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
             'whatsapp_conversations',
             'team = {:t}',
             '-created',
-            300,
+            400,
             0,
             { t: teamId },
           )
@@ -516,10 +704,46 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
             hist = []
           }
           if (!Array.isArray(hist)) hist = []
-          const agora = new Date().toISOString()
+
           const textoGravado = mensagem || '[template] ' + templateName
-          hist.push({ sender: 'human', text: textoGravado, timestamp: agora })
-          if (hist.length > 60) hist = hist.slice(hist.length - 60)
+          const agora = new Date().toISOString()
+
+          // -----------------------------------------------------------------
+          // ANTI-DUPLICATA (reclamação "apareceu um monte de tique")
+          //
+          // A mesma mensagem estava sendo gravada MAIS DE UMA VEZ: o envio
+          // grava aqui e a tela também regravava o histórico inteiro depois.
+          // Cada gravação repetida virava uma bolha nova, e a conversa
+          // enchia de bolhas iguais com tique de enviado.
+          //
+          // Aqui: se a última entrada é a MESMA mensagem (mesmo texto, mesmo
+          // remetente, há menos de 2 minutos), não grava de novo.
+          // Também descarta entradas vazias antigas, que apareciam como
+          // bolha sem texto — só o tique.
+          // -----------------------------------------------------------------
+          const limpo = []
+          for (let h = 0; h < hist.length; h++) {
+            const m = hist[h] || {}
+            const txt = ('' + (m.text || '')).trim()
+            if (!txt) continue // bolha vazia: só o tique, sem conteúdo
+            limpo.push(m)
+          }
+          const ultima = limpo.length > 0 ? limpo[limpo.length - 1] : null
+          let repetida = false
+          if (
+            ultima &&
+            ('' + (ultima.text || '')).trim() === textoGravado &&
+            ultima.sender === 'human'
+          ) {
+            try {
+              const tUlt = new Date(ultima.timestamp || 0).getTime()
+              if (tUlt > 0 && Date.now() - tUlt < 120000) repetida = true
+            } catch (_) {}
+          }
+          if (!repetida) {
+            limpo.push({ sender: 'human', text: textoGravado, timestamp: agora })
+          }
+          hist = limpo.length > 60 ? limpo.slice(limpo.length - 60) : limpo
 
           conv.set('last_message', textoGravado)
           conv.set('last_message_at', agora)
@@ -527,7 +751,6 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
           conv.set('messages_history', JSON.stringify(hist))
           $app.save(conv)
         } catch (errConv) {
-          // A mensagem já saiu: falhar o registro não desfaz o envio.
           console.log('nova-conversa: falha ao gravar conversa: ' + errConv.message)
         }
       } else {
@@ -548,6 +771,7 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
       enviados: enviados,
       falhas: falhas,
       fora_da_janela: foraDaJanela,
+      via: templateName ? 'template:' + templateName : 'texto_livre',
       message:
         enviados +
         ' de ' +
@@ -556,7 +780,7 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
         (foraDaJanela > 0
           ? ' ' +
             foraDaJanela +
-            ' não recebeu(aram) porque a janela de 24h do WhatsApp está fechada — para essas famílias é preciso um template aprovado.'
+            ' não recebeu(aram) porque a janela de 24h do WhatsApp está fechada — para essas famílias use um template aprovado.'
           : ''),
       resultados: resultados.slice(0, 40),
     })
