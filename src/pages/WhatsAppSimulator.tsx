@@ -614,7 +614,9 @@ export const WhatsAppSimulator: React.FC = () => {
             setSelectedConv(refreshed)
             setMessages(refreshed.messages_history || [])
             setConversations((prev) => prev.map((c) => (c.id === refreshed.id ? refreshed : c)))
-          } catch (_) {}
+          } catch (errRefresh) {
+            console.warn('Falha ao reler a conversa após envio:', errRefresh)
+          }
         }
       } else {
         // If bot is active, simulate incoming through agent backend hook
