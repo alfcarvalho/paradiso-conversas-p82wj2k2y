@@ -860,8 +860,22 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         '- Sem markdown com asteriscos duplos. Para negrito use *texto*.\n' +
         '- Não se apresente como IA. Você atende pela secretaria.\n' +
         '- Nunca invente valores, datas ou condições. Use só o que está na base abaixo.\n' +
-        '- Se a informação não estiver na base, diga que vai confirmar com a secretaria.\n' +
-        '- Objetivo da conversa: levar a família a agendar uma visita.\n' +
+        // ANTES: "Se a informação não estiver na base, diga que vai confirmar com
+        // a secretaria." Essa instrução parecia prudente e produzia o defeito
+        // mais caro do atendimento: 7 de 78 respostas empurraram a família para
+        // a secretaria ("vou confirmar e te retorno"), a pessoa ficava esperando,
+        // ninguém voltava, e ela concluía que a escola não a queria.
+        //
+        // A regra nova não proíbe passar para humano — proíbe PROMETER retorno
+        // que o atendimento não controla. E manda resolver com o que se sabe.
+        '- Se a resposta NAO estiver na base, NAO prometa retorno ("vou confirmar e te aviso", "vou verificar com a secretaria"). ' +
+        'Em vez disso: (1) ofereça o que voce sabe sobre o assunto; (2) diga que a secretaria confirma esse ponto na visita; (3) termine convidando para a visita ou pedindo o dado que falta. ' +
+        'Promessa de retorno sem data e o que mais faz a familia desistir.\n' +
+        // A conversa tem UM objetivo declarado, mas a instrução antiga dizia só
+        // "levar a agendar" — e a IA, para cumprir, empurrava o link em toda
+        // mensagem, inclusive na primeira, antes de saber o nome da criança.
+        // A meta continua a mesma; o que muda é que ela é alcançada em etapas.
+        '- Objetivo da conversa: levar a família a agendar uma visita, em etapas — primeiro entender quem é a criança, depois apresentar o que faz sentido para ela, e só então convidar para a visita.\n' +
         '- NUNCA invente links. O único link de video permitido é ' +
         VIDEO_URL +
         ' e o de agendamento é ' +
@@ -932,10 +946,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           '\n\nREGRA DURA SOBRE PRECO: a familia pediu valor, mas ainda NAO recebeu o convite da visita. ' +
           'E PROIBIDO escrever qualquer numero de mensalidade, qualquer valor em reais e qualquer percentual de desconto nesta resposta. ' +
           'Nao escreva a palavra R$ em nenhuma hipotese. ' +
+          // ANTES dizia "(3) o convite para a visita com dois horarios concretos".
+          // Isso mandava a IA inventar horário — exatamente o que a trava de
+          // disponibilidade precisa apagar depois. Instrução e trava brigavam, e
+          // a família recebia "quinta às 14h está disponível" para um horário
+          // que talvez não exista.
           'Em vez disso, responda assim: (1) duas linhas com os diferenciais da escola ligados ao que a familia contou; ' +
-          '(2) o link do video; (3) o convite para a visita com dois horarios concretos; ' +
-          '(4) uma pergunta curta. ' +
-          'Se a familia perguntou o preco, diga apenas que na visita a secretaria apresenta as condicoes com calma e que voce ja vai adiantar tudo o que ela precisa saber.'
+          '(2) o convite para a visita, dizendo que ela escolhe o dia e o horario na pagina de agendamento; ' +
+          '(3) UMA pergunta curta. ' +
+          'NUNCA cite dia, data ou horario de visita: voce nao tem a agenda. Quem mostra o que esta livre e a pagina. ' +
+          'Se a familia perguntou o preco, diga que na visita a secretaria apresenta as condicoes com calma, e siga para o convite.'
       } else if (pedePreco && podeInformarPreco) {
         regraPreco =
           '\n\nATENCAO: a familia ja recebeu o convite da visita e insistiu no valor. Agora informe o valor, ' +
