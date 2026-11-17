@@ -113,7 +113,55 @@ routerAdd('POST', '/backend/v1/whatsapp/teste-final-n7q2', (e) => {
       conversaTeste = { erro: errC.message }
     }
 
+    // Varredura: conversas com bolha vazia ou texto repetido (o "monte de tique").
+    const sujas = []
+    try {
+      const todas = $app.findRecordsByFilter(
+        'whatsapp_conversations',
+        'team = {:t}',
+        '-updated',
+        60,
+        0,
+        { t: teamId },
+      )
+      for (let i = 0; i < todas.length; i++) {
+        const c = todas[i]
+        let h = []
+        try {
+          const raw = c.get('messages_history')
+          if (raw) h = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+        } catch (_) {}
+        if (!Array.isArray(h)) h = []
+        let vazias = 0
+        const cont = {}
+        for (let j = 0; j < h.length; j++) {
+          const t = ('' + ((h[j] || {}).text || '')).trim()
+          if (!t) {
+            vazias++
+            continue
+          }
+          cont[t] = (cont[t] || 0) + 1
+        }
+        let repetidas = 0
+        const chaves = Object.keys(cont)
+        for (let j = 0; j < chaves.length; j++)
+          if (cont[chaves[j]] > 1) repetidas += cont[chaves[j]] - 1
+        if (vazias > 0 || repetidas > 0) {
+          sujas.push({
+            nome: c.getString('family_name') || '',
+            telefone: '****' + (c.getString('phone_number') || '').slice(-4),
+            msgs: h.length,
+            bolhas_vazias: vazias,
+            repeticoes: repetidas,
+          })
+        }
+      }
+    } catch (errS) {
+      sujas.push({ erro: errS.message })
+    }
+
     return e.json(200, {
+      conversas_com_bolha_ruim: sujas.slice(0, 12),
       conversa_teste: conversaTeste,
       selecao: {
         total: r1.total,
