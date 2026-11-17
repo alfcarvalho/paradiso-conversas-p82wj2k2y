@@ -11,6 +11,61 @@
 //
 // REMOVER depois do registro.
 
+// Envio real de teste por um número específico. Fica no mesmo arquivo do
+// registro porque é o par natural dele: registrar sem enviar não prova nada.
+routerAdd('POST', '/backend/v1/whatsapp/envio-teste-r5t1', (e) => {
+  try {
+    let token = ''
+    try {
+      token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+    } catch (_) {}
+    if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+    if (!token) return e.json(200, { ok: false, erro: 'WHATSAPP_TOKEN ausente' })
+
+    const corpo = e.requestInfo().body || {}
+    const pnid = ('' + (corpo.pnid || '')).replace(/\D/g, '')
+    let para = ('' + (corpo.para || '')).replace(/\D/g, '')
+    if (!pnid) return e.json(200, { ok: false, erro: 'pnid é obrigatório' })
+    if (!para) return e.json(200, { ok: false, erro: 'para é obrigatório' })
+    if (para.length === 10 || para.length === 11) para = '55' + para
+
+    const texto =
+      ('' + (corpo.texto || '')).slice(0, 300) || 'Teste de conexao do numero da escola.'
+
+    const r = $http.send({
+      url: 'https://graph.facebook.com/v21.0/' + pnid + '/messages',
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: para,
+        type: 'text',
+        text: { preview_url: false, body: texto },
+      }),
+      timeout: 25,
+    })
+
+    const c = r.json || {}
+    const erroMeta = c.error || null
+    return e.json(200, {
+      ok: r.statusCode >= 200 && r.statusCode < 300,
+      status_http: r.statusCode,
+      destinatario: para.slice(0, 4) + '****' + para.slice(-4),
+      id_mensagem: c.messages && c.messages[0] ? c.messages[0].id : '',
+      erro: erroMeta ? erroMeta.message || '' : '',
+      codigo: erroMeta ? erroMeta.code || 0 : 0,
+      detalhe: erroMeta ? erroMeta.error_data || {} : {},
+    })
+  } catch (err) {
+    return e.json(200, { ok: false, erro: err.message })
+  }
+})
+
 routerAdd('POST', '/backend/v1/whatsapp/registrar-numero-q7w2', (e) => {
   try {
     let token = ''
