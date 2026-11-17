@@ -472,28 +472,31 @@ cronAdd('automation_followups', '0 * * * *', () => {
 })
 
 // ============================================================================
-// Cron de reengajamento: conversa do bot parada há 4h recebe UMA mensagem.
+// Cron de retomada: conversa parada há 2 DIAS recebe UMA mensagem.
 //
-// PROBLEMA (16/11/2026): a família clicava no anúncio, o bot respondia uma vez
-// e a conversa morria — ninguém retomava. Agora, se a última fala é do bot há
-// mais de 4h e a família não respondeu, o bot volta a falar UMA única vez.
-// `reengagement_sent_at` na conversa marca que já houve reengajamento: sem
-// limite de 1x, o bot perseguia a família toda hora.
+// PEDIDO DO ALFREDO (17/11/2026): "retoma conversas que ficaram sem resposta
+// depois de 2 dias".
 //
-// NÃO ALTERADO nesta correção (pedido explícito): o reengajamento continua 1x
-// por conversa via `reengagement_sent_at`, e o encerramento do bot continua
-// sendo só por despedida explícita ou 24h de silêncio.
+// Antes eram 4 horas, e a conversa era ENCERRADA com 24h de silêncio — ou seja,
+// encerrava antes de dar tempo de retomar. Agora:
+//   - retomada em 2 dias (48h) sem resposta da família;
+//   - UMA retomada por conversa, marcada em `reengagement_sent_at`;
+//   - encerramento por silêncio só DEPOIS da retomada, e também em 2 dias;
+//   - a família responder limpa `reengagement_sent_at` (feito no motor do bot),
+//     então o ciclo recomeça.
+//
+// A cadência do cron (15 min) continua: ele só verifica, não envia sempre.
 // ============================================================================
 
 cronAdd('automation_reengajamento', '*/15 * * * *', () => {
   try {
     const agora = Date.now()
-    const QUATRO_HORAS = 4 * 60 * 60 * 1000
-    const VINTE_E_QUATRO_HORAS = 24 * 60 * 60 * 1000
+    const DOIS_DIAS = 2 * 24 * 60 * 60 * 1000
     // Nota: declarada DENTRO do callback — o JSVM do PocketBase executa
     // callbacks em pool separado e não enxerga declarações top-level.
     const MENSAGEM_REENGAJAMENTO =
-      'Oi! Ficou alguma dúvida sobre a escola? Posso ajudar a agendar uma visita 💛'
+      'Oi! Passando para saber se ficou alguma dúvida sobre a escola. ' +
+      'Se quiser, eu te ajudo a marcar uma visita — é o melhor jeito de conhecer 💛'
 
     // Times com envio automático ligado (mesmo interruptor do follow-up).
     let teams = []
@@ -541,9 +544,14 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
 
       let convs = []
       try {
+        // Duas finalidades na mesma varredura:
+        //   a) retomar quem ainda não foi retomado (reengagement_sent_at vazio);
+        //   b) encerrar quem já foi retomado e continuou em silêncio.
+        // Antes, o filtro excluía justamente as retomadas, então a conversa
+        // retomada nunca encerrava e ficava "ativa" para sempre na Central.
         convs = $app.findRecordsByFilter(
           'whatsapp_conversations',
-          "team = {:t} && status = 'bot_active' && reengagement_sent_at = ''",
+          "team = {:t} && status = 'bot_active'",
           '-last_message_at',
           200,
           0,
@@ -555,7 +563,7 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
       }
 
       let enviados = 0
-      let encerradas24h = 0
+      let encerradas2d = 0
 
       for (let c = 0; c < convs.length; c++) {
         const conv = convs[c]
@@ -570,29 +578,31 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
           if (lm) lastMessage = new Date(lm).getTime()
         } catch (_) {}
 
-        // --- Encerramento por silêncio (24h sem resposta da família) ------
-        // A última fala é do bot (lastMessage >= lastInbound) e a família
-        // está calada há 24h: encerra. Se a família falou por último,
-        // quem deve responder é a equipe — não encerra nada.
+        // --- Encerramento por silêncio (2 dias sem resposta da família) ----
+        // Só encerra DEPOIS de já ter retomado: encerrar antes de retomar era
+        // jogar fora a chance de recuperar o lead.
+        const jaRetomou = Boolean((conv.getString('reengagement_sent_at') || '').trim())
         const silencioMs = agora - (lastInbound || 0)
-        if (lastInbound > 0 && lastMessage >= lastInbound && silencioMs >= VINTE_E_QUATRO_HORAS) {
+        if (lastInbound > 0 && lastMessage >= lastInbound && jaRetomou && silencioMs >= DOIS_DIAS) {
           try {
             conv.set('status', 'closed')
-            conv.set('handoff_reason', 'Encerrada por 24h sem resposta da família')
+            conv.set('handoff_reason', 'Encerrada por 2 dias sem resposta da família')
             $app.save(conv)
-            encerradas24h++
+            encerradas2d++
           } catch (errEnc) {
             console.log('cron reengajamento: erro ao encerrar: ' + errEnc.message)
           }
           continue
         }
 
-        // --- Reengajamento único (4h sem resposta da família) -------------
-        // Condição: a ÚLTIMA mensagem é do BOT há ≥ 4h. Se a família falou
+        // --- Retomada única (2 dias sem resposta da família) --------------
+        // Condição: a ÚLTIMA mensagem é do BOT há ≥ 2 dias. Se a família falou
         // por último, o bot/atendente é quem deve responder.
+        // `jaRetomou` garante UMA chance só: insistir queima o contato.
+        if (jaRetomou) continue
         if (lastMessage <= 0 || lastMessage < lastInbound) continue
         const semRespostaMs = agora - lastMessage
-        if (semRespostaMs < QUATRO_HORAS) continue
+        if (semRespostaMs < DOIS_DIAS) continue
 
         try {
           const telefone = (conv.getString('phone_number') || '').replace(/\D/g, '')
@@ -681,8 +691,8 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
             ' — ' +
             enviados +
             ' reengajamento(s) enviado(s), ' +
-            encerradas24h +
-            ' encerrada(s) por 24h de silêncio (de ' +
+            encerradas2d +
+            ' encerrada(s) por 2 dias de silêncio (de ' +
             convs.length +
             ' conversa(s) ativa(s))',
         )

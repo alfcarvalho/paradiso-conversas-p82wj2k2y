@@ -812,12 +812,31 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         ? 'O video JA foi enviado nesta conversa. NAO repita o link do video.'
         : 'Inclua o link do video de apresentacao exatamente assim: ' + VIDEO_URL
 
+      // -----------------------------------------------------------------
+      // PRIMEIRO CONTATO: CONVERSA, NÃO FORMULÁRIO
+      //
+      // Antes, a primeira resposta já vinha com apresentação, vídeo e link da
+      // agenda — três coisas de uma vez, o que parece robô e queima o contato
+      // inicial. Agora o primeiro contato é só conversa: acolhe, responde o que
+      // a família perguntou e faz uma pergunta simples.
+      // -----------------------------------------------------------------
+      const regraPrimeiroContato = isFirstContact
+        ? '\n\nPRIMEIRO CONTATO — REGRAS QUE VALEM MAIS QUE AS OUTRAS NESTA MENSAGEM:' +
+          '\n- NAO envie NENHUM link nesta mensagem. Nem video, nem agendamento. Nenhum.' +
+          '\n- NAO apresente a escola em bloco, NAO liste diferenciais em tópicos e NAO convide para visita ainda.' +
+          '\n- Escreva como uma pessoa da secretaria escreveria no WhatsApp: 2 ou 3 linhas, tom de conversa, sem formalidade de e-mail.' +
+          '\n- Acolha o que ela disse e responda a pergunta dela, se houver.' +
+          '\n- Termine com UMA pergunta simples e humana — o nome dela, ou a idade da criança, ou o que ela procura. Escolha uma só.' +
+          '\n- Se ela só disse "oi", responda no mesmo nível: cumprimente, diga que fica à disposição e pergunte como pode chamá-la.'
+        : ''
+
       const systemPrompt =
         agentPurpose +
         '\n\n' +
         'REGRAS OBRIGATÓRIAS DE FORMATO:\n' +
         '- Responda em português do Brasil, no máximo 4 linhas.\n' +
         '- RESPONDA à pergunta da família usando a base de conhecimento acima: mandar só o link de agendamento NUNCA é resposta.\n' +
+        '- Escreva como gente conversando no WhatsApp: frases curtas, diretas, sem "prezado", sem "venho por meio desta", sem lista de tópicos na maioria das mensagens.\n' +
         '- Todo link vem no fim, precedido de texto, chamando a página de agendamento de "' +
         NOME_AGENDA +
         '" — nunca a URL crua.\n' +
@@ -839,7 +858,8 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         '- ' +
         linkVideo +
         '\n' +
-        (greeting ? '- ' + greeting + '\n' : '')
+        (greeting ? '- ' + greeting + '\n' : '') +
+        regraPrimeiroContato
 
       // Estado da jornada, para a IA saber de onde retomar
       let estadoJornada =
@@ -927,9 +947,14 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         regraVideo =
           '\n\nREMATRICULA: NAO envie video, NAO apresente a escola, NAO convide para visita. ' +
           'A familia ja e da casa. Va direto a prazos, valores, condicoes e documentos.'
+      } else if (isFirstContact) {
+        // Primeiro contato: o vídeo NÃO vai junto. Ele entra depois, quando a
+        // conversa já começou e a família demonstrou interesse.
+        regraVideo =
+          '\n\nNAO envie o video nesta primeira mensagem. O video entra na proxima troca.'
       } else if (!videoEnviado) {
         regraVideo =
-          '\n\nVIDEO — PASSO 2 DA JORNADA (obrigatorio agora): inclua o link do video de apresentacao ' +
+          '\n\nVIDEO — PASSO 2 DA JORNADA: inclua o link do video de apresentacao ' +
           'no fim da mensagem, exatamente assim: Veja um pouco da nossa escola: ' +
           VIDEO_URL +
           '\nSe a familia ainda nao viu o video, NAO convide para visita sem antes mandar o video.'
@@ -977,14 +1002,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           '\nSe a familia propuser um dia e horario, NAO confirme e NAO negue: diga apenas que a pagina mostra os horarios realmente livres e que, depois de escolher, a visita aparece na agenda da escola. ' +
           '\nNAO peca desculpas e NAO diga que vai verificar disponibilidade.'
       } else if (ehLeadNovo) {
-        // Lead novo: apresentacao + video + link, num texto so.
+        // Lead novo: conversa primeiro, convite depois.
+        //
+        // Antes esta regra mandava apresentação + vídeo + link numa mensagem
+        // só. A família nova recebia três coisas de uma vez, sem ter pedido
+        // nenhuma delas — era o que mais parecia robô no primeiro contato.
+        // Agora o primeiro contato é só conversa; o convite vem na troca
+        // seguinte, quando ela já respondeu algo.
         regraVisita =
-          '\n\nLEAD NOVO — convide para a visita ja nesta mensagem e inclua o link da agenda: ' +
-          VISITA_URL +
-          '\nDiga, em uma linha, que ela escolhe o dia e o horario direto no ' +
-          NOME_AGENDA +
-          ' e que a visita e acompanhada pela equipe. ' +
-          'PROIBIDO inventar dia e horario: quem mostra a disponibilidade e a pagina.'
+          '\n\nLEAD NOVO: NAO envie o link da agenda nesta mensagem e NAO convide para visita ainda. ' +
+          '\nConverse: acolha, responda o que ela perguntou e faça UMA pergunta simples. ' +
+          '\nO convite para a visita e o link da agenda entram na PROXIMA mensagem, depois que ela responder.'
       } else if (!visitaOfertada || falaDeVisita) {
         regraVisita =
           '\n\nVISITA: convide a familia para conhecer a escola e envie o link da agenda para ela escolher o horario: ' +
@@ -1057,6 +1085,30 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         }
       }
 
+      // ---------------------------------------------------------------
+      // NOME NA SAUDAÇÃO: só quando é o nome que a própria família deu.
+      //
+      // ACONTECEU (17/11/2026, teste do Alfredo): ele mandou "oi" para o
+      // celular da escola e o bot respondeu "Oi, Vanessa!". O campo
+      // `family_name` daquela conversa guardava "Vanessa" — de um uso anterior
+      // do número. O bot cumprimentou por um nome que ninguém confirmou, na
+      // PRIMEIRA mensagem de uma família nova.
+      //
+      // Regra: no primeiro contato (família nunca escreveu nesta conversa) o
+      // bot NÃO usa nome nenhum; ele pergunta como pode chamar a família.
+      // ---------------------------------------------------------------
+      if (isFirstContact) {
+        reply = reply
+          .replace(
+            /^(\s*(oi|ola|olá|bom dia|boa tarde|boa noite)[,!.\s]+)([A-ZÀ-Ý][a-zà-ÿ]{2,})(?=[,!.?\s])/i,
+            '$1',
+          )
+          .trim()
+        if (!reply) {
+          reply = 'Como posso te chamar?'
+        }
+      }
+
       // Normaliza a formatação para o padrão do WhatsApp
       reply = reply
         .replace(/\*\*(.*?)\*\*/g, '*$1*')
@@ -1092,6 +1144,31 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           .trim()
       } catch (errUrl) {
         console.log('anti-alucinação de URL:', errUrl.message)
+      }
+
+      // ---------------------------------------------------------------
+      // PRIMEIRO CONTATO NUNCA LEVA LINK
+      //
+      // Instrução no prompt a IA quase sempre cumpre, mas "quase" não serve:
+      // aqui o link é REMOVIDO de qualquer forma na primeira mensagem, seja
+      // qual for o motivo que o tenha colocado lá. A família nova recebe
+      // conversa, não endereço.
+      // ---------------------------------------------------------------
+      if (isFirstContact && !ehRematricula) {
+        try {
+          reply = reply
+            .split(VISITA_URL)
+            .join('')
+            .split(VIDEO_URL)
+            .join('')
+            .replace(new RegExp(NOME_AGENDA + '\\s*:?', 'gi'), '')
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/[ \t]+([,.;!?])/g, '$1')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+        } catch (errLink1) {
+          console.log('primeiro contato sem link: ' + errLink1.message)
+        }
       }
 
       // ---------------------------------------------------------------
@@ -1138,7 +1215,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         // Se a resposta convida para visita mas nao traz a agenda, acrescenta.
         // Sem isso a familia fica sem saber onde marcar, e a IA tende a
         // preencher o vazio inventando um horario.
+        // No PRIMEIRO contato isso NAO vale: ali a conversa nao convida para
+        // visita, entao nao ha o que completar.
         if (
+          !isFirstContact &&
           !ehRematricula &&
           reply.indexOf(VISITA_URL) === -1 &&
           /visita|agendar|conhecer/i.test(reply)
@@ -1198,13 +1278,18 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         // Cobre também a forma no plural e com sujeito oculto ("temos vaga",
         // "há vagas", "sobrou horário") — a primeira versão deixava passar
         // "Temos vaga na quinta de manhã, quer que eu reserve?".
-        const afirmaVaga =
-          /(esta|está|ta|tá|estao|estão|temos|tenho|sobrou|sobraram)\s+(disponivel|disponível|disponiveis|disponíveis|livre|livres|vaga|vagas|aberto|aberta|horario|horário|horarios|horários)|(tem|há|ha|existe|existem)\s+(vaga|vagas|horario|horário|horarios|horários|disponibilidade)|posso\s+confirmar\s+(o\s+|a\s+|sua\s+)?(visita|horario|horário|presenca|presença)|confirma(r|do)?\s+(a\s+)?(sua\s+)?visita|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado|ar)|garanto\s+(a\s+)?vaga/i
-        if (afirmaVaga.test(reply)) {
+        // SEGUNDA FALHA (17/11/2026, teste do Alfredo): o padrão exigia
+        // "temos" COLADO em "disponível". O bot escreveu "Temos quinta-feira
+        // às 14h disponível" — com o dia e a hora no meio — e passou direto.
+        // Agora as pontas são procuradas de forma independente na mesma frase.
+        const reVaga =
+          /(esta|está|ta|tá|estao|estão|temos|tenho|sobrou|sobraram|fica|ficam|tem|há|ha)\b[^.!?\n]{0,60}?\b(disponivel|disponível|disponiveis|disponíveis|livre|livres|vaga|vagas|aberto|aberta|horario|horário|horarios|horários)\b|(tem|há|ha|existe|existem)\s+(vaga|vagas|horario|horário|horarios|horários|disponibilidade)|posso\s+confirmar\s+(o\s+|a\s+|sua\s+)?(visita|horario|horário|presenca|presença)|confirma(r|do|mos)?\s+(esse|este|o|a|sua)?\s*(horario|horário|dia|visita|presenca|presença)|fico\s+aguardando\s+a\s+confirmacao|reserv(ei|ado|ar)|garanto\s+(a\s+)?vaga|agendei|marquei\s+(a\s+)?visita/i
+        const afirmaVaga = reVaga.test(reply)
+        if (afirmaVaga) {
           // Troca a frase que promete vaga por um encaminhamento honesto.
           const frases = reply.split(/(?<=[.!?\n])/)
           const trocadas = frases.map((f) => {
-            if (!afirmaVaga.test(f)) return f
+            if (!reVaga.test(f)) return f
             // Frase que só fala do link não precisa de troca
             if (f.indexOf(VISITA_URL) !== -1) return f
             return ''
@@ -1302,6 +1387,35 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       } catch (errSoLink) {
         console.log('trava so-link: ' + errSoLink.message)
       }
+
+      // ---------------------------------------------------------------
+      // ÚLTIMA CHECAGEM: PRIMEIRO CONTATO SEM LINK
+      //
+      // As travas acima podem REINTRODUZIR o link (a de disponibilidade e a
+      // de "nunca responder só com link" acrescentam a agenda de propósito).
+      // No primeiro contato isso desfaz o que pedimos, então a remoção é
+      // refeita aqui, depois de todas elas.
+      // ---------------------------------------------------------------
+      if (isFirstContact && !ehRematricula) {
+        try {
+          reply = reply
+            .split(VISITA_URL)
+            .join('')
+            .split(VIDEO_URL)
+            .join('')
+            .replace(new RegExp(NOME_AGENDA + '\\s*:?', 'gi'), '')
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/[ \t]+([,.;!?])/g, '$1')
+            .replace(/\(\s*\)/g, '')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+          if (reply.replace(/[^a-zA-ZÀ-ÿ]/g, '').length < 20) {
+            reply = 'Como posso te chamar? Fico à disposição para ajudar com o que você precisar 💛'
+          }
+        } catch (errLink2) {
+          console.log('primeiro contato sem link (final): ' + errLink2.message)
+        }
+      }
     }
 
     // -------------------------------------------------------------------
@@ -1351,6 +1465,20 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // Marca a mensagem da família (não a resposta): é o que alimenta o aviso
     // de espera na lista de conversas.
     conv.set('last_inbound_at', pbDate)
+
+    // -----------------------------------------------------------------
+    // A FAMÍLIA RESPONDEU: o ciclo de retomada recomeça.
+    //
+    // `reengagement_sent_at` marca "já retomei esta conversa uma vez". Sem
+    // limpar isso quando a família volta a falar, o bot nunca mais retomaria
+    // e o cron nunca encerraria por silêncio (o encerramento só acontece
+    // depois de uma retomada).
+    // -----------------------------------------------------------------
+    try {
+      if ((conv.getString('reengagement_sent_at') || '').trim()) {
+        conv.set('reengagement_sent_at', '')
+      }
+    } catch (_) {}
     // Anúncio de origem gravado também na conversa: a secretaria precisa ver
     // de onde veio a família mesmo antes de o lead existir.
     // Captura do anúncio é UMA VEZ SÓ.
