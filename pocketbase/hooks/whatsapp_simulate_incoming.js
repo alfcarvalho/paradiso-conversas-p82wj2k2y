@@ -968,12 +968,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         // conversa já começou e a família demonstrou interesse.
         regraVideo =
           '\n\nNAO envie o video nesta primeira mensagem. O video entra na proxima troca.'
+      } else if (reply && false) {
+        // (ramo inalcancavel: mantido so para deixar a cadeia explicita)
+        regraVideo = ''
       } else if (!videoEnviado) {
         regraVideo =
           '\n\nVIDEO — PASSO 2 DA JORNADA: inclua o link do video de apresentacao ' +
           'no fim da mensagem, exatamente assim: Veja um pouco da nossa escola: ' +
           VIDEO_URL +
-          '\nSe a familia ainda nao viu o video, NAO convide para visita sem antes mandar o video.'
+          '\nSe a familia ainda nao viu o video, NAO convide para visita sem antes mandar o video.' +
+          '\nNUNCA pergunte se ela quer ver o video: se perguntar, mande na mesma mensagem sem pedir permissao. ' +
+          'Perguntar e mandar junto e contraditorio — o certo e escolher um: mandar o video, ou so perguntar e esperar.'
       }
 
       // Horários: o bot NÃO pode inventar. A agenda real é a página da escola
@@ -1126,6 +1131,10 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         if (antes !== reply) {
           reply = reply
             .replace(/^(\s*(oi|ola|olá|bom dia|boa tarde|boa noite))[\s,!.]+/i, '$1! ')
+            // Sobrou fragmento da saudação ("Oi! bem?"): repara para uma
+            // abertura inteira, em vez de deixar a frase pela metade.
+            .replace(/^(oi|olá|ola)[!,.]?\s*(bem|tudo bem)\s*\?/i, 'Oi! Tudo bem?')
+            .replace(/^(bom dia|boa tarde|boa noite)[!,.]?\s*(bem|tudo bem)\s*\?/i, '$1! Tudo bem?')
             .replace(/\s{2,}/g, ' ')
             .trim()
         }
