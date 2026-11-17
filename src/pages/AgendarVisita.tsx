@@ -150,6 +150,44 @@ export const AgendarVisita: React.FC = () => {
     }
   }, [slug])
 
+  // ------------------------------------------------------------- meta tags
+  // Título e preview de compartilhamento desta página: "Agendamento <Escola>"
+  // em vez do título genérico do app ("Vínculo — Relacionamento Escolar").
+  // O app é uma SPA estática, então WhatsApp/Instagram nem sempre executam o
+  // JS antes de montar o preview — o document.title garante a aba do navegador
+  // e as og:* corrigem o preview onde o crawler roda JS.
+  useEffect(() => {
+    const nome = escola?.nome || (slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : '')
+    if (!nome) return
+    const titulo = 'Agendamento ' + nome
+    const descricao = 'Escolha o melhor horário para visitar a ' + nome + '.'
+    const tituloAnterior = document.title
+    const ogAnterior = {
+      title: document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '',
+      description:
+        document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '',
+    }
+    const setOg = (prop: string, content: string) => {
+      let el = document.querySelector('meta[property="' + prop + '"]')
+      if (!el) {
+        el = document.createElement('meta')
+        el.setAttribute('property', prop)
+        document.head.appendChild(el)
+      }
+      el.setAttribute('content', content)
+    }
+    document.title = titulo
+    setOg('og:title', titulo)
+    setOg('og:description', descricao)
+    return () => {
+      document.title = tituloAnterior
+      const t = document.querySelector('meta[property="og:title"]')
+      if (t) t.setAttribute('content', ogAnterior.title)
+      const d = document.querySelector('meta[property="og:description"]')
+      if (d) d.setAttribute('content', ogAnterior.description)
+    }
+  }, [escola?.nome, slug])
+
   const diaAtual = useMemo(() => dias.find((d) => d.data === diaEscolhido), [dias, diaEscolhido])
 
   const validar1 = (): string[] => {

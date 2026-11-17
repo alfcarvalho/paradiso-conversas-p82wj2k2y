@@ -1214,14 +1214,23 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
             .replace(/[ \t]{2,}/g, ' ')
             .replace(/\n{3,}/g, '\n\n')
             .trim()
-          const aviso =
-            'Você pode escolher o melhor horário no ' + NOME_AGENDA + ': ' + VISITA_URL
+          const aviso = 'Você pode escolher o melhor horário no ' + NOME_AGENDA + ': ' + VISITA_URL
           if (nova.length < 30) {
             // A resposta inteira foi removida por prometer vaga: sai um texto
             // completo e honesto — NUNCA só o link (era isso que a família
             // recebia: uma URL crua no lugar da resposta à pergunta dela).
+            // Quando a base tem P&R pertinente, a resposta vem DE LÁ — a
+            // pergunta da família continua sendo respondida.
+            let respostaBase = ''
+            try {
+              const mResp = relevantQa.match(/R: ([^\n]+)/)
+              if (mResp && mResp[1]) respostaBase = mResp[1].trim()
+            } catch (_) {}
             nova =
-              'Não quero te passar um horário que já possa ter sido ocupado. ' +
+              (respostaBase ? respostaBase + '\n\n' : '') +
+              (respostaBase
+                ? ''
+                : 'Não quero te passar um horário que já possa ter sido ocupado. ') +
               'Você pode escolher o melhor horário no ' +
               NOME_AGENDA +
               ': ' +
