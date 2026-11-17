@@ -80,40 +80,89 @@ routerAdd('POST', '/backend/v1/whatsapp/reparar-historico', (e) => {
       return s
     }
 
-    // Interpreta o campo até chegar num array de mensagens de verdade.
+    // -----------------------------------------------------------------
+    // RECUPERAÇÃO DO CONTEÚDO REAL
+    //
+    // O campo corrompido não é "só lixo": ele mistura BLOCOS DE BYTES (as
+    // mensagens originais, codificadas) com os objetos de mensagem que foram
+    // acrescentados depois. Ler só os objetos recuperava 1 mensagem e jogava
+    // fora o histórico de verdade.
+    //
+    // Aqui cada sequência de números é decodificada de volta para JSON e as
+    // mensagens que estavam dentro dela são reintegradas na ordem original.
+    // -----------------------------------------------------------------
+    const mensagensDe = (valor) => {
+      if (!valor || typeof valor !== 'object') return []
+      if (Array.isArray(valor)) {
+        const saida = []
+        for (let i = 0; i < valor.length; i++) {
+          const item = valor[i]
+          if (item && typeof item === 'object' && !Array.isArray(item)) saida.push(item)
+          else if (typeof item === 'string') {
+            try {
+              const p = JSON.parse(item)
+              const mais = mensagensDe(p)
+              for (let k = 0; k < mais.length; k++) saida.push(mais[k])
+            } catch (_) {}
+          }
+        }
+        return saida
+      }
+      // Objeto solto que é mensagem
+      if (valor.text || valor.sender) return [valor]
+      return []
+    }
+
+    // Interpreta o campo cru e devolve TODAS as mensagens recuperáveis.
     const interpretar = (bruto) => {
-      let valor = bruto
-      for (let tentativa = 0; tentativa < 4; tentativa++) {
+      const saida = []
+
+      const absorver = (valor) => {
+        if (valor === null || valor === undefined) return
         if (typeof valor === 'string') {
           try {
-            valor = JSON.parse(valor)
-            continue
+            absorver(JSON.parse(valor))
+          } catch (_) {}
+          return
+        }
+        if (!Array.isArray(valor)) {
+          if (typeof valor === 'object' && (valor.text || valor.sender)) saida.push(valor)
+          return
+        }
+
+        // Percorre em ordem, agrupando sequências de números (bytes).
+        let bloco = []
+        const despejarBloco = () => {
+          if (bloco.length === 0) return
+          const copia = bloco
+          bloco = []
+          try {
+            const texto = decodificarBytes(copia)
+            absorver(JSON.parse(texto))
           } catch (_) {
-            return []
+            // bloco truncado (a gravação anterior cortou no meio): descarta
           }
         }
-        if (Array.isArray(valor)) {
-          // Lista de números = bytes do JSON. Decodifica e recomeça.
-          let soNumeros = valor.length > 0
-          for (let i = 0; i < valor.length; i++) {
-            if (typeof valor[i] !== 'number') {
-              soNumeros = false
-              break
-            }
+
+        for (let i = 0; i < valor.length; i++) {
+          const item = valor[i]
+          if (typeof item === 'number') {
+            bloco.push(item)
+            continue
           }
-          if (soNumeros) {
+          despejarBloco()
+          if (item && typeof item === 'object' && !Array.isArray(item)) saida.push(item)
+          else if (typeof item === 'string') {
             try {
-              valor = JSON.parse(decodificarBytes(valor))
-              continue
-            } catch (_) {
-              return []
-            }
-          }
-          return valor
+              absorver(JSON.parse(item))
+            } catch (_) {}
+          } else if (Array.isArray(item)) absorver(item)
         }
-        return []
+        despejarBloco()
       }
-      return []
+
+      absorver(bruto)
+      return mensagensDe(saida)
     }
 
     let filtro = 'id != ""'
