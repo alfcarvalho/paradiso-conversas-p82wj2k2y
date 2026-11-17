@@ -1,7 +1,8 @@
 // DIAGNÓSTICO TEMPORÁRIO — estado de um Phone Number ID na Meta.
 //
-// Confere o número que a escola acabou de cadastrar antes de ligar no CRM:
-// dados do número, conta (WABA), app assinado, e teste de envio opcional.
+// Confere o número que a escola acabou de recadastrar antes de ligar no CRM:
+// dados do número, conta (WABA) via health_status, leitura avulsa de objetos
+// da Graph e teste de envio opcional.
 //
 // Não devolve telefone completo, nome de família nem o token.
 // REMOVER depois do diagnóstico.
@@ -41,8 +42,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
 
     const out = { ok: true, pnid: pnid, verificado_em: new Date().toISOString() }
 
-    // 0. Leitura avulsa de um objeto da Graph (para conferir a que conta o
-    //    token tem acesso). Só caminho relativo, sem host.
+    // 0. Leitura avulsa de um objeto da Graph (caminho relativo, sem host).
     if (q.ler) {
       const caminhoLivre = ('' + q.ler).replace(/^\/+/, '')
       const livre = chamar('/' + caminhoLivre)
@@ -55,7 +55,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
       }
     }
 
-    // 1. Dados do número
+    // 1. Dados do número + health_status (que traz a WABA onde ele vive hoje)
     const campos =
       '?fields=id,display_phone_number,verified_name,name_status,quality_rating,' +
       'platform_type,code_verification_status,account_mode,status,is_official_business_account,' +
@@ -83,9 +83,6 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
         status: c.status || '',
         oficial: c.is_official_business_account,
       }
-      // `health_status` traz a entidade WABA onde o número vive HOJE. É a
-      // única forma de descobrir a conta quando o token não lista contas, e é
-      // o que explica o "Paid Message Account" no erro de envio.
       const hs = (c.health_status && c.health_status.entities) || []
       out.health_status = hs.map((x) => ({
         entidade: x.entity_type || '',
@@ -95,19 +92,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
       }))
     }
 
-    // 2. A conta (WABA) do número, se o token alcançar
-    const waba = chamar(
-      '/' + pnid + '/whatsapp_business_account?fields=id,name,account_review_status',
-    )
-    out.conta_do_numero = { status: waba.status }
-    if (waba.corpo && waba.corpo.error) {
-      out.conta_do_numero.erro = waba.corpo.error.message || ''
-    } else {
-      out.conta_do_numero.dados = waba.corpo && waba.corpo.data ? waba.corpo.data : waba.corpo
-    }
-
-    // 3. Contas que o token alcança (para saber se o número novo está numa
-    //    dessas, e qual usar em WHATSAPP_BUSINESS_ACCOUNT_ID)
+    // 2. Contas que o token alcança
     const negocios = chamar('/me/businesses?fields=id,name,owned_whatsapp_business_accounts')
     out.contas_do_token = { status: negocios.status }
     if (negocios.corpo && negocios.corpo.error) {
@@ -127,46 +112,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
       }))
     }
 
-    // 4. Apps assinados no número (é o que faz o webhook receber)
-    const subs = chamar('/' + pnid + '/subscribed_apps')
-    out.apps_assinados = { status: subs.status }
-    if (subs.corpo && subs.corpo.error) {
-      out.apps_assinados.erro = subs.corpo.error.message || ''
-    } else {
-      out.apps_assinados.dados = subs.corpo
-    }
-
-    // 4b. Contas atribuídas ao token por outras rotas
-    const atribuidas = chamar('/me/assigned_whatsapp_business_accounts')
-    out.contas_atribuidas = {
-      status: atribuidas.status,
-      erro: atribuidas.corpo && atribuidas.corpo.error ? atribuidas.corpo.error.message : '',
-      dados: atribuidas.corpo && atribuidas.corpo.data ? atribuidas.corpo.data : null,
-    }
-
-    // 4c. O que o próprio token declara: escopos, ativos e app
-    const dep = chamar('/debug_token?input_token=' + encodeURIComponent(token))
-    out.sobre_o_token = { status: dep.status }
-    if (dep.corpo && dep.corpo.error) {
-      out.sobre_o_token.erro = dep.corpo.error.message || ''
-    } else {
-      const d = (dep.corpo && dep.corpo.data) || {}
-      out.sobre_o_token.dados = {
-        app_id: d.app_id || '',
-        tipo: d.type || '',
-        valido: d.is_valid,
-        emissao: d.issued_at || 0,
-        expira: d.expires_at || 0,
-        escopos: d.scopes || [],
-        escopos_detalhados: (d.granular_scopes || []).map((g) => ({
-          escopo: g.scope,
-          alvos: g.target_ids || [],
-        })),
-        id_usuario: d.user_id || '',
-      }
-    }
-
-    // 5. É o número que o CRM usa hoje?
+    // 3. É o número que o CRM usa hoje?
     let pnidAtual = ''
     try {
       pnidAtual = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
@@ -175,7 +121,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
     out.e_o_numero_configurado_no_crm = Boolean(pnidAtual) && pnidAtual === pnid
     out.pnid_configurado_no_crm = pnidAtual
 
-    // 6. Teste de envio REAL. Só roda com teste=1 e para=... — é mensagem de
+    // 4. Teste de envio REAL. Só roda com teste=1 e para=... — é mensagem de
     //    verdade, com custo, então não roda por padrão.
     if (q.teste === '1' && q.para) {
       let para = ('' + q.para).replace(/\D/g, '')
