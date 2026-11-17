@@ -924,6 +924,55 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         }
       } catch (_) {}
 
+      // -----------------------------------------------------------------
+      // A família já respondeu à pergunta de localização? (critério por
+      // CONVERSA, não por palavra-chave)
+      //
+      // O bloco acima só reconhece quem ESCREVE "Guará", "Brasília" ou "DF".
+      // Mas a resposta mais comum de todas é "sim" — e "sim" não casa com
+      // nenhum daqueles termos. Resultado: o bot perguntava, a família
+      // confirmava, e ele perguntava de novo, palavra por palavra, o que faz
+      // a família concluir que está falando com robô quebrado.
+      //
+      // Caso real (17/11/2026, Família Almeida): o bot perguntou "Só
+      // confirmando: o seu interesse é na nossa escola no Guará II?"; a
+      // família respondeu "sim"; na mensagem seguinte o bot repetiu a mesma
+      // pergunta, letra por letra.
+      //
+      // Regra nova, que é como uma pessoa conversa: se o BOT já fez a
+      // pergunta e a família disse QUALQUER COISA depois dela, está
+      // respondida. Não se pergunta duas vezes a mesma coisa. Vale inclusive
+      // para resposta negativa — o objetivo é não repetir, e o prompt já
+      // proíbe recusar a família.
+      // -----------------------------------------------------------------
+      try {
+        let ultimaPerguntaLocal = -1
+        for (let i = 0; i < history.length; i++) {
+          const h = history[i]
+          if (!h || h.sender !== 'bot' || !h.text) continue
+          const txBot = '' + h.text
+          if (
+            /(guar[áa]|bras[íi]lia)/i.test(txBot) &&
+            /\?/.test(txBot) &&
+            /(interesse|confirma|mesmo|seria essa)/i.test(txBot)
+          ) {
+            ultimaPerguntaLocal = i
+          }
+        }
+        if (ultimaPerguntaLocal >= 0) {
+          for (let j = ultimaPerguntaLocal + 1; j < history.length; j++) {
+            const hj = history[j]
+            if (!hj || hj.sender !== 'family') continue
+            if (('' + (hj.text || '')).trim().length > 0) {
+              jaFalouDeLocal = true
+              break
+            }
+          }
+        }
+      } catch (errJaLocal) {
+        console.log('detecção de resposta de localização: ' + errJaLocal.message)
+      }
+
       // Regra de localização: precede o convite da visita quando a família
       // fala de outro DDD. Sem isso o bot convida para o Guará uma família do
       // Rio ou de Goiânia e a conversa morre ali.
