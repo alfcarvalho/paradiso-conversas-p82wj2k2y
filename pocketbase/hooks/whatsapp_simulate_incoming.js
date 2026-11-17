@@ -579,7 +579,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // `deals.visit_date` — é ele que precisa ser limpo.
     let visitaMarcadaMs = 0
     let visitaMarcadaTxt = ''
+    let visitaMarcadaDealId = ''
     if (conv) {
+      // 1º caminho: o negócio vinculado à conversa.
       try {
         const dealIdConv = conv.getString('deal')
         if (dealIdConv) {
@@ -590,10 +592,46 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
             if (!isNaN(ms)) {
               visitaMarcadaMs = ms
               visitaMarcadaTxt = vdTxt
+              visitaMarcadaDealId = dc.id
             }
           }
         }
       } catch (_) {}
+
+      // 2º caminho: pelo TELEFONE.
+      //
+      // A conversa nem sempre tem `deal` preenchido — e no teste de 17/11 o
+      // bot respondeu "desmarquei" sem desmarcar nada por causa disso. A
+      // família tem visita marcada no negócio, mesmo que o vínculo com a
+      // conversa esteja vazio. Aqui procuramos pelo telefone antes de
+      // concluir que não há visita.
+      if (visitaMarcadaMs === 0) {
+        try {
+          const chaveConv = ('' + phoneNumber).replace(/\D/g, '')
+          const chave9 = chaveConv.length > 9 ? chaveConv.slice(-9) : chaveConv
+          const ds = $app.findRecordsByFilter(
+            'deals',
+            'team = {:t} && visit_date != ""',
+            'visit_date',
+            200,
+            0,
+            { t: teamId },
+          )
+          for (let i = 0; i < ds.length; i++) {
+            const telDeal = (ds[i].getString('contact_phone') || '').replace(/\D/g, '')
+            const tel9 = telDeal.length > 9 ? telDeal.slice(-9) : telDeal
+            if (!tel9 || tel9 !== chave9) continue
+            const msD = new Date(String(ds[i].getString('visit_date')).replace(' ', 'T')).getTime()
+            if (isNaN(msD)) continue
+            visitaMarcadaMs = msD
+            visitaMarcadaTxt = ds[i].getString('visit_date')
+            visitaMarcadaDealId = ds[i].id
+            break
+          }
+        } catch (errBusca) {
+          console.log('cancelamento: busca por telefone falhou: ' + errBusca.message)
+        }
+      }
     }
 
     // Já falaram de visita?
@@ -1582,13 +1620,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
       if (visitaMarcadaMs > 0) {
         try {
-          const dealIdCancelar = conv ? conv.getString('deal') : ''
+          const dealIdCancelar = visitaMarcadaDealId || (conv ? conv.getString('deal') : '')
           if (dealIdCancelar) {
             const dc = $app.findRecordById('deals', dealIdCancelar)
 
             // Guarda a data que está saindo: depois de limpar, esse número
             // não existe mais em lugar nenhum e a secretaria perde o rastro.
-            const emBrCancel = new Date(visitaMarcadaMs - 3 * 60 * 60 * 1000)
+            //
+            // FUSO: o horário é gravado como a hora LOCAL da escola (a agenda
+            // mostra 08h15 para o valor 08:15Z). Subtrair 3h aqui fazia o bot
+            // dizer "desmarquei a visita de 05h15" para uma visita das 08h15.
+            const emBrCancel = new Date(visitaMarcadaMs)
             dataLiberada =
               String(emBrCancel.getUTCDate()).padStart(2, '0') +
               '/' +
