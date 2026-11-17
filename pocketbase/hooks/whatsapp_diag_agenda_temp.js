@@ -89,10 +89,57 @@ routerAdd('POST', '/backend/v1/whatsapp/diag-agenda-n7q2', (e) => {
       conversa = { erro: errC.message }
     }
 
+    // 3) TODOS os negócios do telefone: com e sem visita, para ver se o
+    //    cancelamento limpou o registro certo (ou outro com o mesmo número).
+    const dealsDoTelefone = []
+    try {
+      const todos = $app.findRecordsByFilter('deals', 'team = {:t}', '-updated', 3000, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < todos.length; i++) {
+        const d = todos[i]
+        const tel = (d.getString('contact_phone') || '').replace(/\D/g, '')
+        const t9 = tel.length > 9 ? tel.slice(-9) : tel
+        if (t9 !== chave) continue
+        dealsDoTelefone.push({
+          id: d.id,
+          titulo: (d.getString('title') || '').slice(0, 40),
+          visit_date: d.getString('visit_date'),
+          updated: d.getString('updated'),
+          nota_cancelada: (d.getString('notes') || '').indexOf('[visita:cancelada]') !== -1,
+        })
+      }
+    } catch (errT) {
+      dealsDoTelefone.push({ erro: errT.message })
+    }
+
+    // 4) Atividades de cancelamento gravadas
+    const atividadesCancel = []
+    try {
+      const acts = $app.findRecordsByFilter(
+        'activities',
+        'title ~ "VISITA CANCELADA"',
+        '-created',
+        10,
+        0,
+        {},
+      )
+      for (let i = 0; i < acts.length; i++) {
+        atividadesCancel.push({
+          title: (acts[i].getString('title') || '').slice(0, 90),
+          created: acts[i].getString('created'),
+        })
+      }
+    } catch (errA) {
+      atividadesCancel.push({ erro: errA.message })
+    }
+
     return e.json(200, {
       visitas_na_agenda: visitas,
       total_visitas: visitas.length,
       conversa: conversa,
+      deals_do_telefone: dealsDoTelefone,
+      atividades_cancelamento: atividadesCancel,
     })
   } catch (err) {
     return e.json(200, { ok: false, erro: err.message })
