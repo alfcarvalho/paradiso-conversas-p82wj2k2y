@@ -50,7 +50,15 @@ routerAdd('POST', '/backend/v1/whatsapp/teste-final-n7q2', (e) => {
     // 3) Envio real de teste para o número do Alfredo, pelo template
     let envio = null
     const destino = ('' + (corpo.destino || '5561999288607')).replace(/\D/g, '')
-    const escolhido = tpls.filter((t) => t.status === 'approved' && t.id)[0]
+    // Escolha do template: por id, por nome, ou o primeiro aprovado.
+    let escolhido = tpls.filter((t) => t.status === 'approved' && t.id)[0]
+    if (corpo.template_id) {
+      const alvo = tpls.filter((t) => t.id === corpo.template_id)[0]
+      if (alvo) escolhido = alvo
+    } else if (corpo.template_nome) {
+      const alvo = tpls.filter((t) => (t.name || '').indexOf(corpo.template_nome) !== -1)[0]
+      if (alvo) escolhido = alvo
+    }
     if (corpo.enviar === true && escolhido) {
       const vals = []
       for (let v = 0; v < (escolhido.vars || 0); v++) vals.push('{primeiro_nome}')
