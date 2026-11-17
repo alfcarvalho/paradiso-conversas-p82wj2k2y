@@ -174,52 +174,84 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
     const vistos = {}
 
     // -----------------------------------------------------------------
-    // FONTE 1 — ALUNOS MATRICULADOS (a carteira real da escola)
+    // A CARTEIRA ESCOLHIDA DECIDE SE ALUNOS ENTRAM
+    //
+    // Aluno matriculado é família. "Currículos", "Fornecedores" e
+    // "Colaboradores" não são — mandar comunicado de matrícula para eles
+    // seria constrangimento e mensagem paga jogada fora.
+    //
+    // Regra: se a secretaria escolheu carteiras, os alunos só entram quando
+    // alguma das escolhidas é de família/aluno/matrícula. Sem carteira
+    // escolhida, entram (é a base principal da escola).
     // -----------------------------------------------------------------
-    let alunosComFone = 0
-    try {
-      const st = $app.findRecordsByFilter('students', 'team = {:t}', '-updated', 5000, 0, {
-        t: teamId,
-      })
-      for (let i = 0; i < st.length; i++) {
-        const r = st[i]
-
-        // Aluno que saiu da escola não recebe mensagem de matrícula.
-        const stAluno = (r.getString('status') || '').toLowerCase()
-        if (stAluno && stAluno !== 'ativo') continue
-
-        if (serie && !serieCombina(r.getString('grade'), serie)) continue
-        if (turno && (r.getString('shift') || '').toLowerCase() !== turno) continue
-
-        const nomeAluno = r.getString('full_name') || 'aluno'
-        const resp =
-          r.getString('mother_name') || r.getString('father_name') || 'Responsável de ' + nomeAluno
-        if (busca) {
-          const alvo = normTexto(resp + ' ' + nomeAluno)
-          if (alvo.indexOf(busca) === -1) continue
+    let incluirAlunos = carteiras.length === 0
+    if (carteiras.length > 0) {
+      try {
+        for (let cw = 0; cw < carteiras.length; cw++) {
+          const wr = $app.findRecordById('wallets', carteiras[cw])
+          const nomeCarteira = normTexto(wr.getString('name'))
+          if (
+            nomeCarteira.indexOf('matricul') !== -1 ||
+            nomeCarteira.indexOf('aluno') !== -1 ||
+            nomeCarteira.indexOf('pais') !== -1 ||
+            nomeCarteira.indexOf('familia') !== -1 ||
+            nomeCarteira.indexOf('rematricul') !== -1
+          ) {
+            incluirAlunos = true
+            break
+          }
         }
-        if (normTexto(resp).indexOf('[teste]') !== -1) continue
-
-        const tels = [r.getString('mother_phone'), r.getString('father_phone')]
-        for (let t = 0; t < tels.length; t++) {
-          const tel = normalizarTelefone(tels[t])
-          if (!tel) continue
-          alunosComFone++
-          const chave = chaveTelefone(tel)
-          if (vistos[chave]) continue
-          vistos[chave] = true
-          contatos.push({
-            nome: resp,
-            telefone: tel,
-            serie: r.getString('grade') || '',
-            turno: r.getString('shift') || '',
-            origem: 'aluno',
-          })
-        }
-      }
-    } catch (errSt) {
-      console.log('contatos-elegiveis: alunos falharam: ' + errSt.message)
+      } catch (_) {}
     }
+
+    // FONTE 1 — ALUNOS MATRICULADOS (a carteira real da escola)
+    let alunosComFone = 0
+    if (incluirAlunos)
+      try {
+        const st = $app.findRecordsByFilter('students', 'team = {:t}', '-updated', 5000, 0, {
+          t: teamId,
+        })
+        for (let i = 0; i < st.length; i++) {
+          const r = st[i]
+
+          // Aluno que saiu da escola não recebe mensagem de matrícula.
+          const stAluno = (r.getString('status') || '').toLowerCase()
+          if (stAluno && stAluno !== 'ativo') continue
+
+          if (serie && !serieCombina(r.getString('grade'), serie)) continue
+          if (turno && (r.getString('shift') || '').toLowerCase() !== turno) continue
+
+          const nomeAluno = r.getString('full_name') || 'aluno'
+          const resp =
+            r.getString('mother_name') ||
+            r.getString('father_name') ||
+            'Responsável de ' + nomeAluno
+          if (busca) {
+            const alvo = normTexto(resp + ' ' + nomeAluno)
+            if (alvo.indexOf(busca) === -1) continue
+          }
+          if (normTexto(resp).indexOf('[teste]') !== -1) continue
+
+          const tels = [r.getString('mother_phone'), r.getString('father_phone')]
+          for (let t = 0; t < tels.length; t++) {
+            const tel = normalizarTelefone(tels[t])
+            if (!tel) continue
+            alunosComFone++
+            const chave = chaveTelefone(tel)
+            if (vistos[chave]) continue
+            vistos[chave] = true
+            contatos.push({
+              nome: resp,
+              telefone: tel,
+              serie: r.getString('grade') || '',
+              turno: r.getString('shift') || '',
+              origem: 'aluno',
+            })
+          }
+        }
+      } catch (errSt) {
+        console.log('contatos-elegiveis: alunos falharam: ' + errSt.message)
+      }
 
     // -----------------------------------------------------------------
     // FONTE 2 — NEGÓCIOS (leads, candidatos e contatos avulsos)
@@ -295,6 +327,10 @@ routerAdd('POST', '/backend/v1/whatsapp/contatos-elegiveis', (e) => {
         alunos: alunosComFone,
         negocios: dealsComFone,
       },
+      aviso:
+        contatos.length === 0
+          ? 'Nenhum contato com esses filtros. A carteira selecionada não tem negócios com este telefone, série e turno. Tente escolher outra carteira, ou deixe a carteira vazia para usar a base de alunos matriculados.'
+          : '',
     })
   } catch (err) {
     console.log('contatos-elegiveis erro: ' + err.message)
