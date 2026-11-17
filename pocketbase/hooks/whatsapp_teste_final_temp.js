@@ -1,0 +1,81 @@
+// TESTE TEMPORÁRIO — roda a seleção e o envio real de teste.
+// Exige a chave interna do servidor. NEUTRALIZAR depois.
+
+routerAdd('POST', '/backend/v1/whatsapp/teste-final-n7q2', (e) => {
+  try {
+    let k = ''
+    try {
+      k = ($secrets.get('BOT_INTERNAL_KEY') || '').trim()
+    } catch (_) {}
+    if (!k) k = ($os.getenv('BOT_INTERNAL_KEY') || '').trim()
+    if (!k) return e.json(200, { ok: false, erro: 'BOT_INTERNAL_KEY ausente' })
+
+    const corpo = e.requestInfo().body || {}
+    const teamId = '3oa9s5vp8qv4wsu'
+    const base = $os.getenv('PB_INSTANCE_URL') || $os.getenv('SITE_URL') || ''
+
+    const chamar = (rota, payload) =>
+      $http.send({
+        url: base + rota,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-key': k },
+        body: JSON.stringify(Object.assign({ team_id: teamId }, payload)),
+        timeout: 90,
+      })
+
+    // 1) Seleção sem filtro
+    const r1 = chamar('/backend/v1/whatsapp/contatos-elegiveis', {}).json || {}
+
+    // 2) Templates aprovados
+    const tpls = []
+    try {
+      const ts = $app.findRecordsByFilter('message_templates', 'team = {:t}', '-created', 30, 0, {
+        t: teamId,
+      })
+      for (let i = 0; i < ts.length; i++) {
+        tpls.push({
+          id: ts[i].id,
+          name: ts[i].getString('name'),
+          meta: ts[i].getString('meta_template_name'),
+          status: ts[i].getString('status'),
+          lang: ts[i].getString('language'),
+          vars: ((ts[i].getString('body') || '').match(/\{\{\d+\}\}/g) || []).length,
+          header: ts[i].getString('header_type'),
+        })
+      }
+    } catch (errT) {
+      tpls.push({ erro: errT.message })
+    }
+
+    // 3) Envio real de teste para o número do Alfredo, pelo template
+    let envio = null
+    const destino = ('' + (corpo.destino || '5561999288607')).replace(/\D/g, '')
+    const escolhido = tpls.filter((t) => t.status === 'approved' && t.id)[0]
+    if (corpo.enviar === true && escolhido) {
+      const vals = []
+      for (let v = 0; v < (escolhido.vars || 0); v++) vals.push('{primeiro_nome}')
+      const r2 = chamar('/backend/v1/whatsapp/nova-conversa', {
+        mensagem: '',
+        template_id: escolhido.id,
+        template_values: vals,
+        teste_phone: destino,
+      })
+      envio = r2.json || { status: r2.statusCode }
+    }
+
+    return e.json(200, {
+      selecao: {
+        total: r1.total,
+        fontes: r1.fontes,
+        erro: r1.error || '',
+        amostra: (r1.amostra || []).slice(0, 6),
+      },
+      templates: tpls,
+      template_usado: escolhido ? escolhido.name : 'nenhum aprovado',
+      destino_teste: '****' + destino.slice(-4),
+      envio: envio,
+    })
+  } catch (err) {
+    return e.json(200, { ok: false, erro: err.message })
+  }
+})
