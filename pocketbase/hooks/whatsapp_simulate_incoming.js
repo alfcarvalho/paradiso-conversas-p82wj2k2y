@@ -613,18 +613,27 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       try {
         const chaveConv = ('' + phoneNumber).replace(/\D/g, '')
         const chave9 = chaveConv.length > 9 ? chaveConv.slice(-9) : chaveConv
+        // Os últimos 8 dígitos ignoram o nono dígito do celular.
+        //
+        // O MESMO celular brasileiro aparece de duas formas na base: com o 9
+        // (5561999288607) e sem ele (556199288607). No teste de 17/11 essa
+        // diferença fez o bot limpar um registro e deixar outro igual na
+        // agenda — ele dizia "desmarquei" e a visita continuava lá.
+        const chave8 = chaveConv.length > 8 ? chaveConv.slice(-8) : chaveConv
         const ds = $app.findRecordsByFilter(
           'deals',
           'team = {:t} && visit_date != ""',
           'visit_date',
-          200,
+          500,
           0,
           { t: teamId },
         )
         for (let i = 0; i < ds.length; i++) {
           const telDeal = (ds[i].getString('contact_phone') || '').replace(/\D/g, '')
           const tel9 = telDeal.length > 9 ? telDeal.slice(-9) : telDeal
-          if (!tel9 || tel9 !== chave9) continue
+          const tel8 = telDeal.length > 8 ? telDeal.slice(-8) : telDeal
+          const casa = (tel9 && tel9 === chave9) || (tel8 && tel8 === chave8)
+          if (!casa) continue
           const msD = new Date(String(ds[i].getString('visit_date')).replace(' ', 'T')).getTime()
           if (isNaN(msD)) continue
           // Guarda todos os ids com visita desta família.
@@ -1729,12 +1738,51 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         }
       }
 
+      // -----------------------------------------------------------------
+      // ÚLTIMA CONFERÊNCIA NA AGENDA
+      //
+      // Depois de limpar, conta quantas visitas AINDA existem para este
+      // telefone. Se sobrou alguma, o bot NÃO diz que desmarcou: avisa que
+      // a secretaria está confirmando. Mentir para a família é pior que
+      // admitir que falta um passo.
+      // -----------------------------------------------------------------
+      let sobrouVisita = 0
       if (cancelou) {
+        try {
+          const chaveC = ('' + phoneNumber).replace(/\D/g, '')
+          const c9 = chaveC.length > 9 ? chaveC.slice(-9) : chaveC
+          const c8 = chaveC.length > 8 ? chaveC.slice(-8) : chaveC
+          const resto = $app.findRecordsByFilter(
+            'deals',
+            'team = {:t} && visit_date != ""',
+            'visit_date',
+            500,
+            0,
+            { t: teamId },
+          )
+          for (let i = 0; i < resto.length; i++) {
+            const tD = (resto[i].getString('contact_phone') || '').replace(/\D/g, '')
+            const t9 = tD.length > 9 ? tD.slice(-9) : tD
+            const t8 = tD.length > 8 ? tD.slice(-8) : tD
+            if ((t9 && t9 === c9) || (t8 && t8 === c8)) sobrouVisita++
+          }
+        } catch (_) {}
+      }
+
+      if (cancelou && sobrouVisita === 0) {
         reply =
           'Claro, já desmarquei a visita de ' +
           dataLiberada +
           ' — o horário voltou a ficar livre na agenda 💛 ' +
           'Se quiser marcar outro dia, é só me dizer que eu te mando os horários.'
+      } else if (cancelou && sobrouVisita > 0) {
+        // Cancelou o que achou, mas ainda há registro ocupando horário.
+        console.log('cancelamento: ainda restam ' + sobrouVisita + ' visita(s) deste telefone')
+        reply =
+          'Anotei aqui o cancelamento da visita de ' +
+          dataLiberada +
+          ' e já pedi para a secretaria conferir a agenda e liberar o horário 💛 ' +
+          'Se preferir, posso te passar os horários para marcar outro dia.'
       } else {
         reply =
           'Verifiquei aqui e não encontrei visita marcada no seu nome, então não há nada a desmarcar 💛 ' +
