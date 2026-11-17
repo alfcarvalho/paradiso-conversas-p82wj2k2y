@@ -113,6 +113,53 @@ routerAdd('POST', '/backend/v1/whatsapp/teste-final-n7q2', (e) => {
       conversaTeste = { erro: errC.message }
     }
 
+    // Formato CRU do histórico da conversa da Letticia: para saber por que as
+    // bolhas aparecem vazias, com só o tique.
+    let formatoCru = null
+    try {
+      const cs = $app.findRecordsByFilter(
+        'whatsapp_conversations',
+        'team = {:t}',
+        '-updated',
+        60,
+        0,
+        {
+          t: teamId,
+        },
+      )
+      for (let i = 0; i < cs.length; i++) {
+        if (('' + (cs[i].getString('family_name') || '')).toLowerCase().indexOf('letticia') === -1)
+          continue
+        const raw = cs[i].get('messages_history')
+        let tipo = typeof raw
+        let primeiros = null
+        let hist = null
+        try {
+          hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw || []))
+        } catch (_) {}
+        if (Array.isArray(hist)) {
+          primeiros = hist.slice(0, 3).map((m) => ({
+            chaves: Object.keys(m || {}),
+            bruto: JSON.stringify(m).slice(0, 220),
+          }))
+        }
+        formatoCru = {
+          tipo_do_campo: tipo,
+          eh_array: Array.isArray(hist),
+          quantidade: Array.isArray(hist) ? hist.length : -1,
+          primeiros: primeiros,
+          // amostra do último também: pode ter formato diferente do primeiro
+          ultimo:
+            Array.isArray(hist) && hist.length > 0
+              ? JSON.stringify(hist[hist.length - 1]).slice(0, 220)
+              : '',
+        }
+        break
+      }
+    } catch (errF) {
+      formatoCru = { erro: errF.message }
+    }
+
     // Varredura: conversas com bolha vazia ou texto repetido (o "monte de tique").
     const sujas = []
     try {
@@ -161,6 +208,7 @@ routerAdd('POST', '/backend/v1/whatsapp/teste-final-n7q2', (e) => {
     }
 
     return e.json(200, {
+      formato_historico: formatoCru,
       conversas_com_bolha_ruim: sujas.slice(0, 12),
       conversa_teste: conversaTeste,
       selecao: {
