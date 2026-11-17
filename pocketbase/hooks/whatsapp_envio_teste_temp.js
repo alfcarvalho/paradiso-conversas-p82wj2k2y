@@ -29,7 +29,9 @@ routerAdd('POST', '/backend/v1/whatsapp/envio-teste-k3m9', (e) => {
     if (!token) return e.json(200, { ok: false, erro: 'WHATSAPP_TOKEN ausente' })
 
     const corpo = e.requestInfo().body || {}
-    const destino = ('' + (corpo.para || '')).replace(/\D/g, '')
+    let destino = ('' + (corpo.para || '')).replace(/\D/g, '')
+    // aceita com ou sem o DDI 55
+    if (destino.length === 10 || destino.length === 11) destino = '55' + destino
     if (destino !== DESTINO) {
       return e.json(200, { ok: false, erro: 'destino não autorizado nesta rota de teste' })
     }
