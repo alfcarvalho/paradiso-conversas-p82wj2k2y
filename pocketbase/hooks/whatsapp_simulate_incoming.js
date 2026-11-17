@@ -1098,13 +1098,22 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       // bot NÃO usa nome nenhum; ele pergunta como pode chamar a família.
       // ---------------------------------------------------------------
       if (isFirstContact) {
+        const antes = reply
         reply = reply
           .replace(
-            /^(\s*(oi|ola|olá|bom dia|boa tarde|boa noite)[,!.\s]+)([A-ZÀ-Ý][a-zà-ÿ]{2,})(?=[,!.?\s])/i,
+            /^(\s*(oi|ola|olá|bom dia|boa tarde|boa noite))[,!.\s]+([A-ZÀ-Ý][a-zà-ÿ]{2,})(?=[,!.?\s])/i,
             '$1',
           )
           .trim()
-        if (!reply) {
+        // Se o nome foi removido, a frase ficou começando com vírgula ou com
+        // "Oi, bem?" — reescreve a abertura para algo que soe humano.
+        if (antes !== reply) {
+          reply = reply
+            .replace(/^(\s*(oi|ola|olá|bom dia|boa tarde|boa noite))[\s,!.]+/i, '$1! ')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+        }
+        if (!reply || reply.length < 8) {
           reply = 'Como posso te chamar?'
         }
       }
