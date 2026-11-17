@@ -703,21 +703,104 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
               // a Central de Conversas não mostrava que a família foi avisada.
               conv.set('status', 'bot_active')
             }
-            let hist = []
-            try {
-              const raw = conv.get('messages_history')
-              if (raw)
-                hist = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
-            } catch (_) {
-              hist = []
+            // ---------------------------------------------------------------
+            // LEITURA CORRETA DO HISTÓRICO (corrigido 17/11/2026)
+            //
+            // O campo json chega como BYTES. `JSON.parse(JSON.stringify(raw))`
+            // com bytes devolve array de NÚMEROS; gravar isso inflava a
+            // conversa a cada confirmação de visita, enchendo a tela de
+            // bolhas vazias com tique.
+            // ---------------------------------------------------------------
+            const decodificarBytesUtf8 = (h) => {
+              let s = ''
+              for (let i = 0; i < h.length; i++) {
+                const b = h[i]
+                if (b < 0x80) s += String.fromCharCode(b)
+                else if (b >= 0xc0 && b < 0xe0 && i + 1 < h.length) {
+                  s += String.fromCharCode(((b & 0x1f) << 6) | (h[i + 1] & 0x3f))
+                  i += 1
+                } else if (b >= 0xe0 && b < 0xf0 && i + 2 < h.length) {
+                  s += String.fromCharCode(
+                    ((b & 0x0f) << 12) | ((h[i + 1] & 0x3f) << 6) | (h[i + 2] & 0x3f),
+                  )
+                  i += 2
+                } else if (b >= 0xf0 && i + 3 < h.length) {
+                  const cp =
+                    ((b & 0x07) << 18) |
+                    ((h[i + 1] & 0x3f) << 12) |
+                    ((h[i + 2] & 0x3f) << 6) |
+                    (h[i + 3] & 0x3f)
+                  const c2 = cp - 0x10000
+                  s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+                  i += 3
+                } else i += 1
+              }
+              return s
             }
-            if (!Array.isArray(hist)) hist = []
-            hist.push({ sender: 'bot', text: texto, timestamp: new Date().toISOString() })
-            if (hist.length > 60) hist = hist.slice(hist.length - 60)
+            const lerHistorico = (bruto) => {
+              const saida = []
+              const absorver = (valor) => {
+                if (valor === null || valor === undefined) return
+                if (typeof valor === 'string') {
+                  try {
+                    absorver(JSON.parse(valor))
+                  } catch (_) {}
+                  return
+                }
+                if (!Array.isArray(valor)) {
+                  if (typeof valor === 'object' && (valor.text || valor.sender)) saida.push(valor)
+                  return
+                }
+                let bloco = []
+                const despejar = () => {
+                  if (!bloco.length) return
+                  const copia = bloco
+                  bloco = []
+                  try {
+                    absorver(JSON.parse(decodificarBytesUtf8(copia)))
+                  } catch (_) {}
+                }
+                for (let i = 0; i < valor.length; i++) {
+                  const item = valor[i]
+                  if (typeof item === 'number') {
+                    bloco.push(item)
+                    continue
+                  }
+                  despejar()
+                  if (item && typeof item === 'object' && !Array.isArray(item)) saida.push(item)
+                  else if (typeof item === 'string') {
+                    try {
+                      absorver(JSON.parse(item))
+                    } catch (_) {}
+                  } else if (Array.isArray(item)) absorver(item)
+                }
+                despejar()
+              }
+              absorver(bruto)
+
+              const limpo = []
+              for (let i = 0; i < saida.length; i++) {
+                const m = saida[i]
+                if (!m || typeof m !== 'object') continue
+                const txt = ('' + (m.text || '')).trim()
+                if (!txt) continue
+                const quem = m.sender === 'family' || m.sender === 'bot' ? m.sender : 'human'
+                const anterior = limpo.length ? limpo[limpo.length - 1] : null
+                if (anterior && anterior.text === txt && anterior.sender === quem) continue
+                limpo.push({ sender: quem, text: txt, timestamp: m.timestamp || '' })
+              }
+              return limpo
+            }
+
+            const hist = lerHistorico(conv.get('messages_history'))
+            const agoraHist = new Date().toISOString()
+            hist.push({ sender: 'bot', text: texto, timestamp: agoraHist })
+            const cortadoHist = hist.length > 60 ? hist.slice(hist.length - 60) : hist
             conv.set('last_message', texto)
-            conv.set('last_message_at', new Date().toISOString())
-            conv.set('message_count', hist.length)
-            conv.set('messages_history', JSON.stringify(hist))
+            conv.set('last_message_at', agoraHist)
+            conv.set('message_count', cortadoHist.length)
+            // Array de objetos: formato correto do campo json.
+            conv.set('messages_history', cortadoHist)
             try {
               conv.set('deal', deal.id)
             } catch (_) {}

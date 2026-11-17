@@ -553,6 +553,49 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
     }
 
+    // -------------------------------------------------------------------
+    // A FAMÍLIA QUER DESMARCAR A VISITA?
+    //
+    // PROBLEMA (17/11/2026, relatado pelo Alfredo): "pedi para desmarcar e ele
+    // não tirou da agenda". Não existia cancelamento em lugar nenhum: nem no
+    // bot, nem na agenda, nem na página pública. O bot respondia como se nada
+    // tivesse acontecido e a visita continuava ocupando horário.
+    //
+    // A detecção é conservadora de propósito: "não vou poder ir" cancela,
+    // mas "não quero desmarcar, só confirmar" NÃO cancela. Cancelar a visita
+    // de alguém por engano é pior que pedir confirmação.
+    // -------------------------------------------------------------------
+    const NEGA_CANCELAMENTO =
+      /(nao|não)\s+(quero|preciso|vou|desejo)\s+(desmarcar|cancelar)|(nao|não)\s+.*(desmarcar|cancelar)/.test(
+        lower,
+      )
+    const PEDE_CANCELAMENTO =
+      /(desmarcar|desmarca|desmarque|desmarcar\s+a\s+visita|desmarcar\s+visita|cancelar\s+a\s+visita|cancelar\s+visita|cancelar\s+o\s+agendamento|cancelar\s+agendamento|cancelamento\s+da\s+visita|quero\s+cancelar|cancela\s+a\s+visita|preciso\s+cancelar|vou\s+precisar\s+cancelar|nao\s+vou\s+(mais\s+)?(poder\s+)?ir|não\s+vou\s+(mais\s+)?(poder\s+)?ir|nao\s+consigo\s+(mais\s+)?ir|não\s+consigo\s+(mais\s+)?ir|nao\s+vou\s+(mais\s+)?conseguir|não\s+vou\s+(mais\s+)?conseguir|nao\s+poderei\s+(ir|comparecer)|não\s+poderei\s+(ir|comparecer)|nao\s+vamos\s+(mais\s+)?ir|não\s+vamos\s+(mais\s+)?ir|deixa\s+pra\s+depois|deixa\s+para\s+depois|desisto\s+da\s+visita)/.test(
+        lower,
+      )
+    const querDesmarcar = PEDE_CANCELAMENTO && !NEGA_CANCELAMENTO
+
+    // A visita marcada deste negócio (se houver). A agenda da escola lê
+    // `deals.visit_date` — é ele que precisa ser limpo.
+    let visitaMarcadaMs = 0
+    let visitaMarcadaTxt = ''
+    if (conv) {
+      try {
+        const dealIdConv = conv.getString('deal')
+        if (dealIdConv) {
+          const dc = $app.findRecordById('deals', dealIdConv)
+          const vdTxt = dc.getString('visit_date')
+          if (vdTxt) {
+            const ms = new Date(String(vdTxt).replace(' ', 'T')).getTime()
+            if (!isNaN(ms)) {
+              visitaMarcadaMs = ms
+              visitaMarcadaTxt = vdTxt
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     // Já falaram de visita?
     const falaDeVisita = /visita|visitar|conhecer|agendar|agendamento|tour/.test(lower)
     const diaDaSemana = /(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado)/.test(lower)
@@ -1519,6 +1562,115 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           console.log('primeiro contato sem link (final): ' + errLink2.message)
         }
       }
+    }
+
+    // -------------------------------------------------------------------
+    // 4b. DESMARCAR VISITA — ação de verdade, não só resposta
+    //
+    // O Alfredo pediu para desmarcar e nada saiu da agenda (17/11/2026).
+    // Não existia cancelamento em nenhum lugar do sistema. Aqui o pedido
+    // VIRA AÇÃO: limpa a data no negócio (é o que a agenda lê), guarda o
+    // motivo em `activities` e responde à família com a data que foi
+    // liberada, para ela não ficar na dúvida.
+    //
+    // Só age quando existe visita marcada. Se a família pede para desmarcar
+    // algo que não existe, a resposta é honesta em vez de "cancelei".
+    // -------------------------------------------------------------------
+    if (querDesmarcar && !ehPreview) {
+      let cancelou = false
+      let dataLiberada = ''
+
+      if (visitaMarcadaMs > 0) {
+        try {
+          const dealIdCancelar = conv ? conv.getString('deal') : ''
+          if (dealIdCancelar) {
+            const dc = $app.findRecordById('deals', dealIdCancelar)
+
+            // Guarda a data que está saindo: depois de limpar, esse número
+            // não existe mais em lugar nenhum e a secretaria perde o rastro.
+            const emBrCancel = new Date(visitaMarcadaMs - 3 * 60 * 60 * 1000)
+            dataLiberada =
+              String(emBrCancel.getUTCDate()).padStart(2, '0') +
+              '/' +
+              String(emBrCancel.getUTCMonth() + 1).padStart(2, '0') +
+              ' às ' +
+              String(emBrCancel.getUTCHours()).padStart(2, '0') +
+              'h' +
+              String(emBrCancel.getUTCMinutes()).padStart(2, '0')
+
+            try {
+              const actCol = $app.findCollectionByNameOrId('activities')
+              const act = new Record(actCol)
+              act.set('deal', dc.id)
+              act.set('type', 'meeting')
+              act.set(
+                'title',
+                'VISITA CANCELADA PELA FAMÍLIA: ' + dataLiberada + ' — horário liberado na agenda',
+              )
+              act.set('completed', true)
+              act.set('completed_at', new Date().toISOString())
+              $app.save(act)
+            } catch (errAct) {
+              console.log('cancelamento: falha ao registrar atividade: ' + errAct.message)
+            }
+
+            // Limpa a data: é este campo que a agenda e o cron leem.
+            dc.set('visit_date', '')
+            const notasCanc = dc.getString('notes') || ''
+            dc.set(
+              'notes',
+              (notasCanc ? notasCanc + '\n' : '') +
+                '[visita:cancelada] ' +
+                dataLiberada +
+                ' — pedido da família pelo WhatsApp em ' +
+                new Date().toISOString().substring(0, 10),
+            )
+            $app.save(dc)
+            cancelou = true
+
+            // Se o funil tinha avançado só por causa da visita, ele volta:
+            // um negócio "em visita" sem visita marcada some do radar.
+            try {
+              const stVisita = dc.getString('stage')
+              const stNomes = $app.findRecordById('pipeline_stages', stVisita)
+              const nmEtapa = (stNomes.getString('name') || '').toLowerCase()
+              if (nmEtapa.indexOf('visita') !== -1) {
+                const anteriores = $app.findRecordsByFilter(
+                  'pipeline_stages',
+                  'team = {:t} && position < {:p}',
+                  '-position',
+                  1,
+                  0,
+                  { t: dc.getString('team'), p: stNomes.getInt('position') },
+                )
+                if (anteriores.length > 0) {
+                  dc.set('stage', anteriores[0].id)
+                  $app.save(dc)
+                }
+              }
+            } catch (_) {}
+          }
+        } catch (errCanc) {
+          console.log('cancelamento: falhou: ' + errCanc.message)
+        }
+      }
+
+      if (cancelou) {
+        reply =
+          'Claro, já desmarquei a visita de ' +
+          dataLiberada +
+          ' — o horário voltou a ficar livre na agenda 💛 ' +
+          'Se quiser marcar outro dia, é só me dizer que eu te mando os horários.'
+      } else {
+        reply =
+          'Verifiquei aqui e não encontrei visita marcada no seu nome, então não há nada a desmarcar 💛 ' +
+          'Se você quer marcar uma visita, me diga que eu te ajudo.'
+      }
+    } else if (querDesmarcar && ehPreview) {
+      reply =
+        visitaMarcadaMs > 0
+          ? 'Claro! Vou desmarcar a sua visita e liberar o horário na agenda 💛'
+          : 'Verifiquei aqui e não encontrei visita marcada no seu nome 💛'
     }
 
     // -------------------------------------------------------------------
