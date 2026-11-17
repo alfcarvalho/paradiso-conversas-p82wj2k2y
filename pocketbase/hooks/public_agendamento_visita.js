@@ -624,7 +624,11 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       let phoneId = ''
       try {
         token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-        phoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        // A confirmação de visita vai para a FAMÍLIA: sai pelo celular
+        // (61 9888-0026), o número que ela conhece e reconhece.
+        phoneId =
+          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
       } catch (_) {}
       if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
       if (!phoneId) phoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()

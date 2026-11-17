@@ -38,7 +38,14 @@ routerAdd(
       let phoneNumberId = ''
       try {
         token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-        phoneNumberId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        // Resposta para FAMÍLIA sai pelo CELULAR (61 9888-0026), o número que
+        // ela conhece. Se a conversa registra por qual número a família
+        // escreveu, esse tem prioridade — assim quem escreveu no fixo é
+        // respondido no fixo, e quem escreveu no celular no celular.
+        phoneNumberId =
+          (body.via_phone_number_id || '').trim() ||
+          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
       } catch (_) {}
       if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
       if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()

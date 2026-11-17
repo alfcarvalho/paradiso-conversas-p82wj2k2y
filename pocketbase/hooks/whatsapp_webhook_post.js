@@ -171,6 +171,49 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           const base = cleanDigits(fromRaw)
           if (!base) continue
 
+          // ---------------------------------------------------------------
+          // TRAVA DE DUPLICIDADE
+          //
+          // A Meta reenvia o MESMO evento até 7 dias quando o endpoint não
+          // responde 200, e documenta que os reenvios geram duplicata. Entre
+          // 14/11 e 17/11 este webhook recusou tudo com 401 por causa da chave
+          // errada — a fila acumulada agora está sendo entregue, e sem esta
+          // trava cada família receberia a mesma resposta duas ou três vezes.
+          //
+          // A chave é o `wamid` da mensagem, estável entre reenvios. O índice
+          // único em whatsapp_webhook_seen faz a segunda tentativa falhar na
+          // gravação; aqui ela é descartada antes de qualquer efeito.
+          // ---------------------------------------------------------------
+          const msgId = (msg.id || '').trim()
+          if (msgId) {
+            try {
+              const jaVista = $app.findRecordsByFilter(
+                'whatsapp_webhook_seen',
+                'msg_id = {:id}',
+                '',
+                1,
+                0,
+                { id: msgId },
+              )
+              if (jaVista.length > 0) {
+                console.log('Webhook WhatsApp: reenvio ignorado (' + msgId.substring(0, 18) + '…)')
+                continue
+              }
+              const seenCol = $app.findCollectionByNameOrId('whatsapp_webhook_seen')
+              const marca = new Record(seenCol)
+              marca.set('msg_id', msgId)
+              marca.set('team', teamId)
+              marca.set('tipo', msg.type || '')
+              $app.save(marca)
+            } catch (errDup) {
+              // Índice único violado = outro reenvio chegou ao mesmo tempo.
+              // Tratar como duplicata é a escolha segura: responder duas vezes
+              // é pior do que não responder uma.
+              console.log('Webhook WhatsApp: duplicata bloqueada — ' + errDup.message)
+              continue
+            }
+          }
+
           // Extrai o texto; tipos sem texto caem numa marca legível
           let text = ''
           if (msg.type === 'text' && msg.text && msg.text.body) {
@@ -254,6 +297,27 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           // -----------------------------------------------------------------
           // 4. Entrega ao motor do bot (chamada interna autenticada)
           // -----------------------------------------------------------------
+          // Mensagem recente ou reenvio antigo da fila da Meta?
+          //
+          // Falha de entrega pode ser reenviada por até 7 dias. Mensagem com
+          // mais de 12 horas é reenvio: registra no CRM, mas não responde.
+          // Timestamp da Meta vem em segundos, como texto.
+          let recente = true
+          try {
+            const tsSeg = parseInt(('' + (msg.timestamp || '')).replace(/\D/g, ''), 10)
+            if (tsSeg > 0) {
+              const idadeHoras = (Date.now() / 1000 - tsSeg) / 3600
+              recente = idadeHoras <= 12
+              if (!recente) {
+                console.log(
+                  'Webhook WhatsApp: mensagem antiga (' +
+                    Math.round(idadeHoras) +
+                    'h) — registrada sem resposta automática.',
+                )
+              }
+            }
+          } catch (_) {}
+
           try {
             const internalKey = $secrets.get('BOT_INTERNAL_KEY') || ''
             // ARMADILHA: usar PB_INSTANCE_URL primeiro. `SITE_URL` é nome
@@ -274,9 +338,24 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 message: text,
                 family_name: profileName ? 'Família ' + profileName.split(' ').pop() : '',
                 contact_name: profileName,
-                send: true,
+                // Resposta automática só para mensagem RECENTE.
+                //
+                // A Meta reenvia o que falhou por até 7 dias. Como este webhook
+                // recusou tudo entre 14/11 e 17/11, o reenvio chega com data de
+                // 2 ou 3 dias atrás. Responder agora seria pior que não
+                // responder: a família receberia um "oi, tudo bem?" fora de
+                // contexto, de madrugada, e cada envio custa crédito.
+                //
+                // Mensagem atrasada CONTINUA sendo registrada no CRM (o lead
+                // não se perde) — só não gera resposta automática. A secretaria
+                // vê a conversa e decide.
+                send: recente,
                 internal_key: internalKey,
                 ad: adInfo,
+                // Por qual número a mensagem entrou. A resposta sai por ele:
+                // família que escreveu no celular não pode ser respondida
+                // pelo fixo, senão recebe mensagem de um contato desconhecido.
+                via_phone_number_id: phoneNumberId,
               }),
               timeout: 45,
             })

@@ -51,7 +51,11 @@ cronAdd('automation_followups', '0 * * * *', () => {
     let wppPhoneId = ''
     try {
       wppToken = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-      wppPhoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      // Follow-up fala com FAMÍLIA: sai pelo CELULAR (61 9888-0026).
+      // O fixo (61 3199-9680) fica reservado para campanha de fora.
+      wppPhoneId =
+        ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+        ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
     } catch (_) {}
     if (!wppToken) wppToken = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
     if (!wppPhoneId) wppPhoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
@@ -509,7 +513,11 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
       let wppPhoneId = ''
       try {
         wppToken = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-        wppPhoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        // Follow-up e reengajamento falam com FAMÍLIA: saem pelo CELULAR
+        // (61 9888-0026). O fixo é reservado para campanha de fora.
+        wppPhoneId =
+          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
       } catch (_) {}
       if (!wppToken) wppToken = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
       if (!wppPhoneId) wppPhoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()

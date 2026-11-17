@@ -390,7 +390,11 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
       } catch (_) {}
     }
     try {
-      phoneNumberId = $secrets.get('WHATSAPP_PHONE_NUMBER_ID') || ''
+      // CAMPANHA sai pelo FIXO (61 3199-9680) — ver comentário em /campaigns/test.
+      phoneNumberId =
+        $secrets.get('WHATSAPP_PHONE_NUMBER_ID_CAMPANHA') ||
+        $secrets.get('WHATSAPP_PHONE_NUMBER_ID') ||
+        ''
     } catch (_) {}
     if (!phoneNumberId) {
       try {
@@ -822,7 +826,17 @@ routerAdd('POST', '/backend/v1/campaigns/test', (e) => {
     let phoneNumberId = ''
     try {
       token = $secrets.get('WHATSAPP_TOKEN') || ''
-      phoneNumberId = $secrets.get('WHATSAPP_PHONE_NUMBER_ID') || ''
+      // CAMPANHA sai pelo FIXO (61 3199-9680).
+      //
+      // A escola separou as finalidades: o fixo é o número de fora — anúncio,
+      // lista, base histórica. O celular é o número que a família conhece.
+      // Mandar campanha pelo celular queimaria o número que atende família:
+      // bloqueio por denúncia atinge os dois (mesma conta), mas o desgaste
+      // recai sobre o contato que a família reconhece.
+      phoneNumberId =
+        $secrets.get('WHATSAPP_PHONE_NUMBER_ID_CAMPANHA') ||
+        $secrets.get('WHATSAPP_PHONE_NUMBER_ID') ||
+        ''
     } catch (_) {}
     if (!token || !phoneNumberId) {
       try {

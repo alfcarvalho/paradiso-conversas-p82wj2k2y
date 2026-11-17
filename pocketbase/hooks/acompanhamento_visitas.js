@@ -46,7 +46,10 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
     let phoneId = ''
     try {
       token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-      phoneId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      // Aviso de visita vai para a FAMÍLIA: sai pelo CELULAR (61 9888-0026).
+      phoneId =
+        ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+        ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
     } catch (_) {}
     if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
     if (!phoneId) phoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()

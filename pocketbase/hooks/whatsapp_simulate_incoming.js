@@ -1271,6 +1271,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       conv.set('status', 'bot_active')
     }
     if (familyName) conv.set('family_name', familyName)
+    // Por qual número a família escreveu. A resposta já sai por ele; gravado
+    // aqui, a secretaria também passa a ver de qual número veio — e uma
+    // mensagem futura dessa conversa continua saindo pelo mesmo caminho.
+    const viaNumero = (body.via_phone_number_id || '').trim()
+    if (viaNumero && !conv.getString('phone_number_id')) {
+      conv.set('phone_number_id', viaNumero)
+    }
     conv.set('last_message', reply)
     conv.set('last_message_at', new Date().toISOString())
     // Marca a mensagem da família (não a resposta): é o que alimenta o aviso
@@ -1504,7 +1511,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         let phoneNumberId = ''
         try {
           token = $secrets.get('WHATSAPP_TOKEN') || ''
-          phoneNumberId = $secrets.get('WHATSAPP_PHONE_NUMBER_ID') || ''
+          // Resposta para FAMÍLIA sai pelo CELULAR (61 9888-0026).
+          //
+          // O parâmetro via_phone_number_id, mandado pelo webhook, é o número
+          // em que a família escreveu: ele tem prioridade. Sem ele (chamada
+          // interna, teste), cai no celular — nunca no fixo de campanha.
+          phoneNumberId =
+            (body.via_phone_number_id || '').trim() ||
+            $secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') ||
+            $secrets.get('WHATSAPP_PHONE_NUMBER_ID') ||
+            ''
         } catch (_) {}
         if (!token) token = $os.getenv('WHATSAPP_TOKEN') || ''
         if (!phoneNumberId) phoneNumberId = $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
