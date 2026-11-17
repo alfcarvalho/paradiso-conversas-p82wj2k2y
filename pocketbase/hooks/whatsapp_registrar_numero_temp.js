@@ -66,6 +66,70 @@ routerAdd('POST', '/backend/v1/whatsapp/envio-teste-r5t1', (e) => {
   }
 })
 
+// Valida a QUAL APP pertence o App Secret guardado.
+//
+// A assinatura do webhook só bate se o segredo for do app que envia o evento.
+// O jeito de provar isso sem expor o segredo: pedir um token de aplicativo com
+// client_id + client_secret. Se o par estiver certo, a Meta devolve um token;
+// se o segredo for de outro app, recusa. Assim descobrimos o descompasso sem
+// que o segredo saia do servidor.
+routerAdd('POST', '/backend/v1/whatsapp/validar-secret-h2p6', (e) => {
+  try {
+    let secret = ''
+    try {
+      secret = ($secrets.get('WHATSAPP_APP_SECRET') || '').trim()
+    } catch (_) {}
+    if (!secret) secret = ($os.getenv('WHATSAPP_APP_SECRET') || '').trim()
+    if (!secret) return e.json(200, { ok: false, erro: 'WHATSAPP_APP_SECRET ausente' })
+
+    const corpo = e.requestInfo().body || {}
+    const candidatos =
+      Array.isArray(corpo.app_ids) && corpo.app_ids.length
+        ? corpo.app_ids.map((x) => ('' + x).trim())
+        : ['1144528935106246']
+
+    const resultados = []
+    for (let i = 0; i < candidatos.length; i++) {
+      const appId = candidatos[i]
+      if (!/^\d+$/.test(appId)) continue
+      try {
+        const r = $http.send({
+          url:
+            'https://graph.facebook.com/v21.0/oauth/access_token' +
+            '?grant_type=client_credentials' +
+            '&client_id=' +
+            encodeURIComponent(appId) +
+            '&client_secret=' +
+            encodeURIComponent(secret),
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          timeout: 20,
+        })
+        const c = r.json || {}
+        resultados.push({
+          app_id: appId,
+          confere: r.statusCode === 200 && Boolean(c.access_token),
+          status: r.statusCode,
+          erro: c.error ? c.error.message || '' : '',
+        })
+      } catch (err) {
+        resultados.push({ app_id: appId, confere: false, status: 0, erro: err.message })
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      secret_bytes: secret.length,
+      resultados: resultados,
+      conclusao: resultados.some((x) => x.confere)
+        ? 'O segredo pertence a um dos apps testados.'
+        : 'O segredo NÃO pertence a nenhum dos apps testados — é de outro app.',
+    })
+  } catch (err) {
+    return e.json(200, { ok: false, erro: err.message })
+  }
+})
+
 routerAdd('POST', '/backend/v1/whatsapp/registrar-numero-q7w2', (e) => {
   try {
     let token = ''
