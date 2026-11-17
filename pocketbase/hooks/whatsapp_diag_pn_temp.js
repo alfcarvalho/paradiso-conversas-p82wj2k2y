@@ -41,6 +41,20 @@ routerAdd('GET', '/backend/v1/whatsapp/diag-pn-k3m9z', (e) => {
 
     const out = { ok: true, pnid: pnid, verificado_em: new Date().toISOString() }
 
+    // 0. Leitura avulsa de um objeto da Graph (para conferir a que conta o
+    //    token tem acesso). Só caminho relativo, sem host.
+    if (q.ler) {
+      const caminhoLivre = ('' + q.ler).replace(/^\/+/, '')
+      const livre = chamar('/' + caminhoLivre)
+      out.leitura = {
+        caminho: caminhoLivre,
+        status: livre.status,
+        erro: livre.corpo && livre.corpo.error ? livre.corpo.error.message || '' : '',
+        codigo: livre.corpo && livre.corpo.error ? livre.corpo.error.code || 0 : 0,
+        dados: livre.corpo && livre.corpo.error ? null : livre.corpo,
+      }
+    }
+
     // 1. Dados do número
     const campos =
       '?fields=id,display_phone_number,verified_name,name_status,quality_rating,' +
