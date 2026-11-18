@@ -59,6 +59,21 @@ migrate(
     }
 
     // ---------------------------------------------------------------- 2
+    // A seção nova precisa EXISTIR no select antes de ser gravada.
+    //
+    // `knowledge_base.section` é um select de valores fechados. Sem esta
+    // linha, gravar `section = 'familia_escola'` estoura "Invalid value" — foi
+    // o que fez o deploy falhar três vezes com 502 no upload da migration.
+    const kbCol = app.findCollectionByNameOrId('knowledge_base')
+    const campoSecao = kbCol.fields.getByName('section')
+    if (campoSecao && campoSecao.values) {
+      if (campoSecao.values.indexOf('familia_escola') === -1) {
+        campoSecao.values = campoSecao.values.concat(['familia_escola'])
+        app.save(kbCol)
+        console.log('0061: select section ganhou a opcao familia_escola')
+      }
+    }
+
     // Seção de conhecimento EXCLUSIVA do bot de família matriculada.
     //
     // O motor carrega todas as seções da base, menos `handoff_rules`. Se esta
