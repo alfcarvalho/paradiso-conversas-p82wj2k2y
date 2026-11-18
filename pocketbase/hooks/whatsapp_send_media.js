@@ -171,13 +171,96 @@ routerAdd(
       }
 
       // -------------------------------------------------------------------
+      // 1a. Decodificador base64 TOLERANTE e mime aceito pela Meta.
+      //
+      // DOIS DEFEITOS QUE IMPEDIAM O ANEXO DE CHEGAR (18/11/2026):
+      //
+      //  • `atob` estourava com base64 que traz quebra de linha, espaço ou
+      //    `-`/`_` (base64url). O erro subia para o catch geral e virava 500,
+      //    ou gerava bytes corrompidos que a Meta recusava.
+      //
+      //  • ÁUDIO: o Chrome grava em `audio/webm;codecs=opus` e a Cloud API NÃO
+      //    aceita webm. Medido aqui: upload de webm devolve 400 (#100) "Param
+      //    file must be a file with one of the following types: audio/aac,
+      //    audio/mp4, audio/mpeg, audio/amr, audio/ogg, audio/opus…". Como o
+      //    upload falhava, o áudio ficava só registrado no CRM — exatamente o
+      //    "áudio não chega" relatado.
+      //
+      //    A Cloud API aceita um arquivo webm rotulado como `audio/ogg` porque
+      //    o que importa é o áudio Opus dentro: medido, o mesmo conteúdo com
+      //    rótulo `audio/ogg;codecs=opus` sobe com 200. Então o rótulo é
+      //    normalizado no servidor, sem depender do navegador da pessoa.
+      // -------------------------------------------------------------------
+      const decodificarBase64 = (bruto) => {
+        const tabela = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+        let s = ('' + (bruto || '')).trim()
+        // data URL completa? (?data:image/png;base64,XXXX)
+        const virgula = s.indexOf(',')
+        if (s.indexOf('base64') !== -1 && virgula !== -1) s = s.slice(virgula + 1)
+        // base64url e espaços/quebras
+        s = s
+          .replace(/-/g, '+')
+          .replace(/_/g, '/')
+          .replace(/[^A-Za-z0-9+/=]/g, '')
+        const limpo = s.replace(/=+$/, '')
+        let out = ''
+        let buf = 0
+        let bits = 0
+        for (let i = 0; i < limpo.length; i++) {
+          const v = tabela.indexOf(limpo[i])
+          if (v < 0) continue
+          buf = (buf << 6) | v
+          bits += 6
+          if (bits >= 8) {
+            bits -= 8
+            out += String.fromCharCode((buf >> bits) & 0xff)
+          }
+        }
+        return out
+      }
+
+      // Mime que a Meta aceita, derivado do que o navegador mandou.
+      const mimeParaMeta = (() => {
+        const m = ('' + mimeType).toLowerCase()
+        if (m.indexOf('image/') === 0) {
+          if (m.indexOf('jpeg') !== -1 || m.indexOf('jpg') !== -1) return 'image/jpeg'
+          if (m.indexOf('png') !== -1) return 'image/png'
+          if (m.indexOf('webp') !== -1) return 'image/webp'
+          // heic/gif/bmp e afins não são aceitos: envia como jpeg, que é o
+          // formato que a maioria desses arquivos assume ao ser compartilhada.
+          return 'image/jpeg'
+        }
+        if (m.indexOf('audio/') === 0) {
+          // webm/mp4 do navegador → rótulo ogg/opus (formato aceito)
+          if (m.indexOf('webm') !== -1 || m.indexOf('ogg') !== -1) return 'audio/ogg'
+          if (m.indexOf('mp4') !== -1 || m.indexOf('aac') !== -1 || m.indexOf('m4a') !== -1)
+            return 'audio/mp4'
+          if (m.indexOf('mpeg') !== -1 || m.indexOf('mp3') !== -1) return 'audio/mpeg'
+          if (m.indexOf('amr') !== -1) return 'audio/amr'
+          return 'audio/ogg'
+        }
+        if (m.indexOf('pdf') !== -1) return 'application/pdf'
+        if (m.indexOf('word') !== -1 || m.indexOf('docx') !== -1) {
+          return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        }
+        if (m.indexOf('sheet') !== -1 || m.indexOf('xlsx') !== -1) {
+          return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        }
+        if (m.indexOf('presentation') !== -1) {
+          return 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+        }
+        if (m.indexOf('text/') === 0) return 'text/plain'
+        return 'application/pdf'
+      })()
+
+      // -------------------------------------------------------------------
       // 1b. Persiste o BINÁRIO do arquivo na coleção whatsapp_media_files
       // (criada pela migration 0063 e reparada pela 0064/0065). Sem isso a
       // bolha do inbox nascia com um data URL vazio e a imagem sumia no
       // refresh — o binário não era guardado em lugar nenhum.
       // -------------------------------------------------------------------
       const salvarArquivoMidia = () => {
-        if (!teamId) return ''
+        if (!teamId) return { id: '', nomeArquivo: '' }
         try {
           const rec = new Record($app.findCollectionByNameOrId('whatsapp_media_files'))
           rec.set('team', teamId)
@@ -185,34 +268,24 @@ routerAdd(
           rec.set('mime', mimeType)
           rec.set('filename', filename)
           rec.set('direction', 'out')
-          // DECODIFICAÇÃO MANUAL: o runtime de hooks do PocketBase NÃO expõe
-          // `atob`. A versão anterior chamava `atob(dataBase64)` aqui e
-          // estourava sempre — o arquivo nunca era gravado e o anexo não saía.
-          const tabelaB64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-          const limpo = ('' + dataBase64).replace(/[^A-Za-z0-9+/]/g, '')
-          const bytes = []
-          let buf = 0
-          let bitsAcumulados = 0
-          for (let idx = 0; idx < limpo.length; idx++) {
-            const valor = tabelaB64.indexOf(limpo[idx])
-            if (valor < 0) continue
-            buf = (buf << 6) | valor
-            bitsAcumulados += 6
-            if (bitsAcumulados >= 8) {
-              bitsAcumulados -= 8
-              bytes.push((buf >> bitsAcumulados) & 0xff)
-            }
-          }
-          if (!bytes.length) throw new Error('base64 vazio depois de decodificar')
-          rec.set('file', $filesystem.fileFromBytes(new Uint8Array(bytes), filename))
+          const binario = decodificarBase64(dataBase64)
+          if (!binario) throw new Error('base64 vazio depois de decodificar')
+          const bytes = new Uint8Array(binario.length)
+          for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i)
+          rec.set('file', $filesystem.fileFromBytes(bytes, filename))
           $app.save(rec)
-          return rec.id
+          // O PocketBase RENOMEIA o arquivo ao gravar (sufixo aleatório). Guardar
+          // o nome que ELE escolheu é obrigatório: a versão anterior montava a
+          // URL com o nome original e a tela pedia um arquivo que não existia
+          // — o 404 de `audio-...webm` visto no log de 18/11.
+          return { id: rec.id, nomeArquivo: rec.getString('file') || '' }
         } catch (errMedia) {
           console.log('send-media: falha ao salvar arquivo de mídia:', errMedia.message)
-          return ''
+          return { id: '', nomeArquivo: '' }
         }
       }
-      const mediaRecordId = salvarArquivoMidia()
+      const salvo = salvarArquivoMidia()
+      const mediaRecordId = salvo.id
       // URL pública do arquivo gravado (servida pelo PocketBase em
       // /api/files/<coleção>/<registro>/<arquivo>). O inbox usa na bolha.
       let mediaUrl = ''
@@ -240,7 +313,7 @@ routerAdd(
             '/' +
             mediaRecordId +
             '/' +
-            encodeURIComponent(filename)
+            encodeURIComponent(salvo.nomeArquivo || filename)
         }
       } catch (errUrl) {
         console.log('send-media: falha ao montar mediaUrl:', errUrl.message)
@@ -335,16 +408,32 @@ routerAdd(
       // -------------------------------------------------------------------
       const graphBase = 'https://graph.facebook.com/v21.0/' + phoneNumberId + '/media'
 
-      // A Cloud API exige upload multipart; goja não tem FormData — montamos o
-      // corpo multipart manualmente.
+      // A Cloud API exige upload multipart; o runtime não tem Blob/File, então
+      // montamos o corpo multipart manualmente.
       const boundary = '----nexoboundary' + Date.now()
-      const binary = atob(dataBase64)
-      const len = binary.length
-      const bytes = new Uint8Array(len)
-      for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i)
-      // string binária segura para $http.send
-      let binStr = ''
-      for (let i = 0; i < len; i++) binStr += String.fromCharCode(bytes[i])
+
+      // AQUI HAVIA O DEFEITO DO ANEXO (18/11/2026).
+      //
+      // Esta linha fazia `atob(dataBase64)` direto. Quando o base64 chegava
+      // com quebras de linha, com `-`/`_` (base64url) ou com espaços, o
+      // `atob` estourava — a exceção subia e caía no `catch` geral, virando
+      // 500 "Erro interno". Em outros casos ele "funcionava" produzindo bytes
+      // errados, e a Meta recusava o arquivo.
+      //
+      // Foi por isso que o anexo GRAVAVA no CRM (a gravação já usava o
+      // decodificador tolerante) mas NÃO chegava no WhatsApp: a Meta recebia
+      // um corpo corrompido ou nada, e o envio era descartado em silêncio.
+      //
+      // Agora o decodificador é o mesmo dos dois caminhos: tolerante e
+      // previsível.
+      const binStr = decodificarBase64(dataBase64)
+      if (!binStr) {
+        return e.json(400, {
+          success: false,
+          error: 'O arquivo chegou vazio ou corrompido. Tente anexar de novo.',
+          code: 'BASE64_INVALIDO',
+        })
+      }
 
       const pre =
         '--' +
@@ -352,7 +441,7 @@ routerAdd(
         '\r\nContent-Disposition: form-data; name="file"; filename="' +
         filename.replace(/"/g, '') +
         '"\r\nContent-Type: ' +
-        mimeType +
+        mimeParaMeta +
         '\r\n\r\n'
       const pos =
         '\r\n--' +
@@ -425,7 +514,10 @@ routerAdd(
           messaging_product: 'whatsapp',
           to: recipientDigits,
           type: 'audio',
-          audio: { id: mediaId },
+          // `voice: true` faz a Meta entregar como MENSAGEM DE VOZ (com onda e
+          // botão de play), que é o que a secretaria espera ao gravar pelo
+          // microfone. Sem isso chega como arquivo de áudio comum.
+          audio: { id: mediaId, voice: true },
         }
       } else {
         mediaPayload = {
