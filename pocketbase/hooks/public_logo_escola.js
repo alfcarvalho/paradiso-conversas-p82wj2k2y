@@ -89,45 +89,32 @@ routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
 
 // -------------------------------------------------------------- ENTREGA
 // O `og:image` do cartão do link aponta para cá.
+//
+// POR QUE ESTA ROTA EXISTE: o `index.html` é estático e não sabe o nome do
+// arquivo da logo — ele muda a cada envio pela tela de Configurações. Esta rota
+// descobre o nome atual e devolve os BYTES da imagem.
+//
+// POR QUE DEVOLVE BYTES E NÃO UM REDIRECIONAMENTO: o rastreador que monta o
+// cartão no WhatsApp não segue redirecionamento ao buscar a imagem — ele
+// simplesmente descarta. Então buscamos o arquivo aqui dentro e repassamos o
+// conteúdo, com o mesmo tipo.
 routerAdd('GET', '/backend/v1/public/logo-escola', (e) => {
-  // 1º: a logo que a escola enviou.
-  //
-  // O caminho do arquivo no disco depende de como a instância monta o storage,
-  // então tentamos os formatos conhecidos e paramos no primeiro que abrir.
-  // O cabeçalho X-Logo-Origem diz qual funcionou (diagnóstico sem novo deploy).
   try {
     const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
     const nomeLogo = time.getString('logo') || ''
     if (nomeLogo) {
-      const candidatos = [
-        'storage/teams/' + time.id + '/' + nomeLogo,
-        'pb_data/storage/teams/' + time.id + '/' + nomeLogo,
-        'teams/' + time.id + '/' + nomeLogo,
-      ]
-      for (let i = 0; i < candidatos.length; i++) {
-        try {
-          const arquivo = $os.open(candidatos[i])
-          if (arquivo) {
-            e.response.header().set('Cache-Control', 'public, max-age=300')
-            e.response.header().set('X-Logo-Origem', 'arquivo:' + i)
-            return e.fileFS(arquivo, nomeLogo)
-          }
-        } catch (_) {
-          /* tenta o próximo */
-        }
+      // Mesma instância, mesmo host: o arquivo é buscado e repassado.
+      const base = 'https://' + e.request.header.get('host')
+      const res = $http.send({
+        url: base + '/api/files/teams/' + time.id + '/' + nomeLogo,
+        method: 'GET',
+        timeout: 20,
+      })
+      if (res && res.statusCode === 200 && res.body && res.body.length > 500) {
+        e.response.header().set('Cache-Control', 'public, max-age=300')
+        return e.blob(200, 'image/png', res.body)
       }
-      // Nenhum abriu: informa quais existem, para corrigir de uma vez.
-      try {
-        const lista = $os.readDir('storage')
-        const nomes = []
-        if (lista) {
-          for (const d of lista) nomes.push(d.name())
-        }
-        console.log('logo-escola: storage contem ' + nomes.join(','))
-        e.response.header().set('X-Logo-Storage', nomes.join('|'))
-      } catch (errDir) {
-        console.log('logo-escola: readDir falhou: ' + errDir.message)
-      }
+      console.log('logo-escola: busca devolveu ' + (res ? res.statusCode : 'nada'))
     }
   } catch (errT) {
     console.log('logo-escola: ' + errT.message)
