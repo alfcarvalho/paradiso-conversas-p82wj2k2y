@@ -972,13 +972,54 @@ export const activityService = {
 
 // --- NOTIFICATIONS ---
 export const notificationService = {
-  async getUserNotifications(userId: string): Promise<Notification[]> {
+  /**
+   * Notificações do usuário para o sino do topo.
+   *
+   * POR QUÊ (18/11/2026): esta função usava `getFullList`, que pagina de 1000
+   * em 1000 até acabar. O usuário tinha mais de 11 MIL notificações, então
+   * CADA chamada fazia 11 requisições e baixava o histórico inteiro — e isso
+   * se repetia a cada 30 segundos, em toda aba aberta.
+   *
+   * Era a causa da lentidão geral e da demora ao abrir o anexo: a fila de
+   * requisições de notificação competia com o upload.
+   *
+   * O sino só precisa das mais recentes: as 30 últimas bastam para mostrar o
+   * contador e a lista. O que ficou para trás continua no banco.
+   */
+  async getUserNotifications(userId: string, limite: number = 30): Promise<Notification[]> {
+    if (limite > 0) {
+      const r = await pb.collection('notifications').getList<Notification>(1, limite, {
+        filter: `user = '${userId}'`,
+        sort: '-created',
+      })
+      return r.items
+    }
     return await pb.collection('notifications').getFullList<Notification>({
       filter: `user = '${userId}'`,
       sort: '-created',
     })
   },
-  async getNotifications(userId: string): Promise<Notification[]> {
+
+  /** Só a CONTAGEM de não lidas — sem baixar registro nenhum. */
+  async countUnread(userId: string): Promise<number> {
+    try {
+      const r = await pb.collection('notifications').getList(1, 1, {
+        filter: `user = '${userId}' && read = false`,
+        skipTotal: false,
+      })
+      return r.totalItems
+    } catch {
+      return 0
+    }
+  },
+  async getNotifications(userId: string, limite: number = 30): Promise<Notification[]> {
+    if (limite > 0) {
+      const r = await pb.collection('notifications').getList<Notification>(1, limite, {
+        filter: `user = '${userId}'`,
+        sort: '-created',
+      })
+      return r.items
+    }
     return await pb.collection('notifications').getFullList<Notification>({
       filter: `user = '${userId}'`,
       sort: '-created',

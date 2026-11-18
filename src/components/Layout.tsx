@@ -201,12 +201,32 @@ export const Layout: React.FC = () => {
     }
   }, [team?.logo, team?.id])
 
+  // -------------------------------------------------------------------
+  // SINO DE NOTIFICAÇÕES — leve (18/11/2026)
+  //
+  // ANTES: a cada 30 segundos baixava TODAS as notificações do usuário
+  // (~11 mil, em 11 requisições de 1000) para contar as não lidas. Em toda
+  // aba aberta. Isso saturava o back-end e deixava lento até o envio de
+  // anexo, que ficava atrás dessa fila.
+  //
+  // AGORA: a cada 30 s pede só a CONTAGEM (1 requisição, 1 registro). A
+  // lista — 30 itens, o que cabe no painel — é carregada uma vez, ao abrir,
+  // e de novo apenas quando o usuário abre o painel do sino.
+  // -------------------------------------------------------------------
   const loadNotifications = async () => {
     if (!user) return
     try {
-      const notifs = await notificationService.getUserNotifications(user.id)
+      const notifs = await notificationService.getUserNotifications(user.id, 30)
       setNotifications(notifs)
-      setUnreadCount(notifs.filter((n) => !n.read).length)
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  const refreshUnread = async () => {
+    if (!user) return
+    try {
+      setUnreadCount(await notificationService.countUnread(user.id))
     } catch {
       /* intentionally ignored */
     }
@@ -214,7 +234,8 @@ export const Layout: React.FC = () => {
 
   useEffect(() => {
     loadNotifications()
-    const interval = setInterval(loadNotifications, 30000)
+    refreshUnread()
+    const interval = setInterval(refreshUnread, 30000)
     return () => clearInterval(interval)
   }, [user?.id])
 

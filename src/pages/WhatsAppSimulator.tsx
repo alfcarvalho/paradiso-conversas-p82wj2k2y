@@ -686,15 +686,22 @@ export const WhatsAppSimulator: React.FC = () => {
         // nome fixo). O hook send-media grava sender_name no messages_history.
         user?.name || undefined,
       )
-      if (res.warning) {
+      // AVISO HONESTO (18/11/2026): o envio pode terminar 200 e NÃO entregar
+      // (a Meta recusa o arquivo, a janela de 24h está fechada, etc.). Antes o
+      // toast dizia "Mídia registrada no CRM" e a bolha ganhava tique verde,
+      // então parecia enviado. Agora: `delivered` decide a mensagem, e o
+      // motivo devolvido pela Meta aparece para a secretaria.
+      if (res.delivered === false) {
         toast({
-          title: 'Mídia registrada no CRM',
-          description: res.warning,
+          variant: 'destructive',
+          title: 'A mídia não saiu para o WhatsApp',
+          description:
+            res.warning || 'O arquivo ficou registrado no CRM, mas a Meta não aceitou o envio.',
         })
       } else {
         toast({
           title: 'Mídia enviada',
-          description: `${file.name} saiu via WhatsApp Cloud API.`,
+          description: `${file.name} saiu via WhatsApp.`,
         })
       }
       try {
@@ -1910,20 +1917,27 @@ export const WhatsAppSimulator: React.FC = () => {
                                         })
                                       : ''}
                                   </span>
+                                  {/* TIQUE HONESTO (18/11/2026)
+                                      Antes: qualquer bolha que não tivesse
+                                      `delivered === false` ganhava o tique
+                                      verde — inclusive as antigas, que não
+                                      têm o campo, e as que a Meta recusou.
+                                      Resultado: a tela dizia "enviado" com a
+                                      mensagem parada no CRM. Agora o tique
+                                      verde só aparece quando o servidor
+                                      confirmou a entrega; nos outros casos
+                                      fica o relógio âmbar. */}
                                   {!isFamily &&
-                                    (m.delivered === false ? (
-                                      <span
-                                        title="Sai de verdade quando o WhatsApp Oficial estiver ativado"
-                                        className="inline-flex"
-                                      >
-                                        <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                    (m.delivered === true ? (
+                                      <span title="Entregue pelo WhatsApp" className="inline-flex">
+                                        <CheckCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                                       </span>
                                     ) : (
                                       <span
-                                        title="Entregue via WhatsApp Oficial"
+                                        title="Não saiu para o WhatsApp — registrada só no CRM"
                                         className="inline-flex"
                                       >
-                                        <CheckCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                                        <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                                       </span>
                                     ))}
                                 </div>
