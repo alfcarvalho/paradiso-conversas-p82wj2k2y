@@ -295,15 +295,10 @@ export const Layout: React.FC = () => {
       label: 'Conversas',
       icon: MessageSquare,
       visible: canViewConversations,
+      // A tela de atendimento NÃO entra aqui: ela já está no rail
+      // (`directRailItems`, 1 clique) e apareceria duas vezes no menu do
+      // celular, que mostra o rail e os grupos juntos.
       items: [
-        {
-          to: '/whatsapp',
-          label: 'Atendimento',
-          icon: MessageSquare,
-          badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
-          visible: canViewConversations,
-          description: 'Conversas do WhatsApp com as famílias',
-        },
         {
           to: '/contatos',
           label: 'Contatos',
@@ -318,6 +313,13 @@ export const Layout: React.FC = () => {
           badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
           visible: canViewConversations,
           description: 'Quem ficou de responder e ainda não respondeu',
+        },
+        {
+          to: '/templates',
+          label: 'Mensagens prontas',
+          icon: MessageSquareText,
+          visible: canViewConversations,
+          description: 'Textos aprovados para enviar às famílias',
         },
       ],
     },
