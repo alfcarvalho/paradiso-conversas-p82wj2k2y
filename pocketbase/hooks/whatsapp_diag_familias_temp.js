@@ -78,7 +78,10 @@ routerAdd('POST', '/backend/v1/whatsapp/diag-familias-escola-z2w9', (e) => {
       for (let i = 0; i < alunos.length; i++) {
         const mae = (alunos[i].getString('mother_phone') || '').replace(/\D/g, '')
         const pai = (alunos[i].getString('father_phone') || '').replace(/\D/g, '')
-        const nome = alunos[i].getString('name') || ''
+        // O campo do aluno é `full_name` — não `name`. Com o nome errado a
+        // leitura vinha vazia e o cruzamento acusava ZERO famílias da escola,
+        // que foi exatamente o resultado falso da primeira tentativa.
+        const nome = alunos[i].getString('full_name') || ''
         if (mae.length >= 8) telEscola[mae.slice(-8)] = nome
         if (pai.length >= 8) telEscola[pai.slice(-8)] = nome
       }
