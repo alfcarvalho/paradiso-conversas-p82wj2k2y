@@ -140,6 +140,13 @@ export function App() {
             <Route path="/visita/:slug" element={<AgendarVisita />} />
             <Route path="/pre-matricula/:slug" element={<PreMatricula />} />
 
+            {/* LINKS CURTOS — endereços que a escola divulga.
+                "agendamento" em vez de "/visita/paradiso". A escola é única
+                neste CRM; quando houver mais de uma, o slug volta a ser
+                obrigatório e estes atalhos apontam para a escola principal. */}
+            <Route path="/agendamento" element={<AgendarVisita />} />
+            <Route path="/matricula" element={<PreMatricula />} />
+
             <Route
               path="/criar-escola"
               element={

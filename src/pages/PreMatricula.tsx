@@ -100,7 +100,10 @@ function idadeTexto(iso: string): string {
 }
 
 export const PreMatricula: React.FC = () => {
-  const { slug } = useParams<{ slug: string }>()
+  // LINK CURTO: /matricula
+  // Mesma regra do agendamento: sem slug na URL, usa o da escola.
+  const { slug: slugDaUrl } = useParams<{ slug: string }>()
+  const slug = slugDaUrl || 'paradiso'
 
   const [escola, setEscola] = useState<{ nome: string; logo: string; descricao: string } | null>(
     null,

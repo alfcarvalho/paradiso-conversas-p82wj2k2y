@@ -59,7 +59,13 @@ function idadeTexto(iso: string): string {
 }
 
 export const AgendarVisita: React.FC = () => {
-  const { slug } = useParams<{ slug: string }>()
+  // LINK CURTO: /agendamento
+  //
+  // O Alfredo reclamou do link comprido (18/11/2026). Com a rota curta a
+  // escola divulga "agendamento" em vez de "/visita/paradiso". Quando o slug
+  // não vem na URL, usa o da escola — é a única escola deste CRM.
+  const { slug: slugDaUrl } = useParams<{ slug: string }>()
+  const slug = slugDaUrl || 'paradiso'
 
   const [escola, setEscola] = useState<{ nome: string; logo: string } | null>(null)
   const [carregando, setCarregando] = useState(true)
