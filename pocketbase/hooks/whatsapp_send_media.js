@@ -272,6 +272,9 @@ routerAdd(
           if (!binario) throw new Error('base64 vazio depois de decodificar')
           const bytes = new Uint8Array(binario.length)
           for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i)
+          // A extensão é a REAL do arquivo (webm continua webm): o player do
+          // navegador toca webm/opus por detecção de conteúdo, e renomear para
+          // .ogg faria o servidor declarar um formato que o arquivo não é.
           rec.set('file', $filesystem.fileFromBytes(bytes, filename))
           $app.save(rec)
           // O PocketBase RENOMEIA o arquivo ao gravar (sufixo aleatório). Guardar
