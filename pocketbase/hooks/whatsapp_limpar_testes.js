@@ -97,9 +97,42 @@ routerAdd('POST', '/backend/v1/whatsapp/limpar-testes', (e) => {
           // e é reportada à parte para decisão humana.
           let mensagensFamilia = 0
           let historico = []
+          // O campo json chega como BYTES. Ler com `: rawH` devolve lista de
+          // números e a contagem sai ZERO em toda conversa — foi o que me fez
+          // ver "nenhuma conversa com mensagem real" na simulação. Decodificar
+          // os bytes é obrigatório antes de decidir o que apagar.
           try {
             const rawH = c.get('messages_history')
-            if (rawH) historico = typeof rawH === 'string' ? JSON.parse(rawH) : rawH
+            if (rawH) {
+              if (typeof rawH === 'string') historico = JSON.parse(rawH)
+              else if (Array.isArray(rawH) && rawH.length && typeof rawH[0] === 'number') {
+                let txt = ''
+                const by = rawH
+                for (let bi = 0; bi < by.length; bi++) {
+                  const b = by[bi]
+                  if (b < 0x80) txt += String.fromCharCode(b)
+                  else if (b >= 0xc0 && b < 0xe0 && bi + 1 < by.length) {
+                    txt += String.fromCharCode(((b & 0x1f) << 6) | (by[bi + 1] & 0x3f))
+                    bi += 1
+                  } else if (b >= 0xe0 && b < 0xf0 && bi + 2 < by.length) {
+                    txt += String.fromCharCode(
+                      ((b & 0x0f) << 12) | ((by[bi + 1] & 0x3f) << 6) | (by[bi + 2] & 0x3f),
+                    )
+                    bi += 2
+                  } else if (b >= 0xf0 && bi + 3 < by.length) {
+                    const cp =
+                      ((b & 0x07) << 18) |
+                      ((by[bi + 1] & 0x3f) << 12) |
+                      ((by[bi + 2] & 0x3f) << 6) |
+                      (by[bi + 3] & 0x3f)
+                    const c2 = cp - 0x10000
+                    txt += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+                    bi += 3
+                  } else bi += 1
+                }
+                historico = JSON.parse(txt)
+              } else historico = rawH
+            }
           } catch (_) {}
           if (!Array.isArray(historico)) historico = []
           for (let h = 0; h < historico.length; h++) {
