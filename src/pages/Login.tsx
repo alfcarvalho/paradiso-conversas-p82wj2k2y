@@ -112,10 +112,11 @@ export const Login: React.FC = () => {
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-900">
       {/* LEFT BRANDING PANEL (Módulo 6: School Logo Support) */}
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-slate-900 via-slate-850 to-teal-950 text-white border-r border-slate-800/80 relative overflow-hidden">
-        {/* Decorative background glow */}
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-10 right-10 w-80 h-80 bg-teal-600/10 rounded-full blur-3xl pointer-events-none" />
+      {/* Lado institucional — cores tiradas da própria logo da escola:
+          azul-marinho profundo, azul-claro e o branco do texto. */}
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-[#0C2238] via-[#123048] to-[#0A2C3E] text-white border-r border-[#1B3A5C] relative overflow-hidden">
+        <div className="absolute top-0 left-1/4 w-96 h-96 bg-[#6FA8C9]/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-10 right-10 w-80 h-80 bg-[#2E86AB]/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="relative z-10">
           <div className="flex items-center gap-3">
@@ -136,42 +137,42 @@ export const Login: React.FC = () => {
               <span className="font-extrabold text-xl tracking-tight text-white block">
                 {team?.name || 'Vínculo'}
               </span>
-              <span className="text-xs text-teal-400 font-semibold tracking-wider uppercase">
-                Relacionamento Escolar
+              <span className="text-xs text-[#8FBBD6] font-semibold tracking-wider uppercase">
+                Painel da Escola
               </span>
             </div>
           </div>
         </div>
 
         <div className="space-y-6 relative z-10 max-w-lg">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-950/70 border border-teal-800/60 text-teal-300 text-xs font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
-            <span>Segurança, LGPD & Inteligência Artificial</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A2C3E]/70 border border-[#1B3A5C] text-[#9AD9E0] text-xs font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#8FBBD6]" />
+            <span>Acesso restrito à equipe da escola</span>
           </div>
 
           <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
-            O funil completo para a sua escola captar, matricular e fidelizar famílias.
+            Bem-vindo de volta ao painel da Escola Paradiso.
           </h2>
 
           <div className="space-y-3 text-sm text-slate-300">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-              <span>Gestão completa de captação e rematrícula com dashboard de vagas</span>
+              <span>Famílias, matrículas, conversas do WhatsApp e agenda de visitas</span>
             </div>
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-              <span>Proteção LGPD nativa: sanitização de PII e log de auditoria</span>
+              <span>Dados das famílias protegidos e acesso por perfil (LGPD)</span>
             </div>
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
-              <span>Perfis de acesso RBAC (Admin, Secretaria, Financeiro, Coordenação)</span>
+              <span>Cada funcionária vê só a área que usa</span>
             </div>
           </div>
         </div>
 
         <div className="relative z-10 text-xs text-slate-400 border-t border-slate-800/60 pt-4 flex items-center justify-between">
-          <span>© {new Date().getFullYear()} Vínculo</span>
-          <span>Suporte & Segurança LGPD</span>
+          <span>© {new Date().getFullYear()} Escola Paradiso</span>
+          <span>Uso interno · Dados protegidos (LGPD)</span>
         </div>
       </div>
 
@@ -179,17 +180,21 @@ export const Login: React.FC = () => {
       <div className="flex items-center justify-center p-6 sm:p-12 bg-slate-50">
         <div className="w-full max-w-md">
           {/* Mobile Logo Header */}
-          <div className="lg:hidden flex items-center gap-2.5 mb-8 justify-center">
+          <div className="lg:hidden flex items-center justify-center mb-8">
             {logoUrl ? (
-              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-xs border border-slate-200">
-                <img src={logoUrl} alt="Escola" className="w-full h-full object-contain" />
-              </div>
+              <img
+                src={logoUrl}
+                alt={team?.name || 'Escola Paradiso'}
+                className="h-16 w-auto object-contain"
+              />
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
-                <VinculoMark size={26} />
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
+                  <VinculoMark size={26} />
+                </div>
+                <span className="font-bold text-lg text-slate-900">Escola Paradiso</span>
               </div>
             )}
-            <span className="font-bold text-lg text-slate-900">{team?.name || 'Vínculo'}</span>
           </div>
 
           <Card className="border-slate-200/80 shadow-md rounded-2xl bg-white">
@@ -199,8 +204,8 @@ export const Login: React.FC = () => {
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
                 {isRegister
-                  ? 'Preencha seus dados para começar a gerenciar sua escola'
-                  : 'Entre com seu e-mail e senha cadastrados'}
+                  ? 'Preencha seus dados para solicitar acesso ao painel'
+                  : 'Entre com o e-mail e a senha que a direção liberou para você'}
               </CardDescription>
             </CardHeader>
 

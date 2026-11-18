@@ -187,6 +187,30 @@ export const authService = {
     return await pb.collection('users').confirmPasswordReset(token, password, passwordConfirm)
   },
 
+  /**
+   * Redefinição de senha de uma funcionária pela direção da escola.
+   *
+   * POR QUÊ: a conta existe, está verificada e tem vínculo, mas a pessoa não
+   * sabe a senha — e o e-mail de "Esqueci minha senha" depende de ela abrir a
+   * mensagem. Sem este caminho, uma funcionária travada só destravava mexendo
+   * no banco.
+   *
+   * Quem decide é o SERVIDOR (hook /backend/v1/users/reset-password): ele
+   * confere se quem chama é admin do mesmo time. A tela só esconde o botão de
+   * quem não é admin; esconder botão não é permissão.
+   */
+  async resetUserPassword(userId: string, newPassword: string) {
+    return await pb.send<{
+      success: boolean
+      user_id: string
+      email: string
+      message: string
+    }>('/backend/v1/users/reset-password', {
+      method: 'POST',
+      body: { user_id: userId, new_password: newPassword },
+    })
+  },
+
   async register(email: string, pass: string, passConfirm: string, name: string) {
     await pb.collection('users').create({
       email,

@@ -13,7 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { teamService, invitationService } from '@/services/crm'
+import { teamService, invitationService, authService } from '@/services/crm'
 import { getInitials, formatDateBR } from '@/lib/formatters'
 import { ROLE_INFO, type TeamMember, type Invitation, type UserRole } from '@/types/crm'
 import { Button } from '@/components/ui/button'
@@ -64,6 +64,31 @@ export const Team: React.FC = () => {
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null)
   const [editingRole, setEditingRole] = useState<UserRole>('member')
   const [updatingRole, setUpdatingRole] = useState(false)
+
+  // Redefinição de senha pela direção.
+  //
+  // POR QUÊ (18/11/2026): a secretária ficou sem entrar — 17 tentativas de
+  // login recusadas em produção. A conta existe, está verificada e tem
+  // vínculo; o que falta é a senha certa. O caminho do e-mail depende de ela
+  // abrir a mensagem, e isso não é garantia. Aqui a direção redefine em
+  // segundos e entrega a senha nova pessoalmente.
+  const [resetMember, setResetMember] = useState<TeamMember | null>(null)
+  const [novaSenha, setNovaSenha] = useState('')
+  const [salvandoSenha, setSalvandoSenha] = useState(false)
+
+  /** Gera uma senha legível: sem 0/O e 1/l, para ditar por telefone. */
+  const gerarSenha = () => {
+    const letras = 'ABCDEFGHJKMNPQRSTUVWXYZ'
+    const minusculas = 'abcdefghijkmnpqrstuvwxyz'
+    const numeros = '23456789'
+    const tudo = letras + minusculas + numeros
+    let s = ''
+    for (let i = 0; i < 10; i++) {
+      s += tudo.charAt(Math.floor(Math.random() * tudo.length))
+    }
+    // Garante que atende a regra mínima de 8 do sistema.
+    return s
+  }
 
   const loadData = async () => {
     if (!team?.id) {
@@ -195,6 +220,41 @@ export const Team: React.FC = () => {
       })
     } finally {
       setUpdatingRole(false)
+    }
+  }
+
+  const handleResetPassword = async () => {
+    if (!resetMember) return
+    const alvo = resetMember.expand?.user
+    if (!alvo?.id) return
+    if (novaSenha.length < 8) {
+      toast({
+        variant: 'destructive',
+        title: 'Senha curta',
+        description: 'Use pelo menos 8 caracteres.',
+      })
+      return
+    }
+
+    setSalvandoSenha(true)
+    try {
+      await authService.resetUserPassword(alvo.id, novaSenha)
+      toast({
+        title: 'Senha redefinida',
+        description: `Entregue a senha nova para ${alvo.name || alvo.email}. Ela já pode entrar no sistema.`,
+      })
+      setResetMember(null)
+      setNovaSenha('')
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Não foi possível redefinir',
+        description:
+          err?.message ||
+          'O servidor recusou. Só a direção da escola pode redefinir a senha de outra pessoa.',
+      })
+    } finally {
+      setSalvandoSenha(false)
     }
   }
 
@@ -370,6 +430,17 @@ export const Team: React.FC = () => {
                             className="h-7 text-xs text-slate-700 hover:text-slate-900 px-2"
                           >
                             Trocar Perfil
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setResetMember(m)
+                              setNovaSenha(gerarSenha())
+                            }}
+                            className="h-7 text-xs text-teal-700 hover:text-teal-800 border-teal-200 hover:bg-teal-50 px-2"
+                          >
+                            Redefinir senha
                           </Button>
                           {!isCurrentUser && (
                             <Button
@@ -632,6 +703,66 @@ export const Team: React.FC = () => {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Redefinir senha de uma funcionária (direção da escola). */}
+      <Dialog open={!!resetMember} onOpenChange={(aberto) => !aberto && setResetMember(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">
+              Redefinir senha — {resetMember?.expand?.user?.name || 'membro'}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <p className="text-xs text-slate-600 leading-relaxed">
+              A pessoa entra com{' '}
+              <strong>{resetMember?.expand?.user?.email || 'o e-mail dela'}</strong> e a senha
+              abaixo. Anote e entregue pessoalmente — o sistema não envia esta senha por e-mail.
+            </p>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Senha nova</Label>
+              <div className="flex gap-2">
+                <Input
+                  value={novaSenha}
+                  onChange={(e) => setNovaSenha(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setNovaSenha(gerarSenha())}
+                  className="h-9 text-xs shrink-0"
+                >
+                  Gerar
+                </Button>
+              </div>
+              <p className="text-[10px] text-slate-400">
+                Mínimo 8 caracteres. Sem 0/O e 1/l, para não errar ao ditar.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setResetMember(null)}
+              className="text-xs h-9"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              onClick={handleResetPassword}
+              disabled={salvandoSenha}
+              className="text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-semibold"
+            >
+              {salvandoSenha ? 'Salvando…' : 'Redefinir senha'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
