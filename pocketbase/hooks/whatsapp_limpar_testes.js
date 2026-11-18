@@ -89,11 +89,31 @@ routerAdd('POST', '/backend/v1/whatsapp/limpar-testes', (e) => {
         const fone = (c.getString('phone_number') || '').replace(/\D/g, '')
         const dealId = c.getString('deal')
         if (ehSemente(fone) || (dealId && idsDeal[dealId])) {
+          // Quantas mensagens REAIS da família existem nesta conversa.
+          //
+          // Serve de trava: conversa que tem troca de verdade com uma pessoa
+          // NÃO é lixo de teste, mesmo que o negócio esteja marcado [TESTE].
+          // Se aparecer `mensagens_familia > 0`, ela sai da lista de exclusão
+          // e é reportada à parte para decisão humana.
+          let mensagensFamilia = 0
+          let historico = []
+          try {
+            const rawH = c.get('messages_history')
+            if (rawH) historico = typeof rawH === 'string' ? JSON.parse(rawH) : rawH
+          } catch (_) {}
+          if (!Array.isArray(historico)) historico = []
+          for (let h = 0; h < historico.length; h++) {
+            const m = historico[h]
+            if (m && typeof m === 'object' && m.sender === 'family' && ('' + (m.text || '')).trim())
+              mensagensFamilia++
+          }
           convs.push({
             id: c.id,
             telefone: '****' + fone.slice(-4),
             nome: (c.getString('family_name') || '').slice(0, 24),
             motivo: ehSemente(fone) ? 'telefone_semente' : 'ligada_a_deal_de_teste',
+            mensagens_familia: mensagensFamilia,
+            total_mensagens: historico.length,
           })
         }
       }
@@ -114,15 +134,31 @@ routerAdd('POST', '/backend/v1/whatsapp/limpar-testes', (e) => {
     }
 
     // ------------------------------------------------------------- apagar
-    const apagados = { atividades: 0, conversas: 0, deals: 0, falhas: [] }
+    const apagados = { atividades: 0, conversas: 0, deals: 0, falhas: [], preservadas: [] }
 
     // 1. Conversas
+    //
+    // TRAVA: só apaga conversa SEM mensagem real de família. Uma conversa de
+    // teste que recebeu mensagem de uma pessoa de verdade (aconteceu: número
+    // semente reaproveitado, ou o próprio Alfredo testando do celular) NÃO é
+    // lixo — preservamos e reportamos para decisão dele.
     for (let i = 0; i < convs.length; i++) {
+      const cv = convs[i]
+      if (cv.mensagens_familia > 0) {
+        apagados.preservadas.push({
+          id: cv.id,
+          telefone: cv.telefone,
+          nome: cv.nome,
+          motivo: 'tem mensagem real de familia',
+          mensagens_familia: cv.mensagens_familia,
+        })
+        continue
+      }
       try {
-        $app.delete($app.findRecordById('whatsapp_conversations', convs[i].id))
+        $app.delete($app.findRecordById('whatsapp_conversations', cv.id))
         apagados.conversas++
       } catch (err) {
-        apagados.falhas.push('conversa ' + convs[i].id + ': ' + err.message)
+        apagados.falhas.push('conversa ' + cv.id + ': ' + err.message)
       }
     }
 
