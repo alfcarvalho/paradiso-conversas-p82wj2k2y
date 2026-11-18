@@ -1711,27 +1711,70 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
               cancelou = true
             }
 
-            // Se o funil tinha avançado só por causa da visita, ele volta:
-            // um negócio "em visita" sem visita marcada some do radar.
+            // Se o funil tinha avançado só por causa da visita, ele volta.
+            //
+            // DEFEITO CORRIGIDO EM 18/11/2026 ("o da Paula continua aparecendo
+            // como lead agendado"): esta etapa existia, mas o recuo usava
+            // `position < atual` sem olhar se a etapa ANTERIOR era de
+            // encerramento — podia jogar o negócio para "Perdido". E não
+            // conferia o resultado: o cartão continuava na coluna "Visita
+            // Agendada" sem data, que na tela parece visita marcada.
+            //
+            // Agora: acha a maior position menor que a atual, ignora etapa que
+            // encerra, salva e RELÊ para confirmar que a etapa mudou.
             try {
               const stVisita = dc.getString('stage')
-              const stNomes = $app.findRecordById('pipeline_stages', stVisita)
-              const nmEtapa = (stNomes.getString('name') || '').toLowerCase()
-              if (nmEtapa.indexOf('visita') !== -1) {
-                const anteriores = $app.findRecordsByFilter(
-                  'pipeline_stages',
-                  'team = {:t} && position < {:p}',
-                  '-position',
-                  1,
-                  0,
-                  { t: dc.getString('team'), p: stNomes.getInt('position') },
-                )
-                if (anteriores.length > 0) {
-                  dc.set('stage', anteriores[0].id)
-                  $app.save(dc)
+              if (stVisita) {
+                const stAtual = $app.findRecordById('pipeline_stages', stVisita)
+                const nmEtapa = (stAtual.getString('name') || '').toLowerCase()
+                const posAtual = stAtual.getInt('position')
+                if (nmEtapa.indexOf('visita') !== -1) {
+                  const todas = $app.findRecordsByFilter(
+                    'pipeline_stages',
+                    'team = {:t}',
+                    'position',
+                    50,
+                    0,
+                    { t: dc.getString('team') },
+                  )
+                  let alvo = null
+                  for (let e = 0; e < todas.length; e++) {
+                    const et = todas[e]
+                    let encerra = false
+                    try {
+                      encerra = et.getString('outcome') !== ''
+                    } catch (_) {}
+                    if (encerra) continue
+                    const posEt = et.getInt('position')
+                    if (posEt >= posAtual) continue
+                    if (!alvo || posEt > alvo.getInt('position')) alvo = et
+                  }
+                  if (alvo) {
+                    dc.set('stage', alvo.id)
+                    const notasRec = dc.getString('notes') || ''
+                    if (notasRec.indexOf('[funil:recuado-por-cancelamento]') === -1) {
+                      dc.set(
+                        'notes',
+                        (notasRec ? notasRec + '\n' : '') +
+                          '[funil:recuado-por-cancelamento] visita cancelada sem data — ' +
+                          'voltou de "' +
+                          stAtual.getString('name') +
+                          '" para "' +
+                          alvo.getString('name') +
+                          '"',
+                      )
+                    }
+                    $app.save(dc)
+                    const confEtapa = $app.findRecordById('deals', dc.id)
+                    if (confEtapa.getString('stage') !== alvo.id) {
+                      console.log('cancelamento: etapa nao recuou no negocio ' + dc.id)
+                    }
+                  }
                 }
               }
-            } catch (_) {}
+            } catch (errEtapa) {
+              console.log('cancelamento: recuo de etapa falhou: ' + errEtapa.message)
+            }
           }
         } catch (errCanc) {
           console.log('cancelamento: falhou: ' + errCanc.message)
