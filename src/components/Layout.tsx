@@ -399,18 +399,40 @@ export const Layout: React.FC = () => {
     },
   ]
 
-  // Função auxiliar para verificar rota ativa
+  // Função auxiliar para verificar rota ativa.
+  //
+  // ATENÇÃO ao `split('?')`: os itens das seções com abas apontam para
+  // "/cadastro?aba=familias". Comparar o endereço inteiro com `pathname` nunca
+  // casaria, e o item apareceria como inativo mesmo estando aberto.
   const isRouteActive = (targetPath: string) => {
-    if (location.pathname === targetPath) return true
-    if (
-      targetPath === '/dashboard' &&
-      (location.pathname === '/' || location.pathname === '/painel')
-    ) {
+    const alvo = targetPath.split('?')[0]
+    if (location.pathname === alvo) return true
+    if (alvo === '/dashboard' && (location.pathname === '/' || location.pathname === '/painel')) {
       return true
     }
-    if (targetPath === '/familias' && location.pathname === '/negocios') {
+    if (alvo === '/familias' && location.pathname === '/negocios') {
       return true
     }
+    // Um item de seção fica ativo quando QUALQUER aba dela está aberta —
+    // inclusive as rotas antigas, que continuam funcionando.
+    const equivalente: Record<string, string[]> = {
+      '/visao-geral': ['/relatorios', '/familias-fundadoras'],
+      '/captacao': ['/marketing', '/segmentacoes', '/campanhas', '/fidelizacao', '/aniversarios'],
+      '/cadastro': [
+        '/familias',
+        '/negocios',
+        '/alunos',
+        '/rematricula',
+        '/etiquetas',
+        '/carteiras',
+        '/importacao',
+      ],
+      '/atendimento-automatico': ['/agentes', '/automacoes', '/knowledge-base'],
+      '/minha-equipe': ['/equipe', '/configuracoes'],
+      '/conversas': ['/whatsapp'],
+    }
+    const irmaos = equivalente[alvo]
+    if (irmaos && irmaos.indexOf(location.pathname) !== -1) return true
     return false
   }
 
