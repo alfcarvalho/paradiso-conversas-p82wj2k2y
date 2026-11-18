@@ -10,12 +10,41 @@
     />
     <meta name="author" content="Vínculo" />
     <meta name="theme-color" content="#0F766E" />
-    <meta property="og:title" content="Vínculo — Relacionamento Escolar" />
+    <!-- ============================================================
+         CARTÃO DO LINK NO WHATSAPP
+
+         Reclamação do Alfredo (18/11/2026): quando o bot manda o link de
+         agendamento, o WhatsApp monta um cartão dizendo "Vínculo —
+         Relacionamento Escolar" com texto de produto. A família não sabe o
+         que é "Vínculo": ela quer marcar uma visita.
+
+         Estas meta tags são o que o WhatsApp lê para montar esse cartão.
+         Agora o cartão fala da VISITA, não do software.
+
+         O `og:image` aponta para uma rota do backend que serve a LOGO DA
+         ESCOLA (cadastrada em Configurações). Se a escola não tiver logo
+         enviada, a rota cai na imagem padrão — nunca quebra o cartão.
+
+         ATENÇÃO: o WhatsApp guarda o cartão em cache. Conversa antiga
+         continua com o cartão antigo; o novo aparece nos links enviados
+         depois da atualização.
+         ============================================================ -->
+    <meta property="og:title" content="Agendamento de Visita — Escola Paradiso" />
     <meta
       property="og:description"
-      content="Da primeira conversa à matrícula: o relacionamento da sua escola com as famílias em um só lugar."
+      content="Escolha o dia e o horário para conhecer a escola. A visita dura cerca de 40 minutos."
     />
-    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image" content="https://crm-de-vendas-comercial-5ac50.goskip.app/backend/v1/public/logo-escola" />
+    <meta property="og:image:alt" content="Escola Paradiso" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Escola Paradiso" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Agendamento de Visita — Escola Paradiso" />
+    <meta
+      name="twitter:description"
+      content="Escolha o dia e o horário para conhecer a escola."
+    />
+    <meta name="twitter:image" content="https://crm-de-vendas-comercial-5ac50.goskip.app/backend/v1/public/logo-escola" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="keywords" content="sistema escolar, captação" />
   </head>

@@ -1463,14 +1463,57 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       // qual for o motivo que o tenha colocado lá. A família nova recebe
       // conversa, não endereço.
       // ---------------------------------------------------------------
-      if (isFirstContact && !ehRematricula) {
-        try {
-          reply = reply
+      // Remove a FRASE que anunciava o link, não só a URL.
+      //
+      // DEFEITO VISTO EM PRODUÇÃO (18/11/2026): a família mandava "quero
+      // agendar uma visita" e recebia:
+      //
+      //   "Claro, vamos agendar sua visita!
+      //    Você pode escolher o melhor horário no"
+      //
+      // A remoção apagava o endereço e deixava a frase pendurada no "no",
+      // porque o texto que introduzia o link não era removido. Além de feio,
+      // a família não recebia convite nenhum — só um defeito.
+      //
+      // Agora: tira a sentença inteira quando ela só existia para apresentar
+      // o link. Se a frase tiver conteúdo próprio (um dia, um horário), o
+      // link sai e o resto fica.
+      const removerFraseDoLink = (texto) => {
+        const frases = texto.split(/(?<=[.!?])\s+/)
+        const mantidas = []
+        for (let f = 0; f < frases.length; f++) {
+          const frase = frases[f]
+          const temLink =
+            frase.indexOf(VISITA_URL) !== -1 ||
+            frase.indexOf(VIDEO_URL) !== -1 ||
+            frase.toLowerCase().indexOf(NOME_AGENDA.toLowerCase()) !== -1
+          if (!temLink) {
+            mantidas.push(frase)
+            continue
+          }
+          // Sem o link, a frase ainda diz algo útil?
+          const semLink = frase
             .split(VISITA_URL)
             .join('')
             .split(VIDEO_URL)
             .join('')
             .replace(new RegExp(NOME_AGENDA + '\\s*:?', 'gi'), '')
+            .replace(/https?:\/\/\S+/g, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+          // Termina em preposição/artigo solto = frase quebrada: descarta.
+          const pendurada =
+            /(?:\b(no|na|em|de|do|da|para|pra|pelo|pela|com|a|o|e|ou)|\/)\s*[.!?]?$/i.test(semLink)
+          const poucaCoisa = semLink.replace(/[^a-zA-ZÀ-ÿ]/g, '').length < 25
+          if (pendurada || poucaCoisa) continue
+          mantidas.push(semLink)
+        }
+        return mantidas.join(' ').trim()
+      }
+
+      if (isFirstContact && !ehRematricula) {
+        try {
+          reply = removerFraseDoLink(reply)
             .replace(/[ \t]{2,}/g, ' ')
             .replace(/[ \t]+([,.;!?])/g, '$1')
             .replace(/\n{3,}/g, '\n\n')
