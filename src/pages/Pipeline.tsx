@@ -33,6 +33,8 @@ export const Pipeline: React.FC = () => {
   const [filterGrade, setFilterGrade] = useState<string>('all')
   const [filterShift, setFilterShift] = useState<string>('all')
   const [filterType, setFilterType] = useState<string>('all')
+  // Ver a lista de arquivados em vez do quadro de captação.
+  const [showArchived, setShowArchived] = useState(false)
 
   // Modals & Drawers
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
@@ -135,6 +137,15 @@ export const Pipeline: React.FC = () => {
 
   // Filter deals: search by child_name, father_name, mother_name, contact_name, title
   const filteredDeals = deals.filter((deal) => {
+    // ARQUIVADOS FORA DO QUADRO.
+    //
+    // Família que já é da escola foi arquivada (não apagada) em 18/11/2026:
+    // ela não é lead de captação. Sem este corte, os 147 negócios continuavam
+    // no quadro e a limpeza não teria efeito visível. O botão "Arquivados"
+    // mostra a lista quando alguém quiser consultar — é o inverso do filtro.
+    const arquivado = deal.archived === true
+    if (showArchived ? !arquivado : arquivado) return false
+
     // Owner filter
     if (filterOwner !== 'all' && deal.owner !== filterOwner) return false
 
@@ -208,6 +219,17 @@ export const Pipeline: React.FC = () => {
 
           <div className="flex items-center gap-2 self-start md:self-auto">
             {/* New Deal Button */}
+            {/* Arquivados: famílias que já são da escola. Ficam fora do
+                quadro de captação, mas continuam consultáveis aqui. */}
+            <Button
+              variant="outline"
+              onClick={() => setShowArchived((v) => !v)}
+              className="h-8.5 text-xs font-medium rounded-lg flex items-center gap-1.5 px-3.5"
+              title="Famílias já matriculadas, retiradas do funil de captação"
+            >
+              <span>{showArchived ? 'Ver funil' : 'Arquivados'}</span>
+            </Button>
+
             <Button
               onClick={() => setCreateModalOpen(true)}
               className="h-8.5 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg flex items-center gap-1.5 shadow-2xs px-3.5"

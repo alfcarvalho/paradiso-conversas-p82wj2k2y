@@ -86,6 +86,13 @@ export interface Deal extends RecordModel {
   // Parâmetro `ref` do link do anúncio (wa.me/<numero>?ref=...)
   ad_ref?: string
 
+  // Arquivamento: família que já é da escola não disputa espaço no funil de
+  // captação. Nada é apagado — o negócio continua no banco, com histórico e
+  // etiqueta, só deixa de aparecer no quadro.
+  archived?: boolean
+  archived_reason?: string
+  archived_at?: string
+
   // Dados da criança
   child_name?: string
   child_dob?: string
