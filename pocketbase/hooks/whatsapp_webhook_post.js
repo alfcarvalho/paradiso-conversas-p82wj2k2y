@@ -321,7 +321,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           let textoLimpo = text
           try {
             const padroes = [
-              /(?:^|\s)AD-([A-Za-z0-9]{2,20})(?=\s|$)/,
+              // Flag `i`: o link pode ir em minúsculo ("ad-verao2027") e a
+              // pessoa digita como quiser. Guarda-se sempre em maiúsculo.
+              /(?:^|\s)AD-([A-Za-z0-9]{2,20})(?=\s|$)/i,
               /(?:^|\s)#([A-Za-z0-9]{3,20})(?=\s|$)/,
               /(?:^|\s)ref:([A-Za-z0-9]{2,20})(?=\s|$)/i,
             ]
