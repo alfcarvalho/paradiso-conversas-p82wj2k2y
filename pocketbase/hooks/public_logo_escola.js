@@ -90,15 +90,43 @@ routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
 // -------------------------------------------------------------- ENTREGA
 // O `og:image` do cartão do link aponta para cá.
 routerAdd('GET', '/backend/v1/public/logo-escola', (e) => {
-  // 1º: a logo que a escola enviou
+  // 1º: a logo que a escola enviou.
+  //
+  // O caminho do arquivo no disco depende de como a instância monta o storage,
+  // então tentamos os formatos conhecidos e paramos no primeiro que abrir.
+  // O cabeçalho X-Logo-Origem diz qual funcionou (diagnóstico sem novo deploy).
   try {
     const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
     const nomeLogo = time.getString('logo') || ''
     if (nomeLogo) {
-      const arquivo = $os.open('teams/' + time.id + '/' + nomeLogo)
-      if (arquivo) {
-        e.response.header().set('Cache-Control', 'public, max-age=300')
-        return e.fileFS(arquivo, nomeLogo)
+      const candidatos = [
+        'storage/teams/' + time.id + '/' + nomeLogo,
+        'pb_data/storage/teams/' + time.id + '/' + nomeLogo,
+        'teams/' + time.id + '/' + nomeLogo,
+      ]
+      for (let i = 0; i < candidatos.length; i++) {
+        try {
+          const arquivo = $os.open(candidatos[i])
+          if (arquivo) {
+            e.response.header().set('Cache-Control', 'public, max-age=300')
+            e.response.header().set('X-Logo-Origem', 'arquivo:' + i)
+            return e.fileFS(arquivo, nomeLogo)
+          }
+        } catch (_) {
+          /* tenta o próximo */
+        }
+      }
+      // Nenhum abriu: informa quais existem, para corrigir de uma vez.
+      try {
+        const lista = $os.readDir('storage')
+        const nomes = []
+        if (lista) {
+          for (const d of lista) nomes.push(d.name())
+        }
+        console.log('logo-escola: storage contem ' + nomes.join(','))
+        e.response.header().set('X-Logo-Storage', nomes.join('|'))
+      } catch (errDir) {
+        console.log('logo-escola: readDir falhou: ' + errDir.message)
       }
     }
   } catch (errT) {
