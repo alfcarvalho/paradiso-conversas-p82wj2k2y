@@ -336,6 +336,14 @@ export interface WhatsAppMessage {
   sender: 'family' | 'bot' | 'human'
   text: string
   timestamp: string
+  /** Bolha de mídia (imagem/áudio/documento) enviada pelo atendente. */
+  kind?: 'image' | 'audio' | 'document'
+  mime?: string
+  filename?: string
+  direction?: 'in' | 'out'
+  id?: string
+  /** false quando o envio real pela Meta não aconteceu (WhatsApp Oficial sem token). */
+  delivered?: boolean
 }
 
 export interface WhatsAppConversation extends RecordModel {

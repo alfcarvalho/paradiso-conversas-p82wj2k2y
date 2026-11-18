@@ -27,6 +27,7 @@ import {
   Paperclip,
   Smile,
   FileText,
+  Loader2,
   Filter,
   Megaphone,
   CheckCircle2,
@@ -108,6 +109,17 @@ const esperaMinutos = (conv: WhatsAppConversation): number | null => {
   if (isNaN(t)) return null
   const min = Math.floor((Date.now() - t) / 60000)
   return min < 0 ? 0 : min
+}
+
+// Bolha de mídia: sem backend de arquivos (a mídia não é guardada no
+// messages_history, só os metadados), a pré-visualização usa um data URL
+// do tipo do arquivo — é o que mostra a bolha certa até a mídia sair de
+// verdade pela Cloud API.
+const mediaSrc = (m: WhatsAppMessage): string => {
+  const mime =
+    m.mime ||
+    (m.kind === 'image' ? 'image/png' : m.kind === 'audio' ? 'audio/ogg' : 'application/pdf')
+  return `data:${mime};base64,`
 }
 
 const formatarEspera = (min: number): string => {
@@ -213,6 +225,8 @@ export const WhatsAppSimulator: React.FC = () => {
   >([])
   const [contandoPrevia, setContandoPrevia] = useState(false)
   const [sendingNewConv, setSendingNewConv] = useState(false)
+  const [sendingMedia, setSendingMedia] = useState(false)
+  const mediaInputRef = useRef<HTMLInputElement | null>(null)
   const [fontesPrevia, setFontesPrevia] = useState<{ alunos?: number; negocios?: number }>({})
 
   // ---------------------------------------------------------------------
@@ -572,6 +586,59 @@ export const WhatsAppSimulator: React.FC = () => {
     return conversations.filter((c) => c.status === 'human_takeover' || (c.message_count || 0) > 0)
       .length
   }, [conversations])
+
+  // -------------------------------------------------------------------
+  // ENVIO DE MÍDIA (imagem/áudio/PDF/doc)
+  //
+  // Lê o arquivo como base64 e chama /whatsapp/send-media. Sem token da Meta
+  // configurado o backend grava a bolha localmente (delivered:false) e
+  // responde 200 com warning — a mídia só sai de verdade quando o WhatsApp
+  // Oficial estiver ativado. Depois relê a conversa do servidor, que é a
+  // fonte da verdade do histórico (mesma regra do handleSendMessage).
+  // -------------------------------------------------------------------
+  const handleSendMedia = async (file: File) => {
+    if (!selectedConv || !team?.id || loading) return
+    if (file.size > 16 * 1024 * 1024) {
+      toast({
+        variant: 'destructive',
+        title: 'Arquivo muito grande',
+        description: 'O tamanho máximo para envio é 16 MB.',
+      })
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await whatsappOfficialService.sendWhatsAppMedia(selectedConv.id, file)
+      if (res.warning) {
+        toast({
+          title: 'Mídia registrada no CRM',
+          description: res.warning,
+        })
+      } else {
+        toast({
+          title: 'Mídia enviada',
+          description: `${file.name} saiu via WhatsApp Cloud API.`,
+        })
+      }
+      try {
+        const refreshed = await whatsappService.getConversation(selectedConv.id)
+        setSelectedConv(refreshed)
+        setMessages(refreshed.messages_history || [])
+        setConversations((prev) => prev.map((c) => (c.id === refreshed.id ? refreshed : c)))
+      } catch (errRefresh) {
+        console.warn('Falha ao reler a conversa após envio de mídia:', errRefresh)
+      }
+    } catch (err: any) {
+      console.warn('Falha no envio de mídia:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Falha ao enviar mídia',
+        description: err?.message || 'Tente novamente.',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
 
   // Send message using official Meta Cloud API + fallback simulate
   const handleSendMessage = async (customText?: string) => {
@@ -1630,16 +1697,39 @@ export const WhatsAppSimulator: React.FC = () => {
 
                               {/* Message bubble: clean soft gray for family, soft teal for school */}
                               <div
-                                className={`p-3.5 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap shadow-2xs ${
+                                className={`p-3.5 rounded-2xl text-xs leading-relaxed shadow-2xs ${
                                   isFamily
                                     ? 'bg-white border border-[#E5E9F0] text-slate-900 rounded-tl-xs'
                                     : 'bg-teal-50/90 border border-[#c7ede6] text-slate-900 rounded-tr-xs'
-                                }`}
+                                } ${m.kind ? 'min-w-[180px]' : 'whitespace-pre-wrap'}`}
                               >
-                                <FormattedMessageRenderer
-                                  content={m.text}
-                                  bubbleType={isFamily ? 'received' : 'sent'}
-                                />
+                                {m.kind === 'image' && (
+                                  <img
+                                    src={mediaSrc(m)}
+                                    alt={m.filename || 'Imagem enviada'}
+                                    className="max-w-[220px] rounded-lg border border-[#c7ede6] bg-white/60"
+                                  />
+                                )}
+                                {m.kind === 'audio' && (
+                                  <audio controls src={mediaSrc(m)} className="max-w-[240px] h-9" />
+                                )}
+                                {m.kind === 'document' && (
+                                  <span className="flex items-center gap-2 bg-white border border-[#E5E9F0] rounded-lg px-2.5 py-2 w-fit">
+                                    <FileText className="w-4 h-4 text-rose-500 shrink-0" />
+                                    <span className="text-[11px] font-medium text-slate-800 break-all">
+                                      {m.filename || m.text || 'Documento'}
+                                    </span>
+                                  </span>
+                                )}
+                                {m.kind && m.text && m.kind !== 'document' && (
+                                  <p className="mt-1.5 text-[11px] text-slate-600">{m.text}</p>
+                                )}
+                                {!m.kind && (
+                                  <FormattedMessageRenderer
+                                    content={m.text}
+                                    bubbleType={isFamily ? 'received' : 'sent'}
+                                  />
+                                )}
 
                                 {/* Bubble Footer: Relative time + Delivery Check */}
                                 <div
@@ -1655,14 +1745,22 @@ export const WhatsAppSimulator: React.FC = () => {
                                         })
                                       : ''}
                                   </span>
-                                  {!isFamily && (
-                                    <span
-                                      title="Entregue via WhatsApp Oficial"
-                                      className="inline-flex"
-                                    >
-                                      <CheckCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                                    </span>
-                                  )}
+                                  {!isFamily &&
+                                    (m.delivered === false ? (
+                                      <span
+                                        title="Sai de verdade quando o WhatsApp Oficial estiver ativado"
+                                        className="inline-flex"
+                                      >
+                                        <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                      </span>
+                                    ) : (
+                                      <span
+                                        title="Entregue via WhatsApp Oficial"
+                                        className="inline-flex"
+                                      >
+                                        <CheckCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                                      </span>
+                                    ))}
                                 </div>
                               </div>
                             </div>
@@ -1749,6 +1847,36 @@ export const WhatsAppSimulator: React.FC = () => {
                     >
                       <Sparkles className="w-3.5 h-3.5 mr-1 text-teal-600" />
                       <span className="hidden sm:inline">Mensagens Prontas</span>
+                    </Button>
+
+                    <input
+                      ref={mediaInputRef}
+                      type="file"
+                      accept="image/*,audio/*,application/pdf,.doc,.docx"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        // limpa o valor para permitir reenviar o MESMO arquivo
+                        e.target.value = ''
+                        if (!file) return
+                        setSendingMedia(true)
+                        handleSendMedia(file).finally(() => setSendingMedia(false))
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      disabled={loading || sendingMedia}
+                      onClick={() => mediaInputRef.current?.click()}
+                      title="Enviar imagem, áudio, PDF ou documento"
+                      className="h-10 w-10 shrink-0 text-slate-600 hover:bg-slate-50 rounded-lg"
+                    >
+                      {sendingMedia ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Paperclip className="w-4 h-4" />
+                      )}
                     </Button>
 
                     <Input

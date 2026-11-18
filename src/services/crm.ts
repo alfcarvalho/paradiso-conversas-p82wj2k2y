@@ -1726,6 +1726,50 @@ export const whatsappOfficialService = {
     }
     return data
   },
+
+  /**
+   * Envia mídia (imagem/áudio/PDF/doc) numa conversa existente.
+   * Lê o arquivo como base64 e chama /whatsapp/send-media.
+   * SEM token da Meta configurado: o backend grava a bolha localmente e
+   * responde 200 com warning (não dá erro).
+   */
+  async sendWhatsAppMedia(
+    conversationId: string,
+    file: File,
+  ): Promise<{ ok?: boolean; delivered?: boolean; warning?: string; media_id?: string }> {
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        const result = String(reader.result || '')
+        // FileReader.readAsDataURL devolve "data:<mime>;base64,<payload>"
+        const idx = result.indexOf(',')
+        resolve(idx >= 0 ? result.slice(idx + 1) : result)
+      }
+      reader.onerror = () => reject(new Error('Não foi possível ler o arquivo'))
+      reader.readAsDataURL(file)
+    })
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/send-media`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify({
+          conversationId,
+          filename: file.name || 'arquivo',
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64,
+        }),
+      },
+    )
+    const data = await res.json()
+    if (!res.ok || data.success === false) {
+      throw new Error(data?.error || 'Falha ao enviar mídia via WhatsApp')
+    }
+    return data
+  },
 }
 
 // --- AGENT INTERNO ---
