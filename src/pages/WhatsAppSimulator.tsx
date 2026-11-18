@@ -655,7 +655,13 @@ export const WhatsAppSimulator: React.FC = () => {
     }
     setLoading(true)
     try {
-      const res = await whatsappOfficialService.sendWhatsAppMedia(selectedConv.id, file)
+      const res = await whatsappOfficialService.sendWhatsAppMedia(
+        selectedConv.id,
+        file,
+        // REMETENTE REAL: quem da secretaria enviou aparece na bolha (nada de
+        // nome fixo). O hook send-media grava sender_name no messages_history.
+        user?.name || undefined,
+      )
       if (res.warning) {
         toast({
           title: 'Mídia registrada no CRM',
@@ -724,7 +730,7 @@ export const WhatsAppSimulator: React.FC = () => {
         kind,
         mime: file.type || 'application/octet-stream',
         filename: file.name,
-        data_base64,
+        data_base64: dataBase64,
       })
       toast({
         title: 'Mídia da família registrada',
@@ -787,6 +793,9 @@ export const WhatsAppSimulator: React.FC = () => {
             name: family,
             message: text,
             team_id: team.id,
+            // REMETENTE REAL: grava quem da secretaria enviou (nada de nome
+            // fixo na bolha). O hook send-message grava sender_name.
+            sender_name: user?.name || undefined,
           })
           toast({
             title: 'Mensagem enviada',
@@ -1783,17 +1792,16 @@ export const WhatsAppSimulator: React.FC = () => {
                       messages.map((m, idx) => {
                         const isFamily = m.sender === 'family'
                         const isBot = m.sender === 'bot'
-                        const isHuman = m.sender === 'human'
-                        // Nome de quem enviou. Antes era 'Letticia (Escola)'
-                        // fixo: toda mensagem humana saía no nome dela, mesmo
-                        // quando quem digitou foi outra pessoa da secretaria.
+                        // Nome de quem enviou. PRIMEIRO o remetente gravado no
+                        // histórico (sender_name) — é a fonte da verdade: quem
+                        // da secretaria digitou. Sem isso, cai no dono da
+                        // conversa (getAttendantName). Nada de nome fixo.
                         const senderName = isFamily
                           ? selectedConv.family_name || 'Família'
                           : isBot
                             ? 'Agente IA'
-                            : getAttendantName(selectedConv) === 'Agente IA Escolar'
-                              ? user?.name || 'Secretaria'
-                              : getAttendantName(selectedConv)
+                            : (m as { sender_name?: string }).sender_name ||
+                              getAttendantName(selectedConv)
 
                         return (
                           <div
@@ -2020,8 +2028,7 @@ export const WhatsAppSimulator: React.FC = () => {
                           size="sm"
                           variant="ghost"
                           onClick={() => {
-                            if (audioDraft.url) URL.revokeObjectURL(audioDraft.url)
-                            setAudioDraft(null)
+                            // descartar: o hook libera a URL do preview e limpa o rascunho
                             resetRecording()
                           }}
                           className="text-rose-500 hover:bg-rose-50"
@@ -2061,9 +2068,7 @@ export const WhatsAppSimulator: React.FC = () => {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      disabled={
-                        loading || sendingMedia || micState === 'recording' || Boolean(audioDraft)
-                      }
+                      disabled={loading || sendingMedia || micState || Boolean(audioDraft)}
                       onClick={() => mediaInputRef.current?.click()}
                       title="Enviar imagem, áudio, PDF ou documento"
                       className="h-10 w-10 shrink-0 text-slate-600 hover:bg-slate-50 rounded-lg"
@@ -2081,25 +2086,17 @@ export const WhatsAppSimulator: React.FC = () => {
                       size="icon"
                       disabled={loading || sendingMedia || Boolean(audioDraft)}
                       onClick={() => {
-                        if (micState === 'idle') startRecording()
-                        else stopRecording()
+                        if (micState) stopRecording()
+                        else startRecording()
                       }}
-                      title={
-                        micState === 'recording'
-                          ? 'Parar gravação'
-                          : micState === 'denied'
-                            ? 'Permissão de microfone negada'
-                            : 'Gravar áudio'
-                      }
+                      title={micState ? 'Parar gravação' : 'Gravar áudio'}
                       className="h-10 w-10 shrink-0 text-slate-600 hover:bg-slate-50 rounded-lg"
                     >
-                      {micState === 'recording' ? (
+                      {micState ? (
                         <span className="flex items-center gap-1" title="Gravando...">
                           <MicOff className="w-4 h-4 text-rose-500" />
                           <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                         </span>
-                      ) : micState === 'denied' ? (
-                        <MicOff className="w-4 h-4 text-rose-500" />
                       ) : (
                         <Mic className="w-4 h-4" />
                       )}
