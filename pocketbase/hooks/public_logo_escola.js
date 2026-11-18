@@ -5,49 +5,29 @@
 // 1) POST /backend/v1/public/instalar-logo-p4x7
 //    Recebe a logo em BASE64 e grava no campo `teams.logo`.
 //    Por que base64: meu canal de escrita no projeto é texto puro e um binário
-//    atravessa corrompido. A imagem chega aqui codificada, é decodificada em
-//    memória e vira arquivo de verdade.
+//    atravessa corrompido. A imagem chega codificada, é decodificada em memória
+//    e vira arquivo de verdade.
 //    Gravar em `teams.logo` (e não num arquivo solto) faz a logo aparecer
 //    sozinha em TODOS os lugares que já leem esse campo: login, barra lateral,
-//    menu do celular e favicon. Nenhum código de exibição foi criado.
+//    menu do celular e favicon.
 //
 // 2) GET /backend/v1/public/logo-escola
 //    Devolve a logo em BYTES (nunca redirecionamento — o WhatsApp descarta a
-//    imagem do cartão quando recebe 302). É o endereço que o `og:image` usa
-//    para o cartão do link de agendamento mostrar a logo da escola.
+//    imagem do cartão quando recebe 302). É o endereço que o `og:image` usa.
 //
-// Trava da rota de instalação: cabeçalho `x-instalar-key` com a chave
-// descartável abaixo. Ela existe só para esta instalação e o arquivo é
-// neutralizado logo depois — não é segredo de cliente e não fica no sistema.
-
-const CHAVE_INSTALACAO = 'p4x7-instalar-logo-2026'
-
-/** Decodificador base64 (o runtime de hooks não expõe atob). */
-function decodificaBase64(texto) {
-  const tabela = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-  const limpo = ('' + texto).replace(/[^A-Za-z0-9+/]/g, '')
-  const bytes = []
-  let buffer = 0
-  let bits = 0
-  for (let i = 0; i < limpo.length; i++) {
-    const valor = tabela.indexOf(limpo[i])
-    if (valor < 0) continue
-    buffer = (buffer << 6) | valor
-    bits += 6
-    if (bits >= 8) {
-      bits -= 8
-      bytes.push((buffer >> bits) & 0xff)
-    }
-  }
-  return new Uint8Array(bytes)
-}
-
-const TIME = '3oa9s5vp8qv4wsu'
+// IMPORTANTE — ESCOPO DO JSVM: o PocketBase executa cada callback num pool de
+// VM separado, então função ou constante declarada fora do callback NÃO existe
+// em tempo de execução (ReferenceError). Todo o código fica INLINE dentro de
+// cada callback, mesmo que repetido.
+//
+// Trava da instalação: cabeçalho `x-instalar-key`. Chave descartável, existe só
+// para esta instalação; o arquivo é neutralizado logo depois.
 
 // -------------------------------------------------------------- INSTALAÇÃO
 routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
+  const CHAVE = 'p4x7-instalar-logo-2026'
   const recebida = e.request.header.get('x-instalar-key') || ''
-  if (recebida !== CHAVE_INSTALACAO) {
+  if (recebida !== CHAVE) {
     return e.json(401, { ok: false, erro: 'nao autorizado' })
   }
 
@@ -60,28 +40,45 @@ routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
       return e.json(400, { ok: false, erro: 'b64 ausente ou curto (' + b64.length + ')' })
     }
 
-    const bytes = decodificaBase64(b64)
-    if (bytes.length < 1000) {
-      return e.json(400, { ok: false, erro: 'decodificou pouco: ' + bytes.length })
+    // Decodificador base64 inline (o runtime de hooks não expõe atob).
+    const tabela = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    const limpo = b64.replace(/[^A-Za-z0-9+/]/g, '')
+    const bytes = []
+    let buffer = 0
+    let bits = 0
+    for (let i = 0; i < limpo.length; i++) {
+      const valor = tabela.indexOf(limpo[i])
+      if (valor < 0) continue
+      buffer = (buffer << 6) | valor
+      bits += 6
+      if (bits >= 8) {
+        bits -= 8
+        bytes.push((buffer >> bits) & 0xff)
+      }
+    }
+    const dados = new Uint8Array(bytes)
+
+    if (dados.length < 1000) {
+      return e.json(400, { ok: false, erro: 'decodificou pouco: ' + dados.length })
     }
 
     // Confere a assinatura do arquivo para não gravar lixo no lugar da logo.
     let formato = 'desconhecido'
-    if (bytes[0] === 0xff && bytes[1] === 0xd8) formato = 'jpeg'
-    else if (bytes[0] === 0x89 && bytes[1] === 0x50) formato = 'png'
-    else if (bytes[0] === 0x3c) formato = 'svg'
+    if (dados[0] === 0xff && dados[1] === 0xd8) formato = 'jpeg'
+    else if (dados[0] === 0x89 && dados[1] === 0x50) formato = 'png'
+    else if (dados[0] === 0x3c) formato = 'svg'
 
-    const time = $app.findRecordById('teams', TIME)
-    time.set('logo', $filesystem.fileFromBytes(bytes, nome))
+    const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
+    time.set('logo', $filesystem.fileFromBytes(dados, nome))
     $app.save(time)
 
-    const conferido = $app.findRecordById('teams', TIME).getString('logo')
-    console.log('instalar-logo: ' + conferido + ' (' + bytes.length + ' bytes, ' + formato + ')')
+    const conferido = $app.findRecordById('teams', '3oa9s5vp8qv4wsu').getString('logo')
+    console.log('instalar-logo: ' + conferido + ' (' + dados.length + ' bytes, ' + formato + ')')
 
     return e.json(200, {
       ok: true,
       nome_no_banco: conferido,
-      bytes: bytes.length,
+      bytes: dados.length,
       formato: formato,
     })
   } catch (err) {
@@ -95,7 +92,7 @@ routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
 routerAdd('GET', '/backend/v1/public/logo-escola', (e) => {
   // 1º: a logo que a escola enviou
   try {
-    const time = $app.findRecordById('teams', TIME)
+    const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
     const nomeLogo = time.getString('logo') || ''
     if (nomeLogo) {
       const arquivo = $os.open('teams/' + time.id + '/' + nomeLogo)
