@@ -251,11 +251,14 @@ export const Layout: React.FC = () => {
       description: 'Etapas da matrícula, do primeiro contato ao fechamento',
     },
     {
-      to: '/dashboard',
+      // Aponta para a seção com abas (números, relatórios e famílias
+      // fundadoras), e não só para o painel de números. Assim o clique no rail
+      // abre o assunto inteiro.
+      to: '/visao-geral',
       label: 'Visão geral',
       icon: LayoutDashboard,
       visible: canViewDirection,
-      description: 'Números da escola num só lugar',
+      description: 'Números, relatórios e famílias fundadoras',
     },
   ]
 
@@ -376,13 +379,6 @@ export const Layout: React.FC = () => {
       icon: BarChart3,
       visible: canViewDirection,
       items: [
-        {
-          to: '/visao-geral?aba=numeros',
-          label: 'Visão geral',
-          icon: LayoutDashboard,
-          visible: canViewDirection,
-          description: 'Números, relatórios e famílias fundadoras',
-        },
         {
           to: '/atendimento-automatico?aba=agentes',
           label: 'Atendimento automático',

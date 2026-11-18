@@ -1,17 +1,9 @@
 // LOGO E IDENTIDADE DA ESCOLA (18/11/2026).
 //
-// TRÊS ROTAS AQUI
-// ---------------
-// 1) POST /backend/v1/public/instalar-logo-p4x7
-//    Recebe a logo em BASE64 e grava no campo `teams.logo`.
-//    Por que base64: meu canal de escrita no projeto é texto puro e um binário
-//    atravessa corrompido. A imagem chega codificada, é decodificada em memória
-//    e vira arquivo de verdade.
-//    Gravar em `teams.logo` faz a logo aparecer em TODOS os lugares que já leem
-//    esse campo (barra lateral, menu do celular, favicon) sem código novo.
+// DUAS ROTAS — ambas de LEITURA, nada de escrita.
 //
-// 2) GET /backend/v1/public/logo-escola
-//    Devolve os BYTES da logo, para o cartão do link no WhatsApp.
+// 1) GET /backend/v1/public/logo-escola
+//    Devolve os BYTES da logo da escola, para o cartão do link no WhatsApp.
 //    Por que não devolver um redirecionamento: o rastreador que monta o cartão
 //    NÃO segue redirecionamento ao buscar a imagem — ele descarta. Então a
 //    imagem é buscada e repassada aqui.
@@ -19,80 +11,21 @@
 //    contexto (comprovado no log: "no Host in request URL"). O endereço do
 //    backend deste projeto é fixo e não é segredo.
 //
-// 3) GET /backend/v1/public/escola
+// 2) GET /backend/v1/public/escola
 //    Nome e logo da escola SEM sessão.
-//    Por que: a tela de login roda antes de qualquer autenticação, então ela
-//    não tem como ler `teams` (a regra da coleção exige vínculo). Sem esta
-//    rota, a tela de entrada mostrava a marca genérica do sistema em vez da
-//    logo da escola. Nome e logo são material de divulgação, não dado de
-//    família — podem ser públicos.
+//    Por que: a tela de login roda antes de qualquer autenticação, então não
+//    tem como ler `teams` (a regra da coleção exige vínculo). Sem esta rota, a
+//    tela de entrada mostrava a marca genérica do sistema em vez da logo da
+//    escola. Nome e logo são material de divulgação, não dado de família.
+//
+// A INSTALAÇÃO DA LOGO FOI DESLIGADA em 18/11/2026: a logo oficial já está
+// gravada em `teams.logo` (arquivo `logo_paradiso_upabsqg0u9.png`) e trocá-la
+// agora é pela tela de Configurações, que exige sessão de admin. Não fica
+// caminho público de escrita na identidade da escola.
 //
 // IMPORTANTE — ESCOPO DO JSVM: o PocketBase executa cada callback num pool de
 // VM separado, então função ou constante declarada fora do callback NÃO existe
 // em tempo de execução (ReferenceError). Todo o código fica INLINE.
-
-// -------------------------------------------------------------- INSTALAÇÃO
-routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
-  const CHAVE = 'p4x7-instalar-logo-2026'
-  if ((e.request.header.get('x-instalar-key') || '') !== CHAVE) {
-    return e.json(401, { ok: false, erro: 'nao autorizado' })
-  }
-
-  try {
-    const body = e.requestInfo().body || {}
-    const b64 = '' + (body.b64 || '')
-    const nome = '' + (body.nome || 'logo.png')
-
-    if (b64.length < 1000) {
-      return e.json(400, { ok: false, erro: 'b64 ausente ou curto (' + b64.length + ')' })
-    }
-
-    // Decodificador base64 inline (o runtime de hooks não expõe atob).
-    const tabela = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-    const limpo = b64.replace(/[^A-Za-z0-9+/]/g, '')
-    const bytes = []
-    let buffer = 0
-    let bits = 0
-    for (let i = 0; i < limpo.length; i++) {
-      const valor = tabela.indexOf(limpo[i])
-      if (valor < 0) continue
-      buffer = (buffer << 6) | valor
-      bits += 6
-      if (bits >= 8) {
-        bits -= 8
-        bytes.push((buffer >> bits) & 0xff)
-      }
-    }
-    const dados = new Uint8Array(bytes)
-
-    if (dados.length < 1000) {
-      return e.json(400, { ok: false, erro: 'decodificou pouco: ' + dados.length })
-    }
-
-    // Confere a assinatura do arquivo para não gravar lixo no lugar da logo.
-    let formato = 'desconhecido'
-    if (dados[0] === 0xff && dados[1] === 0xd8) formato = 'jpeg'
-    else if (dados[0] === 0x89 && dados[1] === 0x50) formato = 'png'
-    else if (dados[0] === 0x3c) formato = 'svg'
-
-    const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
-    time.set('logo', $filesystem.fileFromBytes(dados, nome))
-    $app.save(time)
-
-    const conferido = $app.findRecordById('teams', '3oa9s5vp8qv4wsu').getString('logo')
-    console.log('instalar-logo: ' + conferido + ' (' + dados.length + ' bytes, ' + formato + ')')
-
-    return e.json(200, {
-      ok: true,
-      nome_no_banco: conferido,
-      bytes: dados.length,
-      formato: formato,
-    })
-  } catch (err) {
-    console.log('instalar-logo erro: ' + err.message)
-    return e.json(500, { ok: false, erro: err.message })
-  }
-})
 
 // -------------------------------------------------------------- LOGO (bytes)
 routerAdd('GET', '/backend/v1/public/logo-escola', (e) => {

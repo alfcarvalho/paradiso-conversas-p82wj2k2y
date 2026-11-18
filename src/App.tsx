@@ -85,7 +85,9 @@ function AreaGuard({
 function HomeRedirect() {
   const { canViewConversations, canViewCRM, canViewDirection, canViewMarketing } = useAuth()
 
-  if (canViewDirection) return <Navigate to="/dashboard" replace />
+  // Direção cai na seção com abas (números, relatórios e fundadoras), não no
+  // painel sozinho — é o mesmo lugar, com tudo à mão.
+  if (canViewDirection) return <Navigate to="/visao-geral" replace />
   if (canViewConversations) return <Navigate to="/whatsapp" replace />
   if (canViewCRM) return <Navigate to="/pipeline" replace />
   if (canViewMarketing) return <Navigate to="/marketing" replace />

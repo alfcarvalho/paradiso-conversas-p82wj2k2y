@@ -1,8 +1,8 @@
 // ARQUIVO NEUTRALIZADO — nenhuma rota registrada aqui.
 //
-// Esta era a primeira versão da rota de instalação da logo (18/11/2026). Ela
-// foi substituída por `public_logo_escola.js`, que faz a instalação E a
-// entrega da imagem do cartão no mesmo arquivo.
+// Instalação da logo (18/11/2026). Cumpriu o papel: gravou a logo oficial no
+// campo `teams.logo`. A rota ficou com chave fixa no código e não deve
+// permanecer pública — a logo já está gravada e a escola pode trocá-la pela
+// tela de Configurações, que exige sessão de admin.
 //
-// Manter as duas registrando o mesmo caminho causaria conflito de rota, por
-// isso este arquivo não registra nada. Pode ser apagado num deploy futuro.
+// Sem `routerAdd`, a rota não existe. Pode ser apagado num deploy futuro.
