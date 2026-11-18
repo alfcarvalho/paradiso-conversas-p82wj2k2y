@@ -139,6 +139,63 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       'Desculpe, não consegui te responder agora. Já pedi para a secretaria continuar o atendimento 💛'
     let allowedKbIds = null
 
+    // -------------------------------------------------------------------
+    // QUEM ESTÁ ESCREVENDO: família já matriculada ou interessado novo?
+    //
+    // Pedido do Alfredo (18/11/2026): família matriculada precisa de outro
+    // atendimento — não do roteiro de captação. O bot de captação apresenta a
+    // escola e convida para visita, o que é constrangedor para quem já paga, e
+    // ainda criava um negócio no funil (147 casos medidos em 18/11).
+    //
+    // O reconhecimento é por TELEFONE contra o cadastro de alunos ativos
+    // (`mother_phone` / `father_phone`). Compara os 8 últimos dígitos porque o
+    // mesmo celular aparece na base com e sem o nono dígito.
+    //
+    // Nasce DESLIGADO (teams.familia_bot_enabled): ligar muda o atendimento de
+    // centenas de famílias de uma vez, e isso é decisão do dono da escola.
+    // -------------------------------------------------------------------
+    let familiaMatriculada = false
+    let familiaAluno = ''
+    let familiaSecretaria = ''
+    let familiaBotLigado = false
+
+    try {
+      const tCfg = $app.findRecordById('teams', teamId)
+      familiaBotLigado = tCfg.getBool('familia_bot_enabled') === true
+      familiaSecretaria = (tCfg.getString('familia_secretaria_whatsapp') || '').trim()
+    } catch (_) {}
+
+    if (familiaBotLigado) {
+      try {
+        const chaveTel = ('' + phoneNumber).replace(/\D/g, '')
+        const chave8 = chaveTel.length > 8 ? chaveTel.slice(-8) : chaveTel
+        const alunos = $app.findRecordsByFilter(
+          'students',
+          'team = {:t} && status = "ativo"',
+          '',
+          5000,
+          0,
+          { t: teamId },
+        )
+        for (let i = 0; i < alunos.length; i++) {
+          const mae = (alunos[i].getString('mother_phone') || '').replace(/\D/g, '')
+          const pai = (alunos[i].getString('father_phone') || '').replace(/\D/g, '')
+          const bateMae = mae.length >= 8 && mae.slice(-8) === chave8
+          const batePai = pai.length >= 8 && pai.slice(-8) === chave8
+          if (!bateMae && !batePai) continue
+          familiaMatriculada = true
+          // ATENÇÃO: o campo é `full_name` (não `name`). Com o nome errado a
+          // detecção lia vazio e o bot de família nunca era acionado.
+          familiaAluno = alunos[i].getString('full_name') || ''
+          break
+        }
+      } catch (errFam) {
+        // Falha ao consultar não pode derrubar o atendimento: segue no bot de
+        // captação, que é o comportamento antigo.
+        console.log('bot familia: consulta falhou: ' + errFam.message)
+      }
+    }
+
     try {
       const agents = $app.findRecordsByFilter(
         'ai_agents',
@@ -185,7 +242,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         let content = (rec.getString('content') || '').trim()
         if (!content) continue
 
+        // Seções que NÃO entram neste prompt:
+        // - handoff_rules: regra interna, não é conhecimento.
+        // - familia_escola: conteúdo do bot de FAMÍLIA MATRICULADA (cantata,
+        //   calendário 2027, rotina). Se entrasse aqui, o bot de captação
+        //   passaria a falar de cantata para quem ainda nem conhece a escola.
         if (section === 'handoff_rules') continue
+        if (section === 'familia_escola') continue
 
         try {
           const items = $app.findRecordsByFilter(
@@ -941,50 +1004,98 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
           '\n- Se ela só disse "oi", responda no mesmo nível: cumprimente, diga que fica à disposição e pergunte como pode chamá-la.'
         : ''
 
-      const systemPrompt =
-        agentPurpose +
+      // -------------------------------------------------------------------
+      // PROMPT DO BOT DE FAMÍLIA MATRICULADA
+      //
+      // Roteiro completamente diferente do de captação: nada de apresentar a
+      // escola, nada de vídeo, nada de convite para visita. A família já é da
+      // casa — o que ela precisa é de resposta de rotina e, quando o assunto
+      // exigir uma pessoa, da secretaria.
+      // -------------------------------------------------------------------
+      const promptFamilia =
+        'Você atende o WhatsApp da secretaria da ' +
+        teamName +
+        ', falando com família que JÁ TEM ALUNO MATRICULADO na escola.' +
         '\n\n' +
-        'REGRAS OBRIGATÓRIAS DE FORMATO:\n' +
-        '- Responda em português do Brasil, no máximo 4 linhas.\n' +
-        '- RESPONDA à pergunta da família usando a base de conhecimento acima: mandar só o link de agendamento NUNCA é resposta.\n' +
-        '- Escreva como gente conversando no WhatsApp: frases curtas, diretas, sem "prezado", sem "venho por meio desta", sem lista de tópicos na maioria das mensagens.\n' +
-        '- Todo link vem no fim, precedido de texto, chamando a página de agendamento de "' +
-        NOME_AGENDA +
-        '" — nunca a URL crua.\n' +
-        '- Uma única pergunta ao final, e só se fizer sentido.\n' +
-        '- Sem markdown com asteriscos duplos. Para negrito use *texto*.\n' +
-        '- Não se apresente como IA. Você atende pela secretaria.\n' +
-        '- Nunca invente valores, datas ou condições. Use só o que está na base abaixo.\n' +
-        // ANTES: "Se a informação não estiver na base, diga que vai confirmar com
-        // a secretaria." Essa instrução parecia prudente e produzia o defeito
-        // mais caro do atendimento: 7 de 78 respostas empurraram a família para
-        // a secretaria ("vou confirmar e te retorno"), a pessoa ficava esperando,
-        // ninguém voltava, e ela concluía que a escola não a queria.
-        //
-        // A regra nova não proíbe passar para humano — proíbe PROMETER retorno
-        // que o atendimento não controla. E manda resolver com o que se sabe.
-        '- Se a resposta NAO estiver na base, NAO prometa retorno ("vou confirmar e te aviso", "vou verificar com a secretaria"). ' +
-        'Em vez disso: (1) ofereça o que voce sabe sobre o assunto; (2) diga que a secretaria confirma esse ponto na visita; (3) termine convidando para a visita ou pedindo o dado que falta. ' +
-        'Promessa de retorno sem data e o que mais faz a familia desistir.\n' +
-        // A conversa tem UM objetivo declarado, mas a instrução antiga dizia só
-        // "levar a agendar" — e a IA, para cumprir, empurrava o link em toda
-        // mensagem, inclusive na primeira, antes de saber o nome da criança.
-        // A meta continua a mesma; o que muda é que ela é alcançada em etapas.
-        '- Objetivo da conversa: levar a família a agendar uma visita, em etapas — primeiro entender quem é a criança, depois apresentar o que faz sentido para ela, e só então convidar para a visita.\n' +
-        '- NUNCA invente links. O único link de video permitido é ' +
-        VIDEO_URL +
-        ' e o de agendamento é ' +
-        VISITA_URL +
-        '. Qualquer outro link e proibido.\n' +
-        '- NUNCA diga que o video foi enviado se voce nao colou o link dele nesta mensagem.\n' +
-        '- ' +
-        regraFundadora +
-        '\n' +
-        '- ' +
-        linkVideo +
-        '\n' +
-        (greeting ? '- ' + greeting + '\n' : '') +
-        regraPrimeiroContato
+        'REGRA QUE VALE MAIS QUE TODAS: esta família já é da casa. NUNCA apresente a escola,' +
+        ' NUNCA ofereça vídeo, NUNCA convide para visita e NUNCA fale de matrícula ou preço de mensalidade.' +
+        '\n\n' +
+        'COMO COMEÇAR' +
+        '\n- Se for a primeira mensagem da conversa, cumprimente pelo nome e pergunte em que você pode ajudar.' +
+        '\n- Se a pessoa já disse o que quer, responda direto o que ela perguntou.' +
+        '\n- Sempre ofereça a opção de falar com a secretaria, em uma frase curta.' +
+        (familiaAluno
+          ? '\n- O aluno desta família no cadastro é ' +
+            familiaAluno +
+            '. Use o nome apenas se fizer sentido na conversa.'
+          : '') +
+        '\n\n' +
+        'REGRAS OBRIGATÓRIAS DE FORMATO' +
+        '\n- Português do Brasil, no máximo 4 linhas, tom de conversa no WhatsApp.' +
+        '\n- Sem "prezado", sem lista de tópicos, sem markdown com asteriscos duplos.' +
+        '\n- Uma única pergunta ao final, e só se fizer sentido.' +
+        '\n- Não se apresente como IA: você atende pela secretaria.' +
+        '\n\n' +
+        'NUNCA INVENTE DATA, HORÁRIO OU PREÇO' +
+        '\n- Use apenas o que estiver na base de conhecimento abaixo.' +
+        '\n- Se a informação não estiver lá, diga que a secretaria confirma esse ponto — sem prometer prazo de retorno.' +
+        '\n- Calendário 2027, cantata e ingressos: se as datas não estiverem na base, NÃO invente. Diga que a secretaria envia.' +
+        '\n- Ingressos da cantata são vendidos pela AgendaEdu: informe isso, e não tente vender nem reservar por aqui.' +
+        '\n\n' +
+        'QUANDO PASSAR PARA A SECRETARIA' +
+        '\nAssuntos que precisam de uma pessoa: boleto e pagamento, rematrícula, vaga de irmão,' +
+        ' ocorrência ou saúde do aluno, documento, reclamação. Diga que a secretaria continua por aqui e encerre sem prometer horário.' +
+        (familiaSecretaria
+          ? '\nSe a família pedir um telefone, informe que a secretaria atende também pelo ' +
+            familiaSecretaria +
+            '.'
+          : '')
+
+      const systemPrompt = familiaMatriculada
+        ? promptFamilia + '\n\nBASE DE CONHECIMENTO:\n' + kbText
+        : agentPurpose +
+          '\n\n' +
+          'REGRAS OBRIGATÓRIAS DE FORMATO:\n' +
+          '- Responda em português do Brasil, no máximo 4 linhas.\n' +
+          '- RESPONDA à pergunta da família usando a base de conhecimento acima: mandar só o link de agendamento NUNCA é resposta.\n' +
+          '- Escreva como gente conversando no WhatsApp: frases curtas, diretas, sem "prezado", sem "venho por meio desta", sem lista de tópicos na maioria das mensagens.\n' +
+          '- Todo link vem no fim, precedido de texto, chamando a página de agendamento de "' +
+          NOME_AGENDA +
+          '" — nunca a URL crua.\n' +
+          '- Uma única pergunta ao final, e só se fizer sentido.\n' +
+          '- Sem markdown com asteriscos duplos. Para negrito use *texto*.\n' +
+          '- Não se apresente como IA. Você atende pela secretaria.\n' +
+          '- Nunca invente valores, datas ou condições. Use só o que está na base abaixo.\n' +
+          // ANTES: "Se a informação não estiver na base, diga que vai confirmar com
+          // a secretaria." Essa instrução parecia prudente e produzia o defeito
+          // mais caro do atendimento: 7 de 78 respostas empurraram a família para
+          // a secretaria ("vou confirmar e te retorno"), a pessoa ficava esperando,
+          // ninguém voltava, e ela concluía que a escola não a queria.
+          //
+          // A regra nova não proíbe passar para humano — proíbe PROMETER retorno
+          // que o atendimento não controla. E manda resolver com o que se sabe.
+          '- Se a resposta NAO estiver na base, NAO prometa retorno ("vou confirmar e te aviso", "vou verificar com a secretaria"). ' +
+          'Em vez disso: (1) ofereça o que voce sabe sobre o assunto; (2) diga que a secretaria confirma esse ponto na visita; (3) termine convidando para a visita ou pedindo o dado que falta. ' +
+          'Promessa de retorno sem data e o que mais faz a familia desistir.\n' +
+          // A conversa tem UM objetivo declarado, mas a instrução antiga dizia só
+          // "levar a agendar" — e a IA, para cumprir, empurrava o link em toda
+          // mensagem, inclusive na primeira, antes de saber o nome da criança.
+          // A meta continua a mesma; o que muda é que ela é alcançada em etapas.
+          '- Objetivo da conversa: levar a família a agendar uma visita, em etapas — primeiro entender quem é a criança, depois apresentar o que faz sentido para ela, e só então convidar para a visita.\n' +
+          '- NUNCA invente links. O único link de video permitido é ' +
+          VIDEO_URL +
+          ' e o de agendamento é ' +
+          VISITA_URL +
+          '. Qualquer outro link e proibido.\n' +
+          '- NUNCA diga que o video foi enviado se voce nao colou o link dele nesta mensagem.\n' +
+          '- ' +
+          regraFundadora +
+          '\n' +
+          '- ' +
+          linkVideo +
+          '\n' +
+          (greeting ? '- ' + greeting + '\n' : '') +
+          regraPrimeiroContato
 
       // Estado da jornada, para a IA saber de onde retomar
       let estadoJornada =
@@ -1974,7 +2085,24 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // -------------------------------------------------------------------
     // 6. Lead: cria se não existir, atualiza o relógio se existir
     // -------------------------------------------------------------------
-    if (!deal) {
+    // -------------------------------------------------------------------
+    // FAMÍLIA JÁ MATRICULADA NÃO VIRA NEGÓCIO NO FUNIL.
+    //
+    // O funil existe para transformar desconhecido em matrícula. Criar um
+    // negócio "Contato Inicial" para pai de aluno é dado falso: medimos 147
+    // famílias nessa situação em 18/11/2026, e todas precisaram ser arquivadas
+    // à mão. Este corte impede que o problema volte.
+    //
+    // A conversa continua sendo registrada e a família é atendida — só não
+    // entra no funil de captação.
+    // -------------------------------------------------------------------
+    if (!deal && familiaMatriculada) {
+      console.log(
+        'bot familia: familia ja matriculada atendida sem criar negocio (' +
+          (familiaAluno || 'aluno nao identificado') +
+          ')',
+      )
+    } else if (!deal) {
       try {
         let stageId = ''
         try {

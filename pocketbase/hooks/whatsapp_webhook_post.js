@@ -345,6 +345,65 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             textoLimpo = text
           }
 
+          // SEM CÓDIGO: reconhecer pela FRASE do link do anúncio
+          //
+          // O anúncio que já está no ar usa:
+          //   wa.me/556131999680?text=Olá! Vim pelo anúncio e quero conhecer a
+          //   Escola Paradiso.
+          // O texto pré-preenchido não tem código nenhum, então o lead entrava
+          // como "outro". Aqui a frase é reconhecida como origem de anúncio.
+          //
+          // Não é tão preciso quanto um código (não diz DE QUAL anúncio veio),
+          // mas responde à pergunta que importa — "esse lead veio de anúncio?" —
+          // e funciona para o que já está publicado, sem precisar reeditar
+          // nada no gerenciador da Meta.
+          //
+          // A marca é gravada em `ad_ref` como "LINK-ANUNCIO" para não ser
+          // confundida com código de peça específica.
+          if (!adInfo && !codigoAnuncio) {
+            const tMin = ('' + textoLimpo).toLowerCase()
+
+            // Cada anúncio no ar tem a SUA frase pré-preenchida. Reconhecer a
+            // frase é o que permite separar as peças sem editar nada na Meta.
+            //
+            // Links confirmados pelo Alfredo em 18/11/2026:
+            //   Berçário   "...Tenho um bebê e quero conhecer a turma do
+            //              Berçário da Escola Paradiso."
+            //   Escola     "...Vim pelo anúncio e quero conhecer a Escola
+            //              Paradiso."
+            //
+            // A ordem importa: a frase do Berçário também contém "quero
+            // conhecer", então ela é testada primeiro.
+            let refFrase = ''
+            if (tMin.indexOf('berçário') !== -1 || tMin.indexOf('bercario') !== -1) {
+              refFrase = 'LINK-BERCARIO'
+            } else if (tMin.indexOf('conhecer a escola') !== -1) {
+              refFrase = 'LINK-ESCOLA'
+            } else if (
+              tMin.indexOf('vim pelo anúncio') !== -1 ||
+              tMin.indexOf('vim pelo anuncio') !== -1 ||
+              tMin.indexOf('vi o anúncio') !== -1 ||
+              tMin.indexOf('vi o anuncio') !== -1 ||
+              tMin.indexOf('vim através do anúncio') !== -1 ||
+              tMin.indexOf('vim pelo instagram') !== -1 ||
+              tMin.indexOf('vim do anúncio') !== -1
+            ) {
+              refFrase = 'LINK-ANUNCIO'
+            }
+
+            if (refFrase) {
+              adInfo = {
+                ad_id: '',
+                ad_headline: '',
+                ad_source_url: '',
+                ad_body: '',
+                ctwa_clid: '',
+                source_type: 'frase_do_link',
+                ref: refFrase,
+              }
+            }
+          }
+
           // Sem `referral` da Meta, mas com código no link: é anúncio.
           // `ad_id` fica vazio de propósito — o código é a chave, e inventar
           // um id numérico faria relatório apontar para anúncio inexistente.
