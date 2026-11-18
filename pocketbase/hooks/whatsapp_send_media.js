@@ -461,6 +461,40 @@ routerAdd(
         })
       }
 
+      // ===================================================================
+      // CORPO MULTIPART EM BYTES — A CAUSA REAL DO "NÃO CHEGA"
+      // (18/11/2026, provada pelo aviso de entrega da Meta)
+      //
+      // O envio voltava HTTP 200 com media id, mas a Meta recusava DEPOIS, no
+      // processamento assíncrono, com o erro 131053:
+      //
+      //   "Audio file uploaded with mimetype as audio/ogg; codecs=opus,
+      //    however on processing it is of type application/octet-stream."
+      //
+      // application/octet-stream = o arquivo chegou como bytes sem sentido, ou
+      // seja, CORROMPIDO. A causa: o corpo era montado como STRING de
+      // JavaScript. Byte acima de 127, dentro de uma string, é serializado em
+      // UTF-8 como DOIS bytes — e o arquivo do outro lado vira lixo. Isso
+      // valia para imagem, áudio e PDF: nenhum anexo jamais chegou.
+      //
+      // Correção: o corpo é montado num Uint8Array, posição por posição. O
+      // cabeçalho (texto) entra codificado em UTF-8 e o arquivo entra cru.
+      // Assim o que a Meta recebe é exatamente o arquivo original.
+      // ===================================================================
+      const utf8 = (txt) => {
+        const b = []
+        for (let i = 0; i < txt.length; i++) {
+          let c = txt.charCodeAt(i)
+          if (c < 0x80) b.push(c)
+          else if (c < 0x800) {
+            b.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f))
+          } else {
+            b.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f))
+          }
+        }
+        return b
+      }
+
       const pre =
         '--' +
         boundary +
@@ -475,7 +509,15 @@ routerAdd(
         '\r\nContent-Disposition: form-data; name="messaging_product"\r\n\r\nwhatsapp\r\n--' +
         boundary +
         '--\r\n'
-      const multipartBody = pre + binStr + pos
+
+      const bytesPre = utf8(pre)
+      const bytesPos = utf8(pos)
+      const total = bytesPre.length + binStr.length + bytesPos.length
+      const corpoBytes = new Uint8Array(total)
+      let p = 0
+      for (let i = 0; i < bytesPre.length; i++) corpoBytes[p++] = bytesPre[i]
+      for (let i = 0; i < binStr.length; i++) corpoBytes[p++] = binStr.charCodeAt(i) & 0xff
+      for (let i = 0; i < bytesPos.length; i++) corpoBytes[p++] = bytesPos[i]
 
       let uploadRes = null
       try {
@@ -486,7 +528,7 @@ routerAdd(
             Authorization: 'Bearer ' + token,
             'Content-Type': 'multipart/form-data; boundary=' + boundary,
           },
-          body: multipartBody,
+          body: corpoBytes,
           timeout: 60,
         })
       } catch (errUp) {
