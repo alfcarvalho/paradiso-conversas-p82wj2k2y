@@ -28,6 +28,75 @@
 
 cronAdd('automation_followups', '0 * * * *', () => {
   try {
+    // LEITURA TOLERANTE DO HISTÓRICO (18/11/2026)
+    //
+    // O campo json `messages_history` chega ao hook como BYTES (lista de
+    // números). `JSON.parse(JSON.stringify(raw))` com bytes devolve o próprio
+    // array de números — empurrar mensagem nisso e gravar de volta achatava o
+    // histórico verdadeiro em bytes e empilhava bolhas repetidas (Família Voar,
+    // Kênia, Souto e Sebastiana, message_count travado em 60).
+    // (Dentro do callback: o JSVM do PocketBase não expõe declarações
+    // top-level aos callbacks de cron.)
+    const decodificarBytesCron = (h) => {
+      let s = ''
+      for (let i = 0; i < h.length; i++) {
+        const b = h[i]
+        if (b < 0x80) s += String.fromCharCode(b)
+        else if (b >= 0xc0 && b < 0xe0 && i + 1 < h.length) {
+          s += String.fromCharCode(((b & 0x1f) << 6) | (h[i + 1] & 0x3f))
+          i += 1
+        } else if (b >= 0xe0 && b < 0xf0 && i + 2 < h.length) {
+          s += String.fromCharCode(
+            ((b & 0x0f) << 12) | ((h[i + 1] & 0x3f) << 6) | (h[i + 2] & 0x3f),
+          )
+          i += 2
+        } else if (b >= 0xf0 && i + 3 < h.length) {
+          const cp =
+            ((b & 0x07) << 18) |
+            ((h[i + 1] & 0x3f) << 12) |
+            ((h[i + 2] & 0x3f) << 6) |
+            (h[i + 3] & 0x3f)
+          const c2 = cp - 0x10000
+          s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+          i += 3
+        } else i += 1
+      }
+      return s
+    }
+    const lerHistCron = (bruto) => {
+      let valor = bruto
+      for (let tent = 0; tent < 4; tent++) {
+        if (typeof valor === 'string') {
+          try {
+            valor = JSON.parse(valor)
+            continue
+          } catch (_) {
+            return []
+          }
+        }
+        if (Array.isArray(valor)) {
+          let soNumeros = valor.length > 0
+          for (let i = 0; i < valor.length; i++) {
+            if (typeof valor[i] !== 'number') {
+              soNumeros = false
+              break
+            }
+          }
+          if (soNumeros) {
+            try {
+              valor = JSON.parse(decodificarBytesCron(valor))
+              continue
+            } catch (_) {
+              return []
+            }
+          }
+          return valor
+        }
+        return []
+      }
+      return []
+    }
+
     const teams = $app.findRecordsByFilter('teams', 'automations_enabled = true', '', 50, 0)
     const now = new Date()
 
@@ -419,12 +488,14 @@ cronAdd('automation_followups', '0 * * * *', () => {
                 const tel = (convs[c].getString('phone_number') || '').replace(/\D/g, '')
                 const chaveTel = tel.length > 9 ? tel.slice(-9) : tel
                 if (chaveTel && chaveTel === chave) {
+                  // LEITURA TOLERANTE (corrigido 18/11/2026): o campo json chega
+                  // como BYTES; `JSON.parse(JSON.stringify(raw))` devolvia o
+                  // array de números e gravava de volta — era o que corrompia
+                  // o histórico (Família Voar/Kênia/Souto/Sebastiana com 60).
                   let hist = []
                   try {
                     const raw = convs[c].get('messages_history')
-                    if (raw)
-                      hist =
-                        typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))
+                    if (raw) hist = lerHistCron(raw)
                   } catch (_) {
                     hist = []
                   }

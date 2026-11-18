@@ -40,6 +40,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { AnimatedCounter } from '@/components/AnimatedCounter'
+import { OrigemConversasCard } from '@/components/OrigemConversasCard'
 
 export const Dashboard: React.FC = () => {
   const { team } = useAuth()
@@ -402,8 +403,13 @@ export const Dashboard: React.FC = () => {
 
       {/* DETALHES DE CAPTAÇÃO: ORIGEM DOS LEADS & TAREFAS */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Origem das conversas de WhatsApp (anúncio vs. orgânico) */}
+        <div className="lg:col-span-4">
+          <OrigemConversasCard />
+        </div>
+
         {/* Origem que mais gera matrículas */}
-        <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
@@ -448,7 +454,7 @@ export const Dashboard: React.FC = () => {
         </div>
 
         {/* Follow-ups e Atividades Pendentes */}
-        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+        <div className="lg:col-span-3 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
