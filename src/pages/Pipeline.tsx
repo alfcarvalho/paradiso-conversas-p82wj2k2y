@@ -33,6 +33,8 @@ export const Pipeline: React.FC = () => {
   const [filterGrade, setFilterGrade] = useState<string>('all')
   const [filterShift, setFilterShift] = useState<string>('all')
   const [filterType, setFilterType] = useState<string>('all')
+  const [filterOrigin, setFilterOrigin] = useState<string>('all')
+  const [filterPeriod, setFilterPeriod] = useState<string>('all')
   // Ver a lista de arquivados em vez do quadro de captação.
   const [showArchived, setShowArchived] = useState(false)
 
@@ -164,6 +166,22 @@ export const Pipeline: React.FC = () => {
       if (filterType === 'nova_matricula' && isRemat) return false
     }
 
+    // Origem: anúncio (campos de atribuição da Meta preenchidos) vs. orgânico.
+    // Mesmo critério do OrigemConversasCard: ad_id/ad_headline/ad_ref/ctwa_clid.
+    if (filterOrigin !== 'all') {
+      const veioDeAnuncio = Boolean(deal.ad_id || deal.ad_headline || deal.ad_ref || deal.ctwa_clid)
+      if (filterOrigin === 'anuncio' && !veioDeAnuncio) return false
+      if (filterOrigin === 'organico' && veioDeAnuncio) return false
+    }
+
+    // Período: data de criação do negócio (campo created do PocketBase).
+    if (filterPeriod !== 'all') {
+      const criadoEm = deal.created ? new Date(deal.created).getTime() : 0
+      const dias = filterPeriod === '7d' ? 7 : 30
+      const limite = Date.now() - dias * 24 * 60 * 60 * 1000
+      if (!criadoEm || criadoEm < limite) return false
+    }
+
     // Search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim()
@@ -190,6 +208,16 @@ export const Pipeline: React.FC = () => {
 
     return true
   })
+
+  const limparFiltros = () => {
+    setSearchQuery('')
+    setFilterGrade('all')
+    setFilterShift('all')
+    setFilterType('all')
+    setFilterOwner('all')
+    setFilterOrigin('all')
+    setFilterPeriod('all')
+  }
 
   // Group deals by stage
   const dealsByStage = stages.reduce(
@@ -308,22 +336,42 @@ export const Pipeline: React.FC = () => {
             </SelectContent>
           </Select>
 
+          {/* Origin Filter (anúncio vs orgânico) */}
+          <Select value={filterOrigin} onValueChange={setFilterOrigin}>
+            <SelectTrigger className="h-8 text-xs bg-white border-[#E5E9F0] rounded-lg w-36 text-slate-700 font-normal">
+              <SelectValue placeholder="Origem" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as Origens</SelectItem>
+              <SelectItem value="anuncio">Anúncio</SelectItem>
+              <SelectItem value="organico">Orgânico / Direto</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Period Filter (data de criação do negócio) */}
+          <Select value={filterPeriod} onValueChange={setFilterPeriod}>
+            <SelectTrigger className="h-8 text-xs bg-white border-[#E5E9F0] rounded-lg w-36 text-slate-700 font-normal">
+              <SelectValue placeholder="Período" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todo o Período</SelectItem>
+              <SelectItem value="7d">Últimos 7 dias</SelectItem>
+              <SelectItem value="30d">Últimos 30 dias</SelectItem>
+            </SelectContent>
+          </Select>
+
           {/* Reset Filters button if active */}
           {(searchQuery ||
             filterGrade !== 'all' ||
             filterShift !== 'all' ||
             filterType !== 'all' ||
-            filterOwner !== 'all') && (
+            filterOwner !== 'all' ||
+            filterOrigin !== 'all' ||
+            filterPeriod !== 'all') && (
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setSearchQuery('')
-                setFilterGrade('all')
-                setFilterShift('all')
-                setFilterType('all')
-                setFilterOwner('all')
-              }}
+              onClick={limparFiltros}
               className="h-8 text-xs text-slate-500 hover:text-slate-800 px-2"
               title="Limpar filtros"
             >
@@ -333,6 +381,32 @@ export const Pipeline: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Estado vazio: filtros ativos e nenhum resultado. O quadro continua
+          renderizado (arrastar entre colunas segue funcionando), mas o aviso
+          deixa claro que o recorte não achou nada. */}
+      {!loading && filteredDeals.length === 0 && stages.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#E5E9F0] shadow-2xs p-10 flex flex-col items-center justify-center text-center">
+          <div className="w-12 h-12 rounded-full bg-slate-50 border border-[#E5E9F0] flex items-center justify-center mb-3">
+            <Search className="w-5 h-5 text-slate-300" />
+          </div>
+          <p className="text-sm font-semibold text-slate-700">
+            Nenhum negócio encontrado com esses filtros
+          </p>
+          <p className="text-xs text-slate-400 mt-1 mb-4">
+            Ajuste ou limpe os filtros para ver todas as famílias do funil.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={limparFiltros}
+            className="h-8 text-xs rounded-lg"
+          >
+            <RotateCcw className="w-3 h-3 mr-1.5" />
+            Limpar filtros
+          </Button>
+        </div>
+      )}
 
       {/* Kanban Board - Clean inbox styling */}
       <div className="overflow-x-auto pb-6 pt-1">
