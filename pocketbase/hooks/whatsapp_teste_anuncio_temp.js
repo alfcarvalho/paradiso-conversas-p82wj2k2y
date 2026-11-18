@@ -14,6 +14,61 @@ routerAdd('POST', '/backend/v1/whatsapp/teste-anuncio-k4m8', (e) => {
     const body = e.requestInfo().body || {}
     const texto = '' + (body.mensagem || 'AD-TESTE99 oi, quero saber da escola')
     const telefone = '' + (body.telefone || '5561000000000')
+
+    // Limpeza do que o teste criou: o lead de teste não pode ficar no funil
+    // (é exatamente o tipo de lixo que limpamos hoje).
+    if (body.limpar === true) {
+      const apagados = { deals: 0, conversas: 0, falhas: [] }
+      try {
+        const ds = $app.findRecordsByFilter('deals', 'contact_phone ~ {:f}', '', 20, 0, {
+          f: telefone.slice(-9),
+        })
+        for (let i = 0; i < ds.length; i++) {
+          const idDeal = ds[i].id
+          try {
+            const acts = $app.findRecordsByFilter('activities', 'deal = {:d}', '', 100, 0, {
+              d: idDeal,
+            })
+            for (let a = 0; a < acts.length; a++) {
+              try {
+                $app.delete(acts[a])
+              } catch (_) {}
+            }
+          } catch (_) {}
+          try {
+            $app.delete(ds[i])
+            apagados.deals++
+          } catch (errD) {
+            apagados.falhas.push('deal ' + idDeal + ': ' + errD.message)
+          }
+        }
+      } catch (errL) {
+        apagados.falhas.push('listar deals: ' + errL.message)
+      }
+      try {
+        const cs = $app.findRecordsByFilter(
+          'whatsapp_conversations',
+          'phone_number ~ {:f}',
+          '',
+          20,
+          0,
+          {
+            f: telefone.slice(-9),
+          },
+        )
+        for (let i = 0; i < cs.length; i++) {
+          try {
+            $app.delete(cs[i])
+            apagados.conversas++
+          } catch (errC) {
+            apagados.falhas.push('conversa: ' + errC.message)
+          }
+        }
+      } catch (errC2) {
+        apagados.falhas.push('listar conversas: ' + errC2.message)
+      }
+      return e.json(200, { ok: true, limpeza: apagados })
+    }
     const phoneNumberId = '' + (body.phone_number_id || '1521074787745979')
 
     let segredo = ''
