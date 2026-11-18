@@ -1770,6 +1770,38 @@ export const whatsappOfficialService = {
     }
     return data
   },
+
+  /**
+   * Simula MÍDIA recebida da família (imagem/áudio/documento): grava a bolha
+   * com kind/mime/media_url no histórico via /whatsapp/simulate-incoming.
+   * SEM binário (data_base64 ausente) a bolha nasce com media_url vazio —
+   * a tela mostra "indisponível para tocar". NUNCA erro 500.
+   */
+  async simulateIncomingMedia(data: {
+    team_id: string
+    phone_number: string
+    family_name?: string
+    conversation_id?: string | null
+    kind: 'image' | 'audio' | 'document'
+    mime?: string
+    filename?: string
+    data_base64?: string
+  }) {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/simulate-incoming`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(data),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'Erro ao registrar mídia recebida')
+    return payload
+  },
 }
 
 // --- AGENT INTERNO ---

@@ -1,3 +1,9 @@
+export interface WhatsAppMediaInput {
+  kind: 'image' | 'audio' | 'document'
+  media_id?: string
+  mime_type?: string
+  filename?: string
+}
 import type { RecordModel } from 'pocketbase'
 
 export interface User extends RecordModel {

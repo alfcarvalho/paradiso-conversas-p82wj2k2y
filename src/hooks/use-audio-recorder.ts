@@ -70,7 +70,7 @@ export const useAudioRecorder = (): UseAudioRecorderState => {
       // desmontagem: para gravação e libera a URL do preview
       if (timerRef.current) window.clearInterval(timerRef.current)
       try {
-        recorderRef.current?.state === 'recording' && recorderRef.current.stop()
+        if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
       } catch {
         /* intentionally ignored */
       }

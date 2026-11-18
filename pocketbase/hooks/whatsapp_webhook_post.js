@@ -236,6 +236,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             }
           }
 
+          // Mídia do payload da Meta (preenchido pelo ramo image/audio/document)
+          let midiaRepassada = []
+
           // Extrai o texto; tipos sem texto caem numa marca legível
           let text = ''
           if (msg.type === 'text' && msg.text && msg.text.body) {
@@ -247,12 +250,29 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               text = msg.interactive.button_reply.title || ''
             else if (msg.interactive && msg.interactive.list_reply)
               text = msg.interactive.list_reply.title || ''
-          } else if (msg.type === 'image') {
-            text = 'Enviei uma imagem'
-          } else if (msg.type === 'audio') {
-            text = 'Enviei um áudio'
-          } else if (msg.type === 'document') {
-            text = 'Enviei um documento'
+          } else if (msg.type === 'image' || msg.type === 'audio' || msg.type === 'document') {
+            // MÍDIA RECEBIDA: repassa ao motor os metadados (media_id, mime,
+            // filename) em vez de virar só texto. O simulate-incoming baixa
+            // o binário da Graph API e grava a bolha com URL tocável. Sem
+            // token a bolha nasce com media_url vazio — nunca erro.
+            const blocoMidia =
+              msg.type === 'image' ? msg.image : msg.type === 'audio' ? msg.audio : msg.document
+            text =
+              msg.type === 'image'
+                ? 'Enviei uma imagem'
+                : msg.type === 'audio'
+                  ? 'Enviei um áudio'
+                  : 'Enviei um documento'
+            if (blocoMidia) {
+              midiaRepassada.push({
+                kind: msg.type,
+                media_id: (blocoMidia.id || '').trim(),
+                mime_type: (blocoMidia.mime_type || '').trim(),
+                filename:
+                  (msg.type === 'document' ? blocoMidia.filename || '' : '').trim() ||
+                  (msg.type === 'image' ? 'imagem-familia.jpg' : 'audio-familia.ogg'),
+              })
+            }
           } else if (msg.type === 'location') {
             text = 'Compartilhei minha localização'
           } else if (msg.type === 'sticker') {
@@ -507,6 +527,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 // família que escreveu no celular não pode ser respondida
                 // pelo fixo, senão recebe mensagem de um contato desconhecido.
                 via_phone_number_id: phoneNumberId,
+                // MÍDIA RECEBIDA (imagem/áudio/documento): repassada ao motor,
+                // que baixa o binário e grava a bolha com URL tocável.
+                media: midiaRepassada.length > 0 ? midiaRepassada[0] : null,
               }),
               timeout: 45,
             })

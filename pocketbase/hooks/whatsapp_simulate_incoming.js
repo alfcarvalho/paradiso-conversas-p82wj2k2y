@@ -49,6 +49,24 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     const teamId = (body.team_id || '').trim()
     const phoneNumber = (body.phone_number || '').trim()
     const message = (body.message || '').trim()
+    // -------------------------------------------------------------------
+    // MÍDIA RECEBIDA DA FAMÍLIA (imagem/áudio/documento)
+    //
+    // Duas origens:
+    //   - webhook da Meta: body.media = { kind, media_id, mime_type, filename }
+    //   - simulador do frontend: body.kind / body.mime / body.filename
+    //     (+ body.data_base64 opcional para persistir o binário)
+    // Sem fonte de binário a bolha nasce com media_url VAZIO — a tela mostra
+    // "indisponível para tocar". NUNCA erro 500.
+    // -------------------------------------------------------------------
+    const midiaEntrada = body.media && typeof body.media === 'object' ? body.media : {}
+    const entradaKind = ('' + (body.kind || midiaEntrada.kind || '')).trim()
+    const entradaMime = (
+      '' + (body.mime || midiaEntrada.mime_type || midiaEntrada.mime || '')
+    ).trim()
+    const entradaFilename = ('' + (body.filename || midiaEntrada.filename || '')).trim()
+    const entradaMediaIdMeta = ('' + (midiaEntrada.media_id || '')).trim()
+    const entradaBase64 = ('' + (body.data_base64 || body.dataBase64 || '')).trim()
     // O simulador da tela de Conversas NAO manda `send`, entao nada saia de
     // verdade: o agente gerava a resposta, gravava na conversa e a mensagem
     // nunca chegava ao celular do contato. Para testar de verdade (e para o
@@ -70,7 +88,11 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       return e.badRequestError('team_id e message são obrigatórios')
     }
 
-    if (!teamId || !phoneNumber || !message) {
+    // Mídia de entrada dispensa texto: imagem/áudio/documento não tem caption
+    // obrigatória. `message` só é obrigatório quando NÃO há mídia.
+    const temMidiaEntrada =
+      entradaKind === 'image' || entradaKind === 'audio' || entradaKind === 'document'
+    if (!teamId || !phoneNumber || (!message && !temMidiaEntrada)) {
       if (!ehPreview) {
         return e.badRequestError('team_id, phone_number e message são obrigatórios')
       }
@@ -446,9 +468,135 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     if (conv) {
       history = lerHistorico(conv.get('messages_history'))
-      // saneia: so mensagens com texto valido
+      // saneia: so mensagens com texto valido (bolha de mídia também tem text)
       history = history.filter((m) => m && typeof m === 'object' && typeof m.text === 'string')
       if (!familyName) familyName = conv.getString('family_name') || ''
+    }
+
+    // -----------------------------------------------------------------
+    // PERSISTÊNCIA DA MÍDIA RECEBIDA
+    //
+    // Mesmo padrão do send-media: binário gravado em whatsapp_media_files
+    // (criada pela 0063, reparada pela 0064/0065) e URL pública devolvida
+    // na bolha. Fontes possíveis:
+    //   1. data_base64 → grava direto (simulador);
+    //   2. media_id da Meta + token → baixa da Graph API (webhook real);
+    //   3. nada → media_url vazio, bolha "indisponível para tocar".
+    // -----------------------------------------------------------------
+    let entradaKindFinal = entradaKind
+    if (!entradaKindFinal && entradaMime) {
+      entradaKindFinal =
+        entradaMime.indexOf('image/') === 0
+          ? 'image'
+          : entradaMime.indexOf('audio/') === 0
+            ? 'audio'
+            : 'document'
+    }
+    let entradaMimeFinal = entradaMime
+    if (entradaKindFinal && !entradaMimeFinal) {
+      entradaMimeFinal =
+        entradaKindFinal === 'image'
+          ? 'image/jpeg'
+          : entradaKindFinal === 'audio'
+            ? 'audio/ogg'
+            : 'application/pdf'
+    }
+    let entradaMediaId = ''
+    let entradaMediaUrl = ''
+    try {
+      const temFonte = Boolean(entradaBase64) || Boolean(entradaMediaIdMeta)
+      if (entradaKindFinal && temFonte && teamId) {
+        const nomeArq = entradaFilename || 'midia-familia'
+        const colMidia = $app.findCollectionByNameOrId('whatsapp_media_files')
+        const recMidia = new Record(colMidia)
+        recMidia.set('team', teamId)
+        if (conv) recMidia.set('conversation', conv.id)
+        recMidia.set('mime', entradaMimeFinal)
+        recMidia.set('filename', nomeArq)
+        recMidia.set('direction', 'in')
+        let temBinario = false
+        if (entradaBase64) {
+          recMidia.set('file', $filesystem.fileFromBytes(atob(entradaBase64), nomeArq))
+          temBinario = true
+        } else if (entradaMediaIdMeta) {
+          // Token: secrets → env → coleção whatsapp_settings (padrão send-media)
+          let tokenMidia = ''
+          try {
+            tokenMidia = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+          } catch (_) {}
+          if (!tokenMidia) tokenMidia = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+          try {
+            const listaS = $app.findRecordsByFilter(
+              'whatsapp_settings',
+              "access_token != ''",
+              '-updated',
+              1,
+              0,
+            )
+            if (!tokenMidia && listaS.length > 0) tokenMidia = listaS[0].getString('access_token')
+          } catch (_) {}
+          if (tokenMidia) {
+            const infoRes = $http.send({
+              url: 'https://graph.facebook.com/v21.0/' + entradaMediaIdMeta,
+              method: 'GET',
+              headers: { Authorization: 'Bearer ' + tokenMidia },
+              timeout: 30,
+            })
+            let urlDownload = ''
+            try {
+              urlDownload = '' + ((infoRes.json || {}).url || '')
+            } catch (_) {}
+            if (urlDownload) {
+              const binRes = $http.send({
+                url: urlDownload,
+                method: 'GET',
+                headers: { Authorization: 'Bearer ' + tokenMidia },
+                timeout: 60,
+              })
+              const corpoBin = '' + (binRes.body || '')
+              if (corpoBin.length > 0) {
+                recMidia.set('file', $filesystem.fileFromBytes(corpoBin, nomeArq))
+                temBinario = true
+              }
+            }
+          }
+        }
+        if (temBinario) {
+          $app.save(recMidia)
+          entradaMediaId = recMidia.id
+          entradaMediaUrl =
+            $app.settings().meta.appUrl.replace(/\/+$/, '') +
+            '/api/files/' +
+            colMidia.id +
+            '/' +
+            recMidia.id +
+            '/' +
+            encodeURIComponent(nomeArq)
+        }
+      }
+    } catch (errMidia) {
+      // Falhou a persistência: bolha nasce com media_url vazio ("indisponível
+      // para tocar" na tela). O atendimento NUNCA cai por causa de mídia.
+      console.log('simulate-incoming: mídia recebida sem persistência: ' + errMidia.message)
+      entradaMediaId = ''
+      entradaMediaUrl = ''
+    }
+
+    // Bolha de família com mídia — usada nos DOIS pontos que gravam a mensagem
+    // da família: human_takeover e fluxo normal do bot.
+    const bolhaMidiaFamilia = () => {
+      if (!entradaKindFinal) return { sender: 'family', text: message, timestamp: nowIso }
+      return {
+        sender: 'family',
+        text: message,
+        timestamp: nowIso,
+        direction: 'in',
+        kind: entradaKindFinal,
+        mime: entradaMimeFinal,
+        filename: entradaFilename,
+        media_id: entradaMediaId,
+        media_url: entradaMediaUrl,
+      }
     }
 
     // Mensagens enviadas pela FAMÍLIA (não pelo bot) definem se é o primeiro contato
@@ -477,7 +625,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     if (jaEhHumano) {
       try {
-        history.push({ sender: 'family', text: message, timestamp: nowIso })
+        history.push(bolhaMidiaFamilia())
         if (history.length > 60) history = history.slice(history.length - 60)
         conv.set('last_message', message)
         conv.set('last_message_at', nowIso)
@@ -2012,7 +2160,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       })
     }
 
-    history.push({ sender: 'family', text: message, timestamp: nowIso })
+    history.push(bolhaMidiaFamilia())
     history.push({ sender: 'bot', text: reply, timestamp: new Date().toISOString() })
 
     // Teto de segurança: o campo messages_history aceita no máximo 1 MB.

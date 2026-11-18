@@ -94,6 +94,8 @@ import {
   FormattedMessageRenderer,
   formatToWhatsAppMarkers,
 } from '@/components/FormattedMessageRenderer'
+import { useAudioRecorder } from '@/hooks/use-audio-recorder'
+import { Mic, MicOff, Play, Square, Trash2 as Trash2Icon } from 'lucide-react'
 
 // Quanto tempo a família está esperando resposta.
 //
@@ -229,7 +231,50 @@ export const WhatsAppSimulator: React.FC = () => {
   const [sendingNewConv, setSendingNewConv] = useState(false)
   const [sendingMedia, setSendingMedia] = useState(false)
   const mediaInputRef = useRef<HTMLInputElement | null>(null)
+
+  // ---------------------------------------------------------------------
+  // MICROFONE: gravar → preview (play + descartar) → enviar como voz
+  //
+  // Usa o hook useAudioRecorder. O preview fica ACIMA do composer e só
+  // some quando a família envia ou descarta. Enviar chama o MESMO serviço
+  // do clipe: whatsappOfficialService.sendWhatsAppMedia (OGG/opus, voice).
+  // Permissão negada → mensagem amigável, sem travar o composer.
+  // ---------------------------------------------------------------------
+  const {
+    recording: micState,
+    segundos: micSeconds,
+    erro: micError,
+    preview: audioPreview,
+    startRecording,
+    stopRecording,
+    discard: resetRecording,
+  } = useAudioRecorder()
+  const audioDraft = audioPreview
+  const [sendingAudio, setSendingAudio] = useState(false)
   const [fontesPrevia, setFontesPrevia] = useState<{ alunos?: number; negocios?: number }>({})
+
+  // Permissão negada / sem microfone: aviso amigável, composer nunca trava.
+  useEffect(() => {
+    if (micError) {
+      toast({ variant: 'destructive', title: 'Microfone', description: micError })
+      resetRecording()
+    }
+  }, [micError, resetRecording])
+
+  // Envia a gravação como VOZ (mesmo caminho do clipe: send-media, voice=true).
+  const handleSendAudio = async () => {
+    if (!audioDraft || !selectedConv) return
+    const arquivo = new File([audioDraft.blob], audioDraft.filename || 'audio-voz.ogg', {
+      type: audioDraft.mime || audioDraft.blob.type || 'audio/ogg',
+    })
+    setSendingAudio(true)
+    try {
+      await handleSendMedia(arquivo)
+      resetRecording()
+    } finally {
+      setSendingAudio(false)
+    }
+  }
 
   // ---------------------------------------------------------------------
   // TEMPLATE E TESTE
@@ -635,6 +680,74 @@ export const WhatsAppSimulator: React.FC = () => {
       toast({
         variant: 'destructive',
         title: 'Falha ao enviar mídia',
+        description: err?.message || 'Tente novamente.',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // MÍDIA RECEBIDA DA FAMÍLIA (teste): envia kind + base64 ao motor via
+  // simulate-incoming. Sem binário a bolha nasce com media_url vazio —
+  // mostra "indisponível para tocar". NUNCA bloqueia o composer.
+  // -------------------------------------------------------------------
+  const handleSimulateIncomingMedia = async (file: File) => {
+    if (!team?.id || loading) return
+    const phone = selectedConv?.phone_number || avulsoPhone || ''
+    if (!phone) {
+      toast({ variant: 'destructive', title: 'Escolha uma conversa para simular o recebimento' })
+      return
+    }
+    setLoading(true)
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          const result = String(reader.result || '')
+          const idx = result.indexOf(',')
+          resolve(idx >= 0 ? result.slice(idx + 1) : result)
+        }
+        reader.onerror = () => reject(new Error('Não foi possível ler o arquivo'))
+        reader.readAsDataURL(file)
+      })
+      const kind = file.type.startsWith('image/')
+        ? 'image'
+        : file.type.startsWith('audio/')
+          ? 'audio'
+          : 'document'
+      await whatsappOfficialService.simulateIncomingMedia({
+        team_id: team.id,
+        phone_number: phone,
+        family_name: selectedConv?.family_name || 'Família',
+        conversation_id: selectedConv?.id || null,
+        kind,
+        mime: file.type || 'application/octet-stream',
+        filename: file.name,
+        data_base64,
+      })
+      toast({
+        title: 'Mídia da família registrada',
+        description: `${file.name} entrou como recebida.`,
+      })
+      try {
+        const refreshed = selectedConv
+          ? await whatsappService.getConversation(selectedConv.id)
+          : null
+        if (refreshed) {
+          setSelectedConv(refreshed)
+          setMessages(refreshed.messages_history || [])
+          setConversations((prev) => prev.map((c) => (c.id === refreshed.id ? refreshed : c)))
+        } else {
+          setConversations(await whatsappService.getConversationsByTeam(team.id))
+        }
+      } catch (errRefresh) {
+        console.warn('Falha ao reler a conversa após mídia recebida:', errRefresh)
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Falha ao registrar mídia recebida',
         description: err?.message || 'Tente novamente.',
       })
     } finally {
@@ -1712,8 +1825,26 @@ export const WhatsAppSimulator: React.FC = () => {
                                     className="max-w-[220px] rounded-lg border border-[#c7ede6] bg-white/60"
                                   />
                                 )}
-                                {m.kind === 'audio' && (
-                                  <audio controls src={mediaSrc(m)} className="max-w-[240px] h-9" />
+                                {m.kind === 'audio' &&
+                                  (m.media_url ? (
+                                    <audio
+                                      controls
+                                      src={mediaSrc(m)}
+                                      className="max-w-[240px] h-9"
+                                    />
+                                  ) : (
+                                    // Sem URL: o binário não foi persistido (mídia
+                                    // recebida sem token da Meta, por exemplo). Avisar
+                                    // é melhor que um player que toca nada.
+                                    <span className="flex items-center gap-2 text-[11px] text-slate-500 italic">
+                                      <MicOff className="w-4 h-4 text-slate-400 shrink-0" />
+                                      Áudio indisponível para tocar
+                                    </span>
+                                  ))}
+                                {m.kind === 'image' && !m.media_url && (
+                                  <p className="mt-1.5 text-[11px] text-slate-500 italic">
+                                    Imagem indisponível — o arquivo não foi recebido pelo servidor.
+                                  </p>
                                 )}
                                 {m.kind === 'document' && (
                                   <span className="flex items-center gap-2 bg-white border border-[#E5E9F0] rounded-lg px-2.5 py-2 w-fit">
@@ -1851,8 +1982,69 @@ export const WhatsAppSimulator: React.FC = () => {
                       <span className="hidden sm:inline">Mensagens Prontas</span>
                     </Button>
 
+                    {/* PREVIEW DO ÁUDIO GRAVADO: play + descartar antes de enviar */}
+                    {audioDraft && (
+                      <div className="px-4 py-2 w-full flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const a = document.getElementById(
+                              'audio-preview',
+                            ) as HTMLAudioElement | null
+                            if (!a) return
+                            if (a.paused) {
+                              a.play()
+                            } else {
+                              a.pause()
+                            }
+                          }}
+                          className="h-8 w-8 flex items-center justify-center rounded-full bg-teal-600 text-white hover:bg-teal-700 shrink-0"
+                          title="Ouvir gravação"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                        </button>
+                        <audio
+                          id="audio-preview"
+                          src={audioDraft.url}
+                          preload="auto"
+                          className="hidden"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium text-slate-700">Gravação de voz</p>
+                          <p className="text-[11px] text-slate-400">
+                            {Math.floor(micSeconds / 60)}:{String(micSeconds % 60).padStart(2, '0')}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            if (audioDraft.url) URL.revokeObjectURL(audioDraft.url)
+                            setAudioDraft(null)
+                            resetRecording()
+                          }}
+                          className="text-rose-500 hover:bg-rose-50"
+                        >
+                          <Trash2Icon className="w-4 h-4" />
+                          Descartar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={handleSendAudio}
+                          disabled={sendingAudio}
+                        >
+                          {sendingAudio ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Send className="w-4 h-4" />
+                          )}
+                          Enviar áudio
+                        </Button>
+                      </div>
+                    )}
                     <input
-                      ref={mediaInputRef}
                       type="file"
                       accept="image/*,audio/*,application/pdf,.doc,.docx"
                       className="hidden"
@@ -1869,7 +2061,9 @@ export const WhatsAppSimulator: React.FC = () => {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      disabled={loading || sendingMedia}
+                      disabled={
+                        loading || sendingMedia || micState === 'recording' || Boolean(audioDraft)
+                      }
                       onClick={() => mediaInputRef.current?.click()}
                       title="Enviar imagem, áudio, PDF ou documento"
                       className="h-10 w-10 shrink-0 text-slate-600 hover:bg-slate-50 rounded-lg"
@@ -1878,6 +2072,36 @@ export const WhatsAppSimulator: React.FC = () => {
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Paperclip className="w-4 h-4" />
+                      )}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      disabled={loading || sendingMedia || Boolean(audioDraft)}
+                      onClick={() => {
+                        if (micState === 'idle') startRecording()
+                        else stopRecording()
+                      }}
+                      title={
+                        micState === 'recording'
+                          ? 'Parar gravação'
+                          : micState === 'denied'
+                            ? 'Permissão de microfone negada'
+                            : 'Gravar áudio'
+                      }
+                      className="h-10 w-10 shrink-0 text-slate-600 hover:bg-slate-50 rounded-lg"
+                    >
+                      {micState === 'recording' ? (
+                        <span className="flex items-center gap-1" title="Gravando...">
+                          <MicOff className="w-4 h-4 text-rose-500" />
+                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                        </span>
+                      ) : micState === 'denied' ? (
+                        <MicOff className="w-4 h-4 text-rose-500" />
+                      ) : (
+                        <Mic className="w-4 h-4" />
                       )}
                     </Button>
 
