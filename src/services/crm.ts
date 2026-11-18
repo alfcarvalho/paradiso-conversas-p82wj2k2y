@@ -811,6 +811,52 @@ export const dealService = {
       sort: '-updated',
     })
   },
+
+  /**
+   * Negócios de uma LISTA de conversas — o que a Central precisa de fato.
+   *
+   * POR QUÊ (18/11/2026): a Central carregava TODOS os negócios da escola
+   * (3.4 mil, com `expand` de etapa e responsável) só para descobrir qual
+   * negócio pertence a cada conversa da lista. Isso era a maior parte do tempo
+   * de abertura da tela.
+   *
+   * Agora pede só os negócios linkados às conversas visíveis (pelo campo
+   * `deal`) e, para as conversas sem vínculo, os que casam pelo telefone.
+   * Devolve no mesmo formato, então nada na tela precisa mudar.
+   */
+  async getDealsForConversations(
+    teamId: string,
+    dealIds: string[],
+    telefones: string[],
+  ): Promise<Deal[]> {
+    const ids = (dealIds || []).filter(Boolean)
+    const tels = (telefones || [])
+      .map((t) => (t || '').replace(/\D/g, ''))
+      .filter((t) => t.length >= 8)
+      .map((t) => t.slice(-8))
+
+    const partes: string[] = []
+    if (ids.length) {
+      partes.push('(' + ids.map((i) => `id = '${i}'`).join(' || ') + ')')
+    }
+    // `~` no PocketBase é LIKE: casa o final do telefone sem precisar de OR
+    // gigante. Limitamos para não estourar o tamanho da URL.
+    for (const t of tels.slice(0, 40)) {
+      partes.push(`contact_phone ~ '${t}'`)
+    }
+    if (!partes.length) return []
+
+    try {
+      return await pb.collection('deals').getFullList<Deal>({
+        filter: `team = '${teamId}' && (${partes.join(' || ')})`,
+        expand: 'stage,owner,referred_by',
+      })
+    } catch {
+      // Filtro recusado (telefone com caractere estranho, por exemplo):
+      // devolve vazio em vez de derrubar a Central.
+      return []
+    }
+  },
   async getDeal(id: string): Promise<Deal> {
     return await pb.collection('deals').getOne<Deal>(id, {
       expand: 'stage,owner,team,referred_by',
@@ -1241,12 +1287,49 @@ export const knowledgeService = {
 
 // --- WHATSAPP CONVERSATIONS ---
 export const whatsappService = {
-  async getConversationsByTeam(teamId: string): Promise<WhatsAppConversation[]> {
-    return await pb.collection('whatsapp_conversations').getFullList<WhatsAppConversation>({
+  /**
+   * Conversas da escola.
+   *
+   * `limite` existe por causa da lentidão relatada em 18/11: a Central pedia
+   * TODAS as conversas (com `expand: deal`) antes de pintar a primeira linha.
+   * Com a base crescendo, isso vira vários segundos de tela cinza a cada
+   * abertura.
+   *
+   * Agora a tela pede as 200 mais recentes — que é o que a secretaria
+   * realmente olha — e busca o resto só quando ela procura por alguém. O valor
+   * 0 mantém o comportamento antigo (tudo), para quem precisar.
+   */
+  async getConversationsByTeam(
+    teamId: string,
+    limite: number = 200,
+  ): Promise<WhatsAppConversation[]> {
+    const opcoes = {
       filter: `team = '${teamId}'`,
       expand: 'deal',
       sort: '-last_message_at,-updated',
+    }
+    if (limite > 0) {
+      return await pb
+        .collection('whatsapp_conversations')
+        .getList<WhatsAppConversation>(1, limite, opcoes)
+        .then((r) => r.items)
+    }
+    return await pb.collection('whatsapp_conversations').getFullList<WhatsAppConversation>(opcoes)
+  },
+
+  /** Busca conversa por telefone/nome no servidor (usada pela busca). */
+  async buscarConversas(teamId: string, termo: string): Promise<WhatsAppConversation[]> {
+    const t = (termo || '').replace(/'/g, '').trim()
+    if (!t) return []
+    const filtro =
+      `team = '${teamId}' && ` +
+      `(family_name ~ '${t}' || phone_number ~ '${t}' || last_message ~ '${t}')`
+    const r = await pb.collection('whatsapp_conversations').getList<WhatsAppConversation>(1, 50, {
+      filter: filtro,
+      expand: 'deal',
+      sort: '-last_message_at',
     })
+    return r.items
   },
   async getConversation(id: string): Promise<WhatsAppConversation> {
     return await pb.collection('whatsapp_conversations').getOne<WhatsAppConversation>(id, {

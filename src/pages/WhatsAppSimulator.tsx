@@ -317,26 +317,50 @@ export const WhatsAppSimulator: React.FC = () => {
     if (!team?.id) return
     setFetching(true)
     try {
-      const [convsData, dealsData, membersData, gradesData, walletsData, tplData] =
-        await Promise.all([
-          whatsappService.getConversationsByTeam(team.id).catch(() => [] as WhatsAppConversation[]),
-          dealService.getDealsByTeam(team.id).catch(() => [] as Deal[]),
-          teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
-          schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
-          // Carteiras de contato da escola: é por elas que a secretaria escolhe
-          // para quem escrever na nova conversa.
-          walletsService.getByTeam(team.id).catch(() => [] as any[]),
-          // Templates aprovados: é o único caminho que ENTREGA mensagem para
-          // família que não falou com a escola nas últimas 24 horas.
-          templatesService.getByTeam(team.id).catch(() => [] as any[]),
-        ])
+      // -------------------------------------------------------------------
+      // ABERTURA DA CENTRAL — carregar só o que a tela mostra
+      //
+      // ANTES: as conversas da escola inteiras + TODOS os negócios (3.4 mil,
+      // com expand de etapa e responsável) + membros + séries + carteiras +
+      // templates, tudo junto, antes de pintar a primeira linha. Era a maior
+      // parte da lentidão relatada em 18/11.
+      //
+      // AGORA: as 200 conversas mais recentes primeiro, em paralelo apenas com
+      // o que é pequeno (membros, séries, carteiras, templates). Os negócios
+      // são buscados DEPOIS, só os que pertencem a essas conversas — poucas
+      // dezenas, em vez de milhares.
+      //
+      // A tela fica utilizável em bem menos tempo e o resto chega logo atrás.
+      // -------------------------------------------------------------------
+      const [convsData, membersData, gradesData, walletsData, tplData] = await Promise.all([
+        whatsappService
+          .getConversationsByTeam(team.id, 200)
+          .catch(() => [] as WhatsAppConversation[]),
+        teamService.getMembers(team.id).catch(() => [] as TeamMember[]),
+        schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
+        // Carteiras de contato da escola: é por elas que a secretaria escolhe
+        // para quem escrever na nova conversa.
+        walletsService.getByTeam(team.id).catch(() => [] as any[]),
+        // Templates aprovados: é o único caminho que ENTREGA mensagem para
+        // família que não falou com a escola nas últimas 24 horas.
+        templatesService.getByTeam(team.id).catch(() => [] as any[]),
+      ])
 
       setConversations(convsData)
-      setDeals(dealsData)
       setTeamMembers(membersData)
       setGrades(gradesData)
       setWallets(walletsData as Array<{ id: string; name: string; code?: string }>)
       setTemplates(tplData as any[])
+
+      // Negócios SÓ das conversas visíveis (ver getDealsForConversations).
+      const dealsData = await dealService
+        .getDealsForConversations(
+          team.id,
+          convsData.map((c) => c.deal || '').filter(Boolean),
+          convsData.map((c) => c.phone_number || '').filter(Boolean),
+        )
+        .catch(() => [] as Deal[])
+      setDeals(dealsData)
 
       // Auto-select first conversation if none selected yet
       if (convsData.length > 0 && !selectedConv) {
@@ -2051,7 +2075,12 @@ export const WhatsAppSimulator: React.FC = () => {
                         </Button>
                       </div>
                     )}
+                    {/* O `ref` é o que faz o botão de clipe ABRIR a janela de
+                        arquivo. Sem ele, `mediaInputRef.current?.click()` não
+                        encontra nada e o clique no clipe não fazia nada — era
+                        o "anexo não funciona" relatado em 18/11. */}
                     <input
+                      ref={mediaInputRef}
                       type="file"
                       accept="image/*,audio/*,application/pdf,.doc,.docx"
                       className="hidden"

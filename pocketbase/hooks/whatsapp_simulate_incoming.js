@@ -961,9 +961,20 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       } catch (_) {}
     }
     // Sem deal: um aluno ativo no cadastro com este telefone também prova que
-    // a família já é da casa (mesma prova do bloco da familia_matriculada).
-    // Respeita o interruptor geral do bot de família (familia_bot_enabled).
-    if (!dealWon && familiaBotLigado && !familiaMatriculada) {
+    // a família já é da casa.
+    //
+    // CORRIGIDO 18/11/2026: esta checagem estava presa ao interruptor
+    // `familia_bot_enabled`. Como esse interruptor nasce DESLIGADO (decisão do
+    // Alfredo em 18/11, às 13:33), o bot NÃO reconhecia família matriculada —
+    // e seguia o roteiro de captação: apresentava a escola, oferecia visita e
+    // insistia em matrícula com quem já é cliente. Foi exatamente o que ele
+    // relatou à noite ("uma família da escola mandou mensagem e ele ficou
+    // insistindo em matrícula").
+    //
+    // Reconhecer quem já é da casa NÃO é recurso novo — é o mínimo para não
+    // constranger a família. O interruptor continua controlando o ROTEIRO
+    // completo do bot de família (promptFamilia), não o reconhecimento.
+    if (!dealWon && !familiaMatriculada) {
       try {
         const chaveWon = ('' + phoneNumber).replace(/\D/g, '')
         const chaveWon8 = chaveWon.length > 8 ? chaveWon.slice(-8) : chaveWon
@@ -988,9 +999,6 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         }
       } catch (_) {}
     }
-    // O tom de fidelização vale também para quem veio pela etiqueta/carteira
-    // "pais matriculados" — mesma família, mesmo roteiro.
-    if (ehMatriculado) dealWon = true
 
     // -------------------------------------------------------------------
     // 2b. Família JÁ MATRICULADA -> atendimento direto com a secretaria
@@ -1057,9 +1065,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       } catch (_) {}
     }
 
-    // -------------------------------------------------------------------
-    // 3. Gatilhos de transferência para humano
-    // -------------------------------------------------------------------
+    // O tom de fidelização vale também para quem veio pela etiqueta/carteira
+    // "pais matriculados" ou pela base de alunos — mesma família, mesmo
+    // roteiro.
+    //
+    // AQUI, DEPOIS de `ehMatriculado` existir. Antes esta linha estava ~10
+    // linhas ACIMA da declaração (`let ehMatriculado = false`), o que em
+    // JavaScript é erro de TDZ: "Cannot access a variable before
+    // initialization". O motor inteiro estourava e a família não recebia
+    // resposta nenhuma (500 no webhook). Foi o que derrubou o atendimento em
+    // 18/11 à noite.
+    if (ehMatriculado) dealWon = true
     // Pedido explicito de falar com uma pessoa.
     //
     // ANTES a regex aceitava qualquer mensagem que contivesse "responsavel",

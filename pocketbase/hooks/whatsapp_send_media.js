@@ -185,7 +185,26 @@ routerAdd(
           rec.set('mime', mimeType)
           rec.set('filename', filename)
           rec.set('direction', 'out')
-          rec.set('file', $filesystem.fileFromBytes(atob(dataBase64), filename))
+          // DECODIFICAÇÃO MANUAL: o runtime de hooks do PocketBase NÃO expõe
+          // `atob`. A versão anterior chamava `atob(dataBase64)` aqui e
+          // estourava sempre — o arquivo nunca era gravado e o anexo não saía.
+          const tabelaB64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+          const limpo = ('' + dataBase64).replace(/[^A-Za-z0-9+/]/g, '')
+          const bytes = []
+          let buf = 0
+          let bitsAcumulados = 0
+          for (let idx = 0; idx < limpo.length; idx++) {
+            const valor = tabelaB64.indexOf(limpo[idx])
+            if (valor < 0) continue
+            buf = (buf << 6) | valor
+            bitsAcumulados += 6
+            if (bitsAcumulados >= 8) {
+              bitsAcumulados -= 8
+              bytes.push((buf >> bitsAcumulados) & 0xff)
+            }
+          }
+          if (!bytes.length) throw new Error('base64 vazio depois de decodificar')
+          rec.set('file', $filesystem.fileFromBytes(new Uint8Array(bytes), filename))
           $app.save(rec)
           return rec.id
         } catch (errMedia) {
@@ -200,8 +219,22 @@ routerAdd(
       try {
         const mediaCol = $app.findCollectionByNameOrId('whatsapp_media_files')
         if (mediaRecordId) {
+          // `meta.appUrl` vinha VAZIO neste projeto (comprovado em 18/11), e a
+          // versão anterior chamava `.replace()` em cima de undefined — o log
+          // registrava "Cannot read property 'replace' of undefined or null" e
+          // a bolha ficava sem imagem mesmo com o arquivo gravado.
+          //
+          // Agora: usa o appUrl quando existir; senão o endereço conhecido do
+          // backend. Assim a URL da mídia SEMPRE é montada.
+          let base = ''
+          try {
+            base = ($app.settings().meta.appUrl || '').replace(/\/+$/, '')
+          } catch (_) {
+            base = ''
+          }
+          if (!base) base = 'https://crm-de-vendas-comercial-5ac50.shrd02.internal.goskip.dev'
           mediaUrl =
-            $app.settings().meta.appUrl.replace(/\/+$/, '') +
+            base +
             '/api/files/' +
             mediaCol.id +
             '/' +
