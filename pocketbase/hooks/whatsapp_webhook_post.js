@@ -132,6 +132,90 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         const messages = Array.isArray(val.messages) ? val.messages : []
         const contacts = Array.isArray(val.contacts) ? val.contacts : []
 
+        // -----------------------------------------------------------------
+        // AVISOS DE ENTREGA DA META (18/11/2026)
+        //
+        // A Meta devolve, para cada mensagem ENVIADA, um evento `statuses`
+        // neste MESMO webhook: `sent`, `delivered`, `read` ou `failed` — com
+        // o código do erro quando falha.
+        //
+        // Até hoje este arquivo lia só `value.messages` (mensagem RECEBIDA) e
+        // descartava `statuses`. Consequência: o CRM dizia "enviado" porque a
+        // Meta aceitou a chamada (HTTP 200), enquanto a mensagem morria na
+        // entrega e ninguém aqui sabia. Era impossível explicar por que um
+        // anexo "não chegava".
+        //
+        // Agora o aviso é REGISTRADO no log (com o código do erro) e, quando é
+        // `failed`, a bolha mais recente daquela conversa é marcada como não
+        // entregue, com o motivo — a tela passa a dizer a verdade.
+        // -----------------------------------------------------------------
+        const statuses = Array.isArray(val.statuses) ? val.statuses : []
+        if (statuses.length > 0) {
+          for (let st2 = 0; st2 < statuses.length; st2++) {
+            const s = statuses[st2]
+            const telSt = ('' + (s.recipient_id || '')).replace(/\D/g, '')
+            const errosSt = Array.isArray(s.errors) ? s.errors : []
+            const primeiroErro = errosSt[0] || {}
+            const wamid = (s.id || '').slice(-14)
+            console.log(
+              'META STATUS: ' +
+                (s.status || '?') +
+                ' | wamid ...' +
+                wamid +
+                ' | ...' +
+                telSt.slice(-4) +
+                ' | erro ' +
+                (primeiroErro.code || '-') +
+                ' ' +
+                (primeiroErro.title || '') +
+                (primeiroErro.error_data && primeiroErro.error_data.details
+                  ? ' — ' + primeiroErro.error_data.details
+                  : ''),
+            )
+
+            // `failed`: marca a bolha de saída mais recente dessa conversa.
+            if (s.status === 'failed' && telSt) {
+              try {
+                const chaveSt = telSt.length > 9 ? telSt.slice(-9) : telSt
+                const convsSt = $app.findRecordsByFilter(
+                  'whatsapp_conversations',
+                  'phone_number = {:p}',
+                  '-last_message_at',
+                  1,
+                  0,
+                  { p: '+' + telSt },
+                )
+                if (convsSt.length > 0) {
+                  const convSt = convsSt[0]
+                  let histSt = convSt.get('messages_history')
+                  try {
+                    if (typeof histSt === 'string') histSt = JSON.parse(histSt)
+                  } catch (_) {
+                    histSt = []
+                  }
+                  if (Array.isArray(histSt) && !(histSt.length && typeof histSt[0] === 'number')) {
+                    for (let h = histSt.length - 1; h >= 0; h--) {
+                      const mm = histSt[h]
+                      if (mm && typeof mm === 'object' && mm.direction === 'out') {
+                        mm.delivered = false
+                        mm.falha = (primeiroErro.title || 'recusada pela Meta').slice(0, 120)
+                        break
+                      }
+                    }
+                    convSt.set('messages_history', histSt)
+                    $app.save(convSt)
+                  }
+                }
+              } catch (errSt) {
+                console.log('webhook: falha ao marcar bolha como não entregue:', errSt.message)
+              }
+            }
+          }
+          // Este evento é só aviso de status: não é mensagem recebida, então
+          // a conversa não é tocada aqui.
+          continue
+        }
+
         // Time vem do phone_number_id, nunca de fallback
         //
         // DUAS COLUNAS, DOIS NÚMEROS (17/11):
