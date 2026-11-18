@@ -1377,7 +1377,11 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       if (isFirstContact) {
         const hasHello = /^(oi|ola|olá|bom dia|boa tarde|boa noite|que bom|seja)/i.test(reply)
         if (!hasHello) {
-          reply = 'Olá! Que bom ter você por aqui na ' + teamName + ' 💛 ' + reply
+          // "Olá!" com "Q" maiúsculo parecia certo, mas a limpeza de nome
+          // logo abaixo removia a palavra seguinte e a frase saía
+          // "Olá! bom ter você por aqui" — sem o "Que", parecendo truncada.
+          // Frase curta e sem dependência do resto:
+          reply = 'Olá! Tudo bem? Aqui é a secretaria da ' + teamName + ' 💛 ' + reply
         }
       }
 
