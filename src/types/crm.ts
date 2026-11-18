@@ -340,6 +340,10 @@ export interface WhatsAppMessage {
   kind?: 'image' | 'audio' | 'document'
   mime?: string
   filename?: string
+  /** Registro na coleção whatsapp_media_files que guarda o binário do arquivo. */
+  media_id?: string
+  /** URL pública do arquivo persistido (rota /api/files do PocketBase). */
+  media_url?: string
   direction?: 'in' | 'out'
   id?: string
   /** false quando o envio real pela Meta não aconteceu (WhatsApp Oficial sem token). */

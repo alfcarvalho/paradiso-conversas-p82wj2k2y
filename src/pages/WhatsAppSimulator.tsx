@@ -111,11 +111,13 @@ const esperaMinutos = (conv: WhatsAppConversation): number | null => {
   return min < 0 ? 0 : min
 }
 
-// Bolha de mídia: sem backend de arquivos (a mídia não é guardada no
-// messages_history, só os metadados), a pré-visualização usa um data URL
-// do tipo do arquivo — é o que mostra a bolha certa até a mídia sair de
-// verdade pela Cloud API.
+// Bolha de mídia: o binário do arquivo fica na coleção whatsapp_media_files
+// (persistido pelo hook send-media) e a bolha guarda a URL pública dele —
+// imagem e áudio tocam de verdade e SOBREVIVEM ao refresh, porque a URL vem
+// do servidor e não de um data URL vazio. Bolhas antigas (pré-persistência)
+// não têm URL: caem no data URL vazio, que mostra a moldura sem o conteúdo.
 const mediaSrc = (m: WhatsAppMessage): string => {
+  if (m.media_url) return m.media_url
   const mime =
     m.mime ||
     (m.kind === 'image' ? 'image/png' : m.kind === 'audio' ? 'audio/ogg' : 'application/pdf')

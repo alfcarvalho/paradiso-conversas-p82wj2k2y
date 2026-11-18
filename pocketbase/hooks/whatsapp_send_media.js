@@ -170,6 +170,49 @@ routerAdd(
         return s
       }
 
+      // -------------------------------------------------------------------
+      // 1b. Persiste o BINÁRIO do arquivo na coleção whatsapp_media_files
+      // (criada pela migration 0063 e reparada pela 0064/0065). Sem isso a
+      // bolha do inbox nascia com um data URL vazio e a imagem sumia no
+      // refresh — o binário não era guardado em lugar nenhum.
+      // -------------------------------------------------------------------
+      const salvarArquivoMidia = () => {
+        if (!teamId) return ''
+        try {
+          const rec = new Record($app.findCollectionByNameOrId('whatsapp_media_files'))
+          rec.set('team', teamId)
+          if (conv) rec.set('conversation', conv.id)
+          rec.set('mime', mimeType)
+          rec.set('filename', filename)
+          rec.set('direction', 'out')
+          rec.set('file', $filesystem.fileFromBytes(atob(dataBase64), filename))
+          $app.save(rec)
+          return rec.id
+        } catch (errMedia) {
+          console.log('send-media: falha ao salvar arquivo de mídia:', errMedia.message)
+          return ''
+        }
+      }
+      const mediaRecordId = salvarArquivoMidia()
+      // URL pública do arquivo gravado (servida pelo PocketBase em
+      // /api/files/<coleção>/<registro>/<arquivo>). O inbox usa na bolha.
+      let mediaUrl = ''
+      try {
+        const mediaCol = $app.findCollectionByNameOrId('whatsapp_media_files')
+        if (mediaRecordId) {
+          mediaUrl =
+            $app.settings().meta.appUrl.replace(/\/+$/, '') +
+            '/api/files/' +
+            mediaCol.id +
+            '/' +
+            mediaRecordId +
+            '/' +
+            encodeURIComponent(filename)
+        }
+      } catch (errUrl) {
+        console.log('send-media: falha ao montar mediaUrl:', errUrl.message)
+      }
+
       const gravarBolha = (delivered) => {
         if (!conv) return null
         let hist = []
@@ -190,12 +233,16 @@ routerAdd(
               m.kind === 'document'),
         )
         hist.push({
-          id: 'media_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          id: mediaRecordId
+            ? 'media_' + mediaRecordId
+            : 'media_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
           direction: 'out',
           kind: kind,
           text: filename,
           mime: mimeType,
           filename: filename,
+          media_id: mediaRecordId || '',
+          media_url: mediaUrl,
           ts: agora,
           delivered: delivered,
         })
@@ -224,6 +271,8 @@ routerAdd(
           ok: true,
           delivered: false,
           conversation_id: savedId || conversationId,
+          media_id: mediaRecordId || '',
+          media_url: mediaUrl,
           warning:
             'Sai de verdade quando o WhatsApp Oficial estiver ativado — por enquanto a mídia fica registrada só aqui no CRM.',
         })
@@ -309,6 +358,8 @@ routerAdd(
           ok: true,
           delivered: false,
           conversation_id: savedId2 || conversationId,
+          media_id: mediaRecordId || '',
+          media_url: mediaUrl,
           warning:
             'Não foi possível entregar a mídia agora (upload na Meta falhou: ' +
             detalhe +
@@ -372,6 +423,8 @@ routerAdd(
           provider: 'meta_cloud_api',
           conversation_id: savedId3 || conversationId,
           media_id: mediaId,
+          local_media_id: mediaRecordId || '',
+          local_media_url: mediaUrl,
         })
       }
 
@@ -388,6 +441,8 @@ routerAdd(
         ok: true,
         delivered: false,
         conversation_id: savedId4 || conversationId,
+        media_id: mediaRecordId || '',
+        media_url: mediaUrl,
         warning:
           'A mídia não saiu pela Meta (' +
           (sendErr.message || 'erro ' + (sendRes ? sendRes.statusCode : 'rede')) +
