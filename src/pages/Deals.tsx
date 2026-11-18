@@ -55,6 +55,8 @@ export const Deals: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [stageFilter, setStageFilter] = useState<string>('all')
   const [gradeFilter, setGradeFilter] = useState<string>('all')
+  // Famílias já matriculadas ficam arquivadas; este interruptor as mostra.
+  const [mostrarArquivados, setMostrarArquivados] = useState(false)
   const [shiftFilter, setShiftFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<string>('all')
   const [ownerFilter, setOwnerFilter] = useState<string>('all')
@@ -92,6 +94,14 @@ export const Deals: React.FC = () => {
 
   // Multi-field search and filters
   const filteredDeals = deals.filter((deal) => {
+    // ARQUIVADOS NÃO APARECEM NA LISTA PADRÃO.
+    //
+    // Família que já é da escola foi arquivada (não apagada) em 18/11/2026.
+    // Sem este corte ela continuaria listada aqui e a limpeza só teria efeito
+    // no quadro do funil, não nesta tela. O checkbox "Mostrar arquivados"
+    // devolve a lista quando alguém precisar consultar.
+    if (deal.archived === true && !mostrarArquivados) return false
+
     if (stageFilter !== 'all' && deal.stage !== stageFilter) return false
     if (gradeFilter !== 'all' && deal.grade !== gradeFilter) return false
     if (shiftFilter !== 'all' && deal.shift !== shiftFilter) return false
@@ -203,6 +213,17 @@ export const Deals: React.FC = () => {
               className="pl-8.5 h-8 text-xs bg-white border-[#E5E9F0] rounded-lg focus-visible:ring-1 focus-visible:ring-teal-500 placeholder:text-slate-400"
             />
           </div>
+
+          {/* Arquivados: famílias já matriculadas, fora da contagem de leads */}
+          <label className="flex items-center gap-1.5 text-xs text-slate-600 px-1 select-none cursor-pointer">
+            <input
+              type="checkbox"
+              checked={mostrarArquivados}
+              onChange={(e) => setMostrarArquivados(e.target.checked)}
+              className="w-3.5 h-3.5 accent-teal-600"
+            />
+            <span>Mostrar arquivados</span>
+          </label>
 
           {/* Grade filter */}
           <Select value={gradeFilter} onValueChange={setGradeFilter}>
