@@ -175,9 +175,10 @@ routerAdd('POST', '/backend/v1/whatsapp/limpar-testes', (e) => {
     // teste que recebeu mensagem de uma pessoa de verdade (aconteceu: número
     // semente reaproveitado, ou o próprio Alfredo testando do celular) NÃO é
     // lixo — preservamos e reportamos para decisão dele.
+    const forcar = body.incluir_com_mensagem === true
     for (let i = 0; i < convs.length; i++) {
       const cv = convs[i]
-      if (cv.mensagens_familia > 0) {
+      if (cv.mensagens_familia > 0 && !forcar) {
         apagados.preservadas.push({
           id: cv.id,
           telefone: cv.telefone,
