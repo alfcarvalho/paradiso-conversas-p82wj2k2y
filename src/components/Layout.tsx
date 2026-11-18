@@ -270,6 +270,24 @@ export const Layout: React.FC = () => {
   // Antes eram 5 grupos com 21 itens; agora são 4 grupos com o essencial,
   // e cada perfil vê só o que precisa.
   // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // NAVEGAÇÃO — 4 áreas, no máximo 3 itens cada (pedido do Alfredo, 18/11)
+  //
+  // ANTES: 24 destinos. "Direção" sozinha tinha 8 itens e o painel flutuante
+  // cortava a lista no meio — ele não conseguia ver até o fim.
+  //
+  // AGORA: cada área tem no máximo 3 itens. As telas que são "o mesmo assunto"
+  // viraram ABAS dentro de uma seção (ver src/pages/VisaoGeral.tsx,
+  // Captacao.tsx, FamiliasAlunos.tsx, AtendimentoAutomatico.tsx e
+  // MinhaEquipe.tsx). Nada foi apagado: as rotas antigas continuam valendo.
+  //
+  // O que ficou de fora do menu e por quê:
+  //   • /pipeline  → já está no rail, com 1 clique (trabalho diário)
+  //   • /dashboard → já está no rail, com 1 clique
+  //   • abas internas (alunos, etiquetas, carteiras, relatórios, fundadoras,
+  //     agentes, automações, base de conhecimento, equipe) → abertas pelas
+  //     abas da seção a que pertencem
+  // ---------------------------------------------------------------------
   const navGroups: NavGroupConfig[] = [
     // ---------------- CONVERSAS ----------------
     {
@@ -277,9 +295,15 @@ export const Layout: React.FC = () => {
       label: 'Conversas',
       icon: MessageSquare,
       visible: canViewConversations,
-      // A tela principal de atendimento fica no rail (1 clique).
-      // Aqui ficam só os complementos de quem atende.
       items: [
+        {
+          to: '/whatsapp',
+          label: 'Atendimento',
+          icon: MessageSquare,
+          badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
+          visible: canViewConversations,
+          description: 'Conversas do WhatsApp com as famílias',
+        },
         {
           to: '/contatos',
           label: 'Contatos',
@@ -295,50 +319,22 @@ export const Layout: React.FC = () => {
           visible: canViewConversations,
           description: 'Quem ficou de responder e ainda não respondeu',
         },
-        {
-          to: '/templates',
-          label: 'Mensagens prontas',
-          icon: MessageSquareText,
-          visible: canViewConversations,
-          description: 'Textos aprovados para enviar às famílias',
-        },
       ],
     },
 
-    // ---------------- CRM / FUNIL ----------------
+    // ---------------- FAMÍLIAS E ALUNOS (cadastro) ----------------
     {
-      id: 'crm',
-      label: 'CRM e Funil',
+      id: 'cadastro',
+      label: 'Famílias e alunos',
       icon: Briefcase,
       visible: canViewCRM,
       items: [
         {
-          to: '/pipeline',
-          label: 'Funil de vendas',
-          icon: Kanban,
-          visible: canViewCRM,
-          description: 'Etapas da matrícula em quadro visual',
-        },
-        {
-          to: '/familias',
-          label: 'Famílias',
+          to: '/cadastro?aba=familias',
+          label: 'Famílias e alunos',
           icon: Users2,
           visible: canViewCRM,
-          description: 'Todos os contatos e negócios em aberto',
-        },
-        {
-          to: '/alunos',
-          label: 'Alunos',
-          icon: GraduationCap,
-          visible: canViewCRM,
-          description: 'Matriculados, série e turma',
-        },
-        {
-          to: '/rematricula',
-          label: 'Rematrícula',
-          icon: FileCheck2,
-          visible: canViewCRM,
-          description: 'Renovação dos alunos atuais',
+          description: 'Cadastro: famílias, alunos, rematrícula, etiquetas',
         },
         {
           to: '/agenda-visitas',
@@ -351,71 +347,22 @@ export const Layout: React.FC = () => {
           visible: true,
           description: 'Horários e bloqueios que a família vê no link',
         },
-        {
-          to: '/etiquetas',
-          label: 'Etiquetas',
-          icon: Tags,
-          visible: canViewCRM,
-          description: 'Marcações por turma, plano e situação',
-        },
-        {
-          to: '/carteiras',
-          label: 'Carteiras',
-          icon: WalletIcon,
-          visible: canViewCRM,
-          description: 'Grupos de contatos por responsável',
-        },
-        {
-          to: '/importacao',
-          label: 'Importar contatos',
-          icon: Upload,
-          visible: canEditPipeline,
-          description: 'Trazer planilhas de contatos',
-        },
       ],
     },
 
-    // ---------------- MARKETING ----------------
+    // ---------------- CAPTAÇÃO (marketing) ----------------
     {
-      id: 'marketing',
-      label: 'Marketing',
+      id: 'captacao',
+      label: 'Captação',
       icon: Megaphone,
       visible: canViewMarketing,
       items: [
         {
-          to: '/marketing',
-          label: 'Ações de marketing',
+          to: '/captacao?aba=acoes',
+          label: 'Captação',
           icon: Megaphone,
           visible: canViewMarketing,
-          description: 'Posts, anúncios, páginas e automações',
-        },
-        {
-          to: '/segmentacoes',
-          label: 'Públicos',
-          icon: FilterIcon,
-          visible: canViewMarketing,
-          description: 'Grupos de contatos por etiqueta e região',
-        },
-        {
-          to: '/campanhas',
-          label: 'Campanhas',
-          icon: Send,
-          visible: canViewMarketing,
-          description: 'Disparo de mensagem para um público',
-        },
-        {
-          to: '/fidelizacao',
-          label: 'Indicações',
-          icon: HeartHandshake,
-          visible: canViewMarketing,
-          description: 'Famílias que trouxeram outras famílias',
-        },
-        {
-          to: '/aniversarios',
-          label: 'Aniversários',
-          icon: Cake,
-          visible: canViewMarketing,
-          description: 'Datas para mensagem de carinho',
+          description: 'Ações, públicos, campanhas, indicações e aniversários',
         },
       ],
     },
@@ -428,60 +375,25 @@ export const Layout: React.FC = () => {
       visible: canViewDirection,
       items: [
         {
-          to: '/dashboard',
+          to: '/visao-geral?aba=numeros',
           label: 'Visão geral',
           icon: LayoutDashboard,
           visible: canViewDirection,
-          description: 'Números da escola num só lugar',
+          description: 'Números, relatórios e famílias fundadoras',
         },
         {
-          to: '/relatorios',
-          label: 'Relatórios',
-          icon: BarChart3,
-          visible: canViewDirection,
-          description: 'Conversão, canais e desempenho',
-        },
-        {
-          to: '/familias-fundadoras',
-          label: 'Famílias fundadoras',
-          icon: Crown,
-          visible: canViewDirection,
-          description: 'Embaixadores e condições especiais',
-        },
-        {
-          to: '/agentes',
-          label: 'Agentes IA',
+          to: '/atendimento-automatico?aba=agentes',
+          label: 'Atendimento automático',
           icon: Bot,
           visible: canConfigureAutomations,
-          description: 'Como o atendimento automático responde',
+          description: 'Agentes de IA, automações e base de conhecimento',
         },
         {
-          to: '/automacoes',
-          label: 'Automações',
-          icon: Zap,
-          visible: canConfigureAutomations,
-          description: 'Disparos e cadências automáticas',
-        },
-        {
-          to: '/knowledge-base',
-          label: 'Base de conhecimento',
-          icon: BookOpen,
-          visible: canManageKnowledgeBase,
-          description: 'O que o bot e a equipe podem responder',
-        },
-        {
-          to: '/equipe',
-          label: 'Equipe e acessos',
+          to: '/minha-equipe?aba=equipe',
+          label: 'Equipe e configurações',
           icon: Users,
           visible: canManageSettingsAndTeam,
-          description: 'Funcionárias, perfis e permissões',
-        },
-        {
-          to: '/configuracoes',
-          label: 'Configurações',
-          icon: SettingsIcon,
-          visible: canManageSettingsAndTeam,
-          description: 'Escola, etapas do funil e WhatsApp',
+          description: 'Funcionárias, perfis, escola e WhatsApp',
         },
       ],
     },
@@ -1055,8 +967,13 @@ export const Layout: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Lista de itens filhos */}
-                <div className="space-y-1">
+                {/* Lista de itens filhos.
+                    ROLAGEM: antes este painel não tinha altura máxima, então
+                    com 8 itens em "Direção" a lista era cortada pela borda da
+                    tela e o Alfredo não conseguia ver até o fim (relato de
+                    18/11). Agora ele cresce até 70% da altura da janela e rola
+                    dentro. */}
+                <div className="space-y-1 max-h-[70vh] overflow-y-auto custom-scrollbar">
                   {activeGroup.items.map((item) => {
                     const ItemIcon = item.icon
                     const isItemActive = isRouteActive(item.to)

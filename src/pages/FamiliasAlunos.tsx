@@ -1,0 +1,48 @@
+import React from 'react'
+import { Users2, GraduationCap, FileCheck2, Tags, Wallet as WalletIcon, Upload } from 'lucide-react'
+import Deals from '@/pages/Deals'
+import Students from '@/pages/Students'
+import Rematricula from '@/pages/Rematricula'
+import TagsPage from '@/pages/Tags'
+import Wallets from '@/pages/Wallets'
+import Importation from '@/pages/Importation'
+import { SecaoComAbas } from '@/components/SecaoComAbas'
+
+/**
+ * "Famílias e alunos" — cadastro da escola, em abas.
+ *
+ * POR QUÊ (pedido do Alfredo, 18/11/2026): ele pediu para juntar o cadastro com
+ * a visão geral e reduzir as opções da primeira tela. O grupo "CRM e Funil"
+ * tinha 8 itens; seis deles são CADASTRO, não funil:
+ *
+ *   • Famílias     — os contatos e negócios em aberto
+ *   • Alunos       — os matriculados, com série e turma
+ *   • Rematrícula  — a renovação de quem já estuda
+ *   • Etiquetas    — marcações por turma, plano e situação
+ *   • Carteiras    — grupos de contatos por responsável
+ *   • Importar     — trazer planilhas de contatos
+ *
+ * São consultas e ajustes de cadastro: a pessoa entra, olha, corrige e sai. Não
+ * precisam de um item de menu cada uma.
+ *
+ * O FUNIL ficou de fora de propósito: /pipeline continua no rail, com um
+ * clique, porque é a tela de trabalho diário da secretaria — não é cadastro.
+ *
+ * Nada foi removido: todas as rotas antigas continuam valendo.
+ */
+export const FamiliasAlunos: React.FC = () => {
+  return (
+    <SecaoComAbas
+      abas={[
+        { id: 'familias', label: 'Famílias', icon: Users2, element: <Deals /> },
+        { id: 'alunos', label: 'Alunos', icon: GraduationCap, element: <Students /> },
+        { id: 'rematricula', label: 'Rematrícula', icon: FileCheck2, element: <Rematricula /> },
+        { id: 'etiquetas', label: 'Etiquetas', icon: Tags, element: <TagsPage /> },
+        { id: 'carteiras', label: 'Carteiras', icon: WalletIcon, element: <Wallets /> },
+        { id: 'importar', label: 'Importar', icon: Upload, element: <Importation /> },
+      ]}
+    />
+  )
+}
+
+export default FamiliasAlunos

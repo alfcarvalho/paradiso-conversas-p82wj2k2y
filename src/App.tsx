@@ -36,6 +36,15 @@ import AgendarVisita from '@/pages/AgendarVisita'
 import AgendaVisitas from '@/pages/AgendaVisitas'
 import NotFound from '@/pages/NotFound'
 
+// SEÇÕES COM ABAS (18/11/2026) — cada uma junta telas do mesmo assunto numa
+// entrada só do menu. As rotas originais continuam existindo e abrem a aba
+// certa, então link antigo e favorito não quebram.
+import VisaoGeral from '@/pages/VisaoGeral'
+import Captacao from '@/pages/Captacao'
+import FamiliasAlunos from '@/pages/FamiliasAlunos'
+import AtendimentoAutomatico from '@/pages/AtendimentoAutomatico'
+import MinhaEquipe from '@/pages/MinhaEquipe'
+
 /**
  * Guarda de área: além de esconder o item do menu, bloqueia o acesso digitando
  * a URL na mão. Sem isso, um Atendente que soubesse o endereço veria o CRM.
@@ -304,6 +313,48 @@ export function App() {
                 element={
                   <AreaGuard area="marketing">
                     <Birthdays />
+                  </AreaGuard>
+                }
+              />
+
+              {/* ---- SEÇÕES COM ABAS ---- */}
+              <Route
+                path="/visao-geral"
+                element={
+                  <AreaGuard area="direcao">
+                    <VisaoGeral />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/captacao"
+                element={
+                  <AreaGuard area="marketing">
+                    <Captacao />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/cadastro"
+                element={
+                  <AreaGuard area="crm">
+                    <FamiliasAlunos />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/atendimento-automatico"
+                element={
+                  <AreaGuard area="direcao">
+                    <AtendimentoAutomatico />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/minha-equipe"
+                element={
+                  <AreaGuard area="direcao">
+                    <MinhaEquipe />
                   </AreaGuard>
                 }
               />
