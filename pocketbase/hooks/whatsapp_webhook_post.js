@@ -297,6 +297,68 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           } catch (_) {}
 
           // -----------------------------------------------------------------
+          // CÓDIGO DE ANÚNCIO NO TEXTO — quando a Meta NÃO manda `referral`
+          //
+          // O anúncio desta escola não é Click-to-WhatsApp nativo: a Meta não
+          // envia o bloco `referral`, então todo lead entrava como "outro" e a
+          // mídia paga ficava invisível (medido em 14 e 18/11/2026).
+          //
+          // Aqui o CRM resolve sozinho, sem depender da Meta: o anúncio aponta
+          // para um link wa.me com um código no texto pré-preenchido, e este
+          // bloco lê o código na primeira mensagem.
+          //
+          // Formatos aceitos (o que a pessoa envia vem do link):
+          //   AD-VERAO2027     → ad_ref = VERAO2027
+          //   #VERAO2027       → ad_ref = VERAO2027
+          //   ref:VERAO2027    → ad_ref = VERAO2027
+          //
+          // O código é REMOVIDO do texto antes de o bot responder: ninguém
+          // deve receber resposta sobre "AD-VERAO2027". Se o texto era só o
+          // código, o bot recebe um "oi" — a pessoa clicou no anúncio e o
+          // primeiro contato tem de ser humano, não um eco de código.
+          // -----------------------------------------------------------------
+          let codigoAnuncio = ''
+          let textoLimpo = text
+          try {
+            const padroes = [
+              /(?:^|\s)AD-([A-Za-z0-9]{2,20})(?=\s|$)/,
+              /(?:^|\s)#([A-Za-z0-9]{3,20})(?=\s|$)/,
+              /(?:^|\s)ref:([A-Za-z0-9]{2,20})(?=\s|$)/i,
+            ]
+            for (let p = 0; p < padroes.length; p++) {
+              const achou = text.match(padroes[p])
+              if (achou && achou[1]) {
+                codigoAnuncio = achou[1].toUpperCase()
+                textoLimpo = text
+                  .replace(achou[0], ' ')
+                  .replace(/\s{2,}/g, ' ')
+                  .trim()
+                break
+              }
+            }
+            // Texto que era só o código: o bot precisa de algo para responder.
+            if (codigoAnuncio && textoLimpo.length < 2) textoLimpo = 'oi'
+          } catch (_) {
+            codigoAnuncio = ''
+            textoLimpo = text
+          }
+
+          // Sem `referral` da Meta, mas com código no link: é anúncio.
+          // `ad_id` fica vazio de propósito — o código é a chave, e inventar
+          // um id numérico faria relatório apontar para anúncio inexistente.
+          if (!adInfo && codigoAnuncio) {
+            adInfo = {
+              ad_id: '',
+              ad_headline: '',
+              ad_source_url: '',
+              ad_body: '',
+              ctwa_clid: '',
+              source_type: 'link_codigo',
+              ref: codigoAnuncio,
+            }
+          }
+
+          // -----------------------------------------------------------------
           // Rastro de chegada + anúncio
           //
           // Sem esta linha não havia como responder "o anúncio está chegando?"
@@ -310,7 +372,11 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               'Webhook WhatsApp: mensagem de ' +
                 toE164(base) +
                 ' | anuncio: ' +
-                (adInfo && adInfo.ad_id ? adInfo.ad_id : 'sem referral') +
+                (adInfo && adInfo.ad_id
+                  ? adInfo.ad_id
+                  : adInfo && adInfo.ref
+                    ? 'codigo ' + adInfo.ref
+                    : 'sem referral') +
                 ' | time: ' +
                 teamId,
             )
@@ -357,7 +423,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               body: JSON.stringify({
                 team_id: teamId,
                 phone_number: toE164(base),
-                message: text,
+                // Texto sem o código do anúncio: o bot responde à pessoa,
+                // não ao código do link.
+                message: textoLimpo,
                 family_name: profileName ? 'Família ' + profileName.split(' ').pop() : '',
                 contact_name: profileName,
                 // Resposta automática só para mensagem RECENTE.

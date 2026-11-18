@@ -1981,9 +1981,11 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
               (anuncio
                 ? ' — veio do anúncio' +
                   (anuncio.ad_headline ? ' "' + anuncio.ad_headline + '"' : '') +
-                  ' (id ' +
-                  anuncio.ad_id +
-                  ')'
+                  (anuncio.ad_id
+                    ? ' (id ' + anuncio.ad_id + ')'
+                    : anuncio.ref
+                      ? ' (código do link: ' + anuncio.ref + ')'
+                      : '')
                 : ''),
           )
           novo.set('last_inbound_at', pbDate)
