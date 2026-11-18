@@ -1,33 +1,40 @@
-// LOGO DA ESCOLA — instalação e entrega (18/11/2026).
+// LOGO E IDENTIDADE DA ESCOLA (18/11/2026).
 //
-// DUAS ROTAS AQUI
+// TRÊS ROTAS AQUI
 // ---------------
 // 1) POST /backend/v1/public/instalar-logo-p4x7
 //    Recebe a logo em BASE64 e grava no campo `teams.logo`.
 //    Por que base64: meu canal de escrita no projeto é texto puro e um binário
 //    atravessa corrompido. A imagem chega codificada, é decodificada em memória
 //    e vira arquivo de verdade.
-//    Gravar em `teams.logo` (e não num arquivo solto) faz a logo aparecer
-//    sozinha em TODOS os lugares que já leem esse campo: login, barra lateral,
-//    menu do celular e favicon.
+//    Gravar em `teams.logo` faz a logo aparecer em TODOS os lugares que já leem
+//    esse campo (barra lateral, menu do celular, favicon) sem código novo.
 //
 // 2) GET /backend/v1/public/logo-escola
-//    Devolve a logo em BYTES (nunca redirecionamento — o WhatsApp descarta a
-//    imagem do cartão quando recebe 302). É o endereço que o `og:image` usa.
+//    Devolve os BYTES da logo, para o cartão do link no WhatsApp.
+//    Por que não devolver um redirecionamento: o rastreador que monta o cartão
+//    NÃO segue redirecionamento ao buscar a imagem — ele descarta. Então a
+//    imagem é buscada e repassada aqui.
+//    Por que o endereço é fixo no código: o cabeçalho `host` chega vazio nesse
+//    contexto (comprovado no log: "no Host in request URL"). O endereço do
+//    backend deste projeto é fixo e não é segredo.
+//
+// 3) GET /backend/v1/public/escola
+//    Nome e logo da escola SEM sessão.
+//    Por que: a tela de login roda antes de qualquer autenticação, então ela
+//    não tem como ler `teams` (a regra da coleção exige vínculo). Sem esta
+//    rota, a tela de entrada mostrava a marca genérica do sistema em vez da
+//    logo da escola. Nome e logo são material de divulgação, não dado de
+//    família — podem ser públicos.
 //
 // IMPORTANTE — ESCOPO DO JSVM: o PocketBase executa cada callback num pool de
 // VM separado, então função ou constante declarada fora do callback NÃO existe
-// em tempo de execução (ReferenceError). Todo o código fica INLINE dentro de
-// cada callback, mesmo que repetido.
-//
-// Trava da instalação: cabeçalho `x-instalar-key`. Chave descartável, existe só
-// para esta instalação; o arquivo é neutralizado logo depois.
+// em tempo de execução (ReferenceError). Todo o código fica INLINE.
 
 // -------------------------------------------------------------- INSTALAÇÃO
 routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
   const CHAVE = 'p4x7-instalar-logo-2026'
-  const recebida = e.request.header.get('x-instalar-key') || ''
-  if (recebida !== CHAVE) {
+  if ((e.request.header.get('x-instalar-key') || '') !== CHAVE) {
     return e.json(401, { ok: false, erro: 'nao autorizado' })
   }
 
@@ -87,40 +94,37 @@ routerAdd('POST', '/backend/v1/public/instalar-logo-p4x7', (e) => {
   }
 })
 
-// -------------------------------------------------------------- ENTREGA
-// O `og:image` do cartão do link aponta para cá.
-//
-// POR QUE ESTA ROTA EXISTE: o `index.html` é estático e não sabe o nome do
-// arquivo da logo — ele muda a cada envio pela tela de Configurações. Esta rota
-// descobre o nome atual e devolve os BYTES da imagem.
-//
-// POR QUE DEVOLVE BYTES E NÃO UM REDIRECIONAMENTO: o rastreador que monta o
-// cartão no WhatsApp não segue redirecionamento ao buscar a imagem — ele
-// simplesmente descarta. Então buscamos o arquivo aqui dentro e repassamos o
-// conteúdo, com o mesmo tipo.
+// -------------------------------------------------------------- LOGO (bytes)
 routerAdd('GET', '/backend/v1/public/logo-escola', (e) => {
   try {
     const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
     const nomeLogo = time.getString('logo') || ''
     if (nomeLogo) {
-      // Mesma instância, mesmo host: o arquivo é buscado e repassado.
-      const base = 'https://' + e.request.header.get('host')
       const res = $http.send({
-        url: base + '/api/files/teams/' + time.id + '/' + nomeLogo,
+        url:
+          'https://crm-de-vendas-comercial-5ac50.shrd02.internal.goskip.dev/api/files/teams/' +
+          time.id +
+          '/' +
+          nomeLogo,
         method: 'GET',
         timeout: 20,
       })
       if (res && res.statusCode === 200 && res.body && res.body.length > 500) {
+        let tipo = 'image/png'
+        if (nomeLogo.indexOf('.jpg') > 0 || nomeLogo.indexOf('.jpeg') > 0) tipo = 'image/jpeg'
+        else if (nomeLogo.indexOf('.svg') > 0) tipo = 'image/svg+xml'
         e.response.header().set('Cache-Control', 'public, max-age=300')
-        return e.blob(200, 'image/png', res.body)
+        return e.blob(200, tipo, res.body)
       }
       console.log('logo-escola: busca devolveu ' + (res ? res.statusCode : 'nada'))
+    } else {
+      console.log('logo-escola: time sem logo cadastrada')
     }
   } catch (errT) {
     console.log('logo-escola: ' + errT.message)
   }
 
-  // 2º: SVG gerado na hora — sempre existe, nunca fica sem imagem
+  // Sem logo: SVG na hora, para o cartão nunca ficar sem imagem
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">' +
     '<rect width="1200" height="630" fill="#0A3A42"/>' +
@@ -131,4 +135,21 @@ routerAdd('GET', '/backend/v1/public/logo-escola', (e) => {
   e.response.header().set('Content-Type', 'image/svg+xml; charset=utf-8')
   e.response.header().set('Cache-Control', 'public, max-age=300')
   return e.string(200, svg)
+})
+
+// -------------------------------------------------------------- IDENTIDADE
+// Nome e logo para a tela de login (roda antes de haver sessão).
+routerAdd('GET', '/backend/v1/public/escola', (e) => {
+  try {
+    const time = $app.findRecordById('teams', '3oa9s5vp8qv4wsu')
+    const nomeLogo = time.getString('logo') || ''
+    const base = 'https://crm-de-vendas-comercial-5ac50.shrd02.internal.goskip.dev'
+    return e.json(200, {
+      nome: time.getString('name') || 'Escola Paradiso',
+      logo: nomeLogo ? base + '/api/files/teams/' + time.id + '/' + nomeLogo : '',
+    })
+  } catch (err) {
+    console.log('escola: ' + err.message)
+    return e.json(200, { nome: 'Escola Paradiso', logo: '' })
+  }
 })
