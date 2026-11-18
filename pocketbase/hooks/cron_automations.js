@@ -312,9 +312,55 @@ cronAdd('automation_followups', '0 * * * *', () => {
           }
 
           // --- 2. Notificação para a equipe ----------------------------
+          //
+          // ENTULHO CORRIGIDO (18/11/2026).
+          //
+          // Este bloco criava uma notificação NOVA a cada execução do cron —
+          // que roda de hora em hora — para CADA negócio parado, e para cada
+          // membro da fila da secretaria. Nada deduplicava. Resultado medido
+          // nesta data: **19.866 notificações "Follow-up automático"**, com
+          // até três do MESMO negócio no mesmo segundo. Todas não lidas.
+          //
+          // O dano não era só visual: o sino baixava TUDO a cada 30 segundos
+          // (getFullList pagina de 1000 em 1000 → 11 requisições), em toda aba
+          // aberta. Isso saturado deixava a Central lenta e o envio de anexo
+          // demorava atrás da fila.
+          //
+          // Duas travas agora:
+          //   1. só avisa UMA vez por dia por negócio (o texto fala em "dias
+          //      sem atividade"; repetir de hora em hora não informa nada);
+          //   2. não cria se já existe aviso NÃO LIDO para o mesmo negócio.
           const destinatarios = ownerId ? [ownerId] : filaSecretaria
+          const umDiaAtras =
+            new Date(Date.now() - 24 * 60 * 60 * 1000)
+              .toISOString()
+              .replace('T', ' ')
+              .substring(0, 19) + 'Z'
           for (let n = 0; n < destinatarios.length; n++) {
             try {
+              // já avisado sobre este negócio, para esta pessoa?
+              const jaAvisado = $app.findRecordsByFilter(
+                'notifications',
+                `user = '${destinatarios[n]}' && link = '/pipeline?deal=${deal.id}'`,
+                '-created',
+                1,
+                0,
+              )
+              if (jaAvisado.length > 0) {
+                // não lido → não repete de jeito nenhum.
+                // lido → só volta a avisar depois de 24h.
+                const anterior = jaAvisado[0]
+                const quando = (anterior.getString('created') || '')
+                  .replace('T', ' ')
+                  .replace('Z', '')
+                if (!anterior.getBool('read') || quando >= umDiaAtras.replace('Z', '')) {
+                  // NÃO conta em totalJaAvisados: esse número é o de negócios
+                  // que já receberam a MENSAGEM. Misturar os dois estragaria
+                  // a leitura do log do cron.
+                  continue
+                }
+              }
+
               const notifCol = $app.findCollectionByNameOrId('notifications')
               const notif = new Record(notifCol)
               notif.set('user', destinatarios[n])
