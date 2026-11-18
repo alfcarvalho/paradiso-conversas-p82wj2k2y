@@ -446,12 +446,21 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
         if (base) link = base + (link.indexOf('/') === 0 ? '' : '/') + link
       }
 
+      // -----------------------------------------------------------------
+      // SEM ARTIGO ANTES DO NOME DA CRIANÇA
+      //
+      // Era "da nossa proposta para o " + nome. Com menina saía "para o Laura"
+      // (reclamado pelo Alfredo em 18/11/2026). O sistema não guarda o sexo da
+      // criança, e adivinhar pelo nome erra em muitos casos — então a frase é
+      // montada sem artigo, que fica correto para os dois: "proposta de
+      // matrícula para Laura" / "para João".
+      // -----------------------------------------------------------------
       const texto =
         'Olá, ' +
         (nome || 'família') +
         '! Aqui é a secretaria da ' +
         nomeEscola +
-        ' 💛 Queria saber o que você achou da visita e da nossa proposta para o ' +
+        ' 💛 Queria saber o que você achou da visita e da nossa proposta de matrícula para ' +
         crianca +
         '. Ficou alguma dúvida que eu possa ajudar? Se já quiser adiantar, é só preencher a pré-matrícula: ' +
         link
