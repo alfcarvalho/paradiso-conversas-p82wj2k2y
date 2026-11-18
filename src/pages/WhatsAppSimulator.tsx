@@ -449,9 +449,28 @@ export const WhatsAppSimulator: React.FC = () => {
       const m = teamMembers.find((item) => item.user === matchedDeal.owner)
       if (m?.expand?.user?.name) return m.expand.user.name
     }
-    // Check if the current user or default secretariat is handling it
+    // NOME DO ATENDENTE — nunca inventado.
+    //
+    // Antes: `'Letticia (Secretaria)'` fixo no código. Toda conversa em
+    // atendimento humano aparecia como sendo da Letticia, mesmo quando quem
+    // respondia era outra pessoa (ou o próprio Alfredo testando). Em
+    // 18/11/2026 ele reclamou: "as respostas estão saindo com o nome de
+    // atendente da Letícia".
+    //
+    // Ordem: dono do negócio → quem assumiu a conversa → quem está logado →
+    // "Secretaria". Sem nome de pessoa inventado em nenhum caso.
     if (conv.status === 'human_takeover') {
-      return 'Letticia (Secretaria)'
+      const assumiu =
+        (conv as unknown as { handled_by?: string }).handled_by ||
+        (conv as unknown as { assigned_to?: string }).assigned_to ||
+        ''
+      if (assumiu) {
+        const membro = teamMembers.find((item) => item.user === assumiu)
+        const nomeMembro = membro?.expand?.user?.name
+        if (nomeMembro) return nomeMembro
+      }
+      if (user?.name) return user.name
+      return 'Secretaria'
     }
     return 'Agente IA Escolar'
   }
@@ -1583,11 +1602,16 @@ export const WhatsAppSimulator: React.FC = () => {
                         const isFamily = m.sender === 'family'
                         const isBot = m.sender === 'bot'
                         const isHuman = m.sender === 'human'
+                        // Nome de quem enviou. Antes era 'Letticia (Escola)'
+                        // fixo: toda mensagem humana saía no nome dela, mesmo
+                        // quando quem digitou foi outra pessoa da secretaria.
                         const senderName = isFamily
                           ? selectedConv.family_name || 'Família'
                           : isBot
                             ? 'Agente IA'
-                            : 'Letticia (Escola)'
+                            : getAttendantName(selectedConv) === 'Agente IA Escolar'
+                              ? user?.name || 'Secretaria'
+                              : getAttendantName(selectedConv)
 
                         return (
                           <div
