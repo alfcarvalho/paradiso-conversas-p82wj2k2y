@@ -540,7 +540,7 @@ export const Layout: React.FC = () => {
                     <img
                       src={logoUrl}
                       alt={team?.name || 'Escola'}
-                      className="w-full h-full object-contain p-1 rounded-2xl bg-white"
+                      className="w-full h-full object-contain p-1 rounded-xl bg-white"
                     />
                   ) : (
                     <VinculoMark size={28} variant="branco" />

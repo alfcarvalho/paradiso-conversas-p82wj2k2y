@@ -188,6 +188,19 @@ export const authService = {
   },
 
   /**
+   * Nome e logo da escola SEM sessão.
+   *
+   * A tela de login roda antes de qualquer autenticação e não consegue ler a
+   * coleção `teams` (a regra exige vínculo). Esta rota devolve apenas nome e
+   * logo — material de divulgação, não dado de família.
+   */
+  async getIdentidadePublica() {
+    return await pb.send<{ nome: string; logo: string }>('/backend/v1/public/escola', {
+      method: 'GET',
+    })
+  },
+
+  /**
    * Redefinição de senha de uma funcionária pela direção da escola.
    *
    * POR QUÊ: a conta existe, está verificada e tem vínculo, mas a pessoa não

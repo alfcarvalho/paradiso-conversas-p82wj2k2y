@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import {
   GraduationCap,
@@ -31,6 +31,42 @@ export const Login: React.FC = () => {
   const location = useLocation()
   const { toast } = useToast()
 
+  /**
+   * Identidade da escola ANTES do login.
+   *
+   * POR QUÊ: esta tela roda sem sessão, então não consegue ler a coleção
+   * `teams` (a regra exige vínculo) — e `team` chega nulo. Sem isto, a tela de
+   * entrada mostrava a marca genérica do sistema em vez da logo da escola, e
+   * aparecia "Vínculo" como se fosse o nome da escola.
+   *
+   * Nome e logo são material de divulgação, não dado de família: a rota
+   * /backend/v1/public/escola devolve só isso, sem exigir login.
+   */
+  const [escola, setEscola] = useState<{ nome: string; logo: string }>({
+    nome: 'Escola Paradiso',
+    logo: '',
+  })
+
+  useEffect(() => {
+    let cancelado = false
+    authService
+      .getIdentidadePublica()
+      .then((d) => {
+        if (!cancelado && d) {
+          setEscola({
+            nome: d.nome || 'Escola Paradiso',
+            logo: d.logo || '',
+          })
+        }
+      })
+      .catch(() => {
+        /* sem identidade pública: segue com o nome padrão */
+      })
+    return () => {
+      cancelado = true
+    }
+  }, [])
+
   const from = (location.state as any)?.from?.pathname || '/dashboard'
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -61,11 +97,35 @@ export const Login: React.FC = () => {
       navigate(from, { replace: true })
     } catch (err: any) {
       console.error('Login error:', err)
-      toast({
-        variant: 'destructive',
-        title: isRegister ? 'Erro ao cadastrar' : 'Erro ao entrar',
-        description: err.message || 'Verifique suas credenciais e tente novamente.',
-      })
+      // A mensagem crua do servidor é "Failed to authenticate." em inglês, e
+      // não diz o que fazer. Para quem só quer entrar, o que importa é: ou a
+      // senha está errada, ou o e-mail está errado — e a saída é pedir a senha
+      // nova para a direção.
+      const status = err?.status || err?.response?.status
+      const ehCredencial = status === 400 || /authenticat/i.test(err?.message || '')
+
+      if (isRegister) {
+        toast({
+          variant: 'destructive',
+          title: 'Erro ao cadastrar',
+          description:
+            err.message || 'Não foi possível criar a conta. Tente novamente em instantes.',
+        })
+      } else if (ehCredencial) {
+        toast({
+          variant: 'destructive',
+          title: 'E-mail ou senha não conferem',
+          description:
+            'Confira se digitou o e-mail completo e a senha certa. Se a senha foi trocada ou esquecida, peça à direção para redefinir em Equipe → Redefinir senha.',
+        })
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Não foi possível entrar agora',
+          description:
+            'O sistema não respondeu. Tente de novo em alguns instantes; se continuar, avise a direção.',
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -107,7 +167,10 @@ export const Login: React.FC = () => {
     }
   }
 
-  const logoUrl = team?.logo && team?.id ? getPocketBaseFileUrl('teams', team.id, team.logo) : null
+  // Depois do login, `team` tem a logo; antes dele, a identidade pública.
+  const logoUrl =
+    team?.logo && team?.id ? getPocketBaseFileUrl('teams', team.id, team.logo) : escola.logo || null
+  const nomeEscola = team?.name || escola.nome || 'Escola Paradiso'
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-900">
@@ -121,26 +184,14 @@ export const Login: React.FC = () => {
         <div className="relative z-10">
           <div className="flex items-center gap-3">
             {logoUrl ? (
-              <div className="w-12 h-12 rounded-2xl bg-white p-1.5 flex items-center justify-center shadow-lg border border-slate-700">
-                <img
-                  src={logoUrl}
-                  alt={team?.name || 'Escola'}
-                  className="w-full h-full object-contain"
-                />
+              <div className="rounded-2xl bg-white px-3 py-2 flex items-center justify-center shadow-lg">
+                <img src={logoUrl} alt={nomeEscola} className="h-14 w-auto object-contain" />
               </div>
             ) : (
               <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center shadow-lg shadow-teal-900/40">
                 <VinculoMark size={32} variant="branco" />
               </div>
             )}
-            <div>
-              <span className="font-extrabold text-xl tracking-tight text-white block">
-                {team?.name || 'Vínculo'}
-              </span>
-              <span className="text-xs text-[#8FBBD6] font-semibold tracking-wider uppercase">
-                Painel da Escola
-              </span>
-            </div>
           </div>
         </div>
 
@@ -151,7 +202,7 @@ export const Login: React.FC = () => {
           </div>
 
           <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
-            Bem-vindo de volta ao painel da Escola Paradiso.
+            Bem-vindo de volta ao painel da {nomeEscola}.
           </h2>
 
           <div className="space-y-3 text-sm text-slate-300">
@@ -170,8 +221,10 @@ export const Login: React.FC = () => {
           </div>
         </div>
 
-        <div className="relative z-10 text-xs text-slate-400 border-t border-slate-800/60 pt-4 flex items-center justify-between">
-          <span>© {new Date().getFullYear()} Escola Paradiso</span>
+        <div className="relative z-10 text-xs text-slate-400 border-t border-[#1B3A5C] pt-4 flex items-center justify-between">
+          <span>
+            © {new Date().getFullYear()} {nomeEscola}
+          </span>
           <span>Uso interno · Dados protegidos (LGPD)</span>
         </div>
       </div>
@@ -182,17 +235,13 @@ export const Login: React.FC = () => {
           {/* Mobile Logo Header */}
           <div className="lg:hidden flex items-center justify-center mb-8">
             {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={team?.name || 'Escola Paradiso'}
-                className="h-16 w-auto object-contain"
-              />
+              <img src={logoUrl} alt={nomeEscola} className="h-16 w-auto object-contain" />
             ) : (
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
                   <VinculoMark size={26} />
                 </div>
-                <span className="font-bold text-lg text-slate-900">Escola Paradiso</span>
+                <span className="font-bold text-lg text-slate-900">{nomeEscola}</span>
               </div>
             )}
           </div>
