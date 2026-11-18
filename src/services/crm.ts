@@ -1736,6 +1736,7 @@ export const whatsappOfficialService = {
   async sendWhatsAppMedia(
     conversationId: string,
     file: File,
+    senderName?: string,
   ): Promise<{ ok?: boolean; delivered?: boolean; warning?: string; media_id?: string }> {
     const dataBase64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
@@ -1761,6 +1762,7 @@ export const whatsappOfficialService = {
           filename: file.name || 'arquivo',
           mimeType: file.type || 'application/octet-stream',
           dataBase64,
+          senderName: senderName || undefined,
         }),
       },
     )

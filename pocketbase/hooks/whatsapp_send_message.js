@@ -267,7 +267,22 @@ routerAdd(
 
             const agora = new Date().toISOString()
             const quem = (body.sender || '').trim() === 'bot' ? 'bot' : 'human'
-            hist.push({ sender: quem, text: message, timestamp: agora })
+            // QUEM ENVIOU DE VERDADE (bug 18/11: toda saída aparecia no inbox
+            // como "Alfredo"). O nome vem do próprio frontend, e na falta dele
+            // do usuário autenticado na rota (a rota exige auth). Fallback
+            // neutro "Secretaria" — nunca um nome inventado.
+            let nomeRemetente = (body.sender_name || '').trim()
+            if (!nomeRemetente) {
+              try {
+                if (e.auth && e.auth.id) nomeRemetente = (e.auth.get('name') || '').trim()
+              } catch (_) {}
+            }
+            hist.push({
+              sender: quem,
+              text: message,
+              timestamp: agora,
+              sender_name: nomeRemetente || 'Secretaria',
+            })
 
             // teto de 1 MB do campo json: mantém as últimas 60
             if (hist.length > 60) hist = hist.slice(hist.length - 60)

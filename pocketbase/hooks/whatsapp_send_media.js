@@ -1,6 +1,6 @@
 // Endpoint for sending media (image/audio/document) via Meta WhatsApp Cloud API
 // POST /backend/v1/whatsapp/send-media
-// Body: { conversationId, filename, mimeType, dataBase64 }
+// Body: { conversationId, filename, mimeType, dataBase64, senderName? }
 //
 // COMPORTAMENTO SEM TOKEN (estado atual da escola):
 // não dá erro 500 — grava a bolha localmente no messages_history com
@@ -232,6 +232,15 @@ routerAdd(
               m.kind === 'audio' ||
               m.kind === 'document'),
         )
+        // QUEM ENVIOU (bug 18/11: toda saída aparecia como "Alfredo").
+        // Nome vem do frontend (senderName); na falta, do usuário autenticado
+        // na rota. Fallback neutro "Secretaria" — nunca nome inventado.
+        let nomeRemetente = (body.senderName || body.sender_name || '').trim()
+        if (!nomeRemetente) {
+          try {
+            if (e.auth && e.auth.id) nomeRemetente = (e.auth.get('name') || '').trim()
+          } catch (_) {}
+        }
         hist.push({
           id: mediaRecordId
             ? 'media_' + mediaRecordId
@@ -245,6 +254,8 @@ routerAdd(
           media_url: mediaUrl,
           ts: agora,
           delivered: delivered,
+          sender: 'human',
+          sender_name: nomeRemetente || 'Secretaria',
         })
         if (hist.length > 60) hist = hist.slice(hist.length - 60)
         conv.set('last_message', '📎 ' + filename)

@@ -342,6 +342,8 @@ export interface WhatsAppMessage {
   sender: 'family' | 'bot' | 'human'
   text: string
   timestamp: string
+  /** Nome de quem enviou de verdade (atendente humano), gravado no histórico. */
+  sender_name?: string
   /** Bolha de mídia (imagem/áudio/documento) enviada pelo atendente. */
   kind?: 'image' | 'audio' | 'document'
   mime?: string
@@ -801,6 +803,10 @@ export interface WhatsAppSendMessagePayload {
   message: string
   team_id?: string
   name?: string
+  /** Bot ou humano (default: human). */
+  sender?: 'bot' | 'human'
+  /** Nome de quem enviou de verdade — aparece no inbox (nada de nome fixo). */
+  sender_name?: string
 }
 
 export interface WhatsAppSendMessageResponse {
