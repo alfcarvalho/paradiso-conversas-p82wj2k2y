@@ -96,6 +96,16 @@ import {
 } from '@/components/FormattedMessageRenderer'
 import { useAudioRecorder } from '@/hooks/use-audio-recorder'
 import { Mic, MicOff, Play, Square, Trash2 as Trash2Icon } from 'lucide-react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 
 // Quanto tempo a família está esperando resposta.
 //
@@ -231,6 +241,24 @@ export const WhatsAppSimulator: React.FC = () => {
   const [sendingNewConv, setSendingNewConv] = useState(false)
   const [sendingMedia, setSendingMedia] = useState(false)
   const mediaInputRef = useRef<HTMLInputElement | null>(null)
+
+  // ---------------------------------------------------------------------
+  // CONFIRMAÇÃO DE TESTE COM O BOT ATIVO
+  //
+  // O composer envia a mensagem "como se fosse a família" — é um teste.
+  // Com o bot ativo, o agente IA responde e a resposta sai DE VERDADE pela
+  // API oficial da Meta para o celular da família (e a janela de 24h pode
+  // recusar, erro 131047). Antes disso, um clique acidental bastava.
+  // A confirmação discreta evita que um teste vire conversa real.
+  // ---------------------------------------------------------------------
+  const [pendingBotTest, setPendingBotTest] = useState<string | null>(null)
+  const confirmarEnvio = (texto: string) => {
+    if (selectedConv?.status === 'human_takeover') {
+      handleSendMessage(texto)
+    } else {
+      setPendingBotTest(texto)
+    }
+  }
 
   // ---------------------------------------------------------------------
   // MICROFONE: gravar → preview (play + descartar) → enviar como voz
@@ -1320,41 +1348,6 @@ export const WhatsAppSimulator: React.FC = () => {
     },
   ]
 
-  // Cenarios de teste do agente.
-  //
-  // ANTES eram "Opcao 1/2/3", restos do menu numerico antigo. O motor atual NAO
-  // tem menu: ele conversa em linguagem natural e decide sozinho (acolhe, manda
-  // o video, convida para a visita e so entao libera o valor). Testar digitando
-  // "2" nao exercita nada e dava a impressao de bot quebrado.
-  //
-  // Agora cada cenario reproduz uma situacao real de atendimento.
-  const testPrompts = [
-    {
-      label: '🌟 Lead novo (Infantil 4)',
-      text: 'Olá, boa tarde! Gostaria de conhecer a escola. Minha filha tem 4 anos e procuramos o Infantil 4.',
-    },
-    {
-      label: '🍼 Berçário (1 ano)',
-      text: 'Oi! Tenho um bebê de 1 ano e queria saber sobre o berçário de vocês.',
-    },
-    {
-      label: '💰 Pediu valor de cara',
-      text: 'Bom dia, quanto custa a mensalidade do Infantil 3?',
-    },
-    {
-      label: '📅 Quer agendar visita',
-      text: 'Queria marcar uma visita. Pode ser quinta-feira às 14h?',
-    },
-    {
-      label: '👨‍👩‍👧 Já é família',
-      text: 'Oi, sou mãe do Infantil 2 e preciso falar com a secretaria.',
-    },
-    {
-      label: '💬 Falar com atendente',
-      text: 'Pode me passar para uma pessoa da secretaria, por favor?',
-    },
-  ]
-
   return (
     <div className="flex flex-col h-[calc(100vh-4.25rem)] -m-4 sm:-m-6 bg-[#F8FAFC] overflow-hidden text-slate-800 font-sans">
       {/* 2-Column RD Station Conversas Inbox Container */}
@@ -2005,23 +1998,6 @@ export const WhatsAppSimulator: React.FC = () => {
                     <div ref={chatEndRef} />
                   </div>
 
-                  {/* Ready-to-use Scenarios bar (Gatilhos rápidos) */}
-                  <div className="px-4 py-2 bg-white border-t border-[#E5E9F0] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 mr-1">
-                      Cenários:
-                    </span>
-                    {testPrompts.map((tp, idx) => (
-                      <button
-                        key={idx}
-                        disabled={loading}
-                        onClick={() => handleSendMessage(tp.text)}
-                        className="shrink-0 px-2.5 py-1 rounded-full bg-[#F8FAFC] hover:bg-teal-50 hover:text-teal-900 hover:border-[#c7ede6] text-[10px] font-medium text-slate-600 transition-colors border border-[#E5E9F0]"
-                      >
-                        {tp.label}
-                      </button>
-                    ))}
-                  </div>
-
                   {/* Canned Responses Dropdown / Quick Replies Drawer */}
                   {showQuickReplies && (
                     <div className="p-3 bg-white border-t border-[#E5E9F0] max-h-48 overflow-y-auto space-y-1.5 shrink-0">
@@ -2199,7 +2175,7 @@ export const WhatsAppSimulator: React.FC = () => {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault()
-                          handleSendMessage()
+                          confirmarEnvio(inputText)
                         }
                       }}
                       placeholder={
@@ -2213,7 +2189,7 @@ export const WhatsAppSimulator: React.FC = () => {
 
                     <Button
                       disabled={loading || !inputText.trim()}
-                      onClick={() => handleSendMessage()}
+                      onClick={() => confirmarEnvio(inputText)}
                       size="icon"
                       className="h-10 w-10 shrink-0 bg-teal-600 hover:bg-teal-700 text-white rounded-lg shadow-2xs"
                     >
@@ -2955,6 +2931,42 @@ export const WhatsAppSimulator: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmação discreta antes do teste com o bot ativo: o clique
+          acidental não vira conversa real com a família. */}
+      <AlertDialog
+        open={pendingBotTest !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBotTest(null)
+        }}
+      >
+        <AlertDialogContent className="max-w-md rounded-xl border-[#E5E9F0]">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-sm font-semibold text-slate-900">
+              Teste: o agente vai responder e enviar pela API oficial. Continuar?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-slate-600">
+              A mensagem entra como se fosse a família e a resposta do agente sai de verdade pelo
+              WhatsApp da escola para {selectedConv?.family_name || 'o contato'}.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-0">
+            <AlertDialogCancel className="h-9 text-xs border-[#E5E9F0] rounded-lg">
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="h-9 text-xs bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-medium"
+              onClick={() => {
+                const texto = pendingBotTest
+                setPendingBotTest(null)
+                if (texto) handleSendMessage(texto)
+              }}
+            >
+              Continuar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
