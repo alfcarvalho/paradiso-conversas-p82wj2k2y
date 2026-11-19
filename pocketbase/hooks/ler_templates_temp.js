@@ -12,12 +12,37 @@ routerAdd('POST', '/backend/v1/public/ler-templates-t6k2', (e) => {
 
   let token = ''
   let waba = ''
+  let pnid = ''
   try {
     token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
     waba = ($secrets.get('WHATSAPP_BUSINESS_ACCOUNT_ID') || '').trim()
+    pnid = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim()
   } catch (_) {}
   if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
   if (!waba) waba = ($os.getenv('WHATSAPP_BUSINESS_ACCOUNT_ID') || '').trim()
+  if (!pnid) pnid = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+
+  // O segredo com o id da conta NÃO existe neste projeto. O jeito confiável de
+  // descobrir a WABA é perguntar ao próprio número: a resposta traz a entidade
+  // WABA com o id real.
+  if (!waba && pnid) {
+    try {
+      const rn = $http.send({
+        url: 'https://graph.facebook.com/v21.0/' + pnid + '?fields=health_status',
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token },
+        timeout: 30,
+      })
+      const ent = ((rn.json || {}).health_status || {}).entities || []
+      for (let i = 0; i < ent.length; i++) {
+        if (ent[i].entity_type === 'WABA' && ent[i].id) {
+          waba = '' + ent[i].id
+          break
+        }
+      }
+    } catch (_) {}
+  }
+  out.waba = waba ? waba.slice(-6) : '(nao descoberta)'
 
   // 1) Meta
   try {
