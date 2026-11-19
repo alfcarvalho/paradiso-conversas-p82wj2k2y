@@ -17,7 +17,6 @@ import CreateTeam from '@/pages/CreateTeam'
 import AcceptInvite from '@/pages/AcceptInvite'
 import ResetPassword from '@/pages/ResetPassword'
 import KnowledgeBase from '@/pages/KnowledgeBase'
-import WhatsAppSimulator from '@/pages/WhatsAppSimulator'
 import Automations from '@/pages/Automations'
 import AgentsAndSkills from '@/pages/AgentsAndSkills'
 import Importation from '@/pages/Importation'
@@ -180,14 +179,6 @@ export function App() {
               <Route path="/negocios" element={<Navigate to="/familias" replace />} />
 
               {/* ---- CONVERSAS ---- */}
-              <Route
-                path="/whatsapp"
-                element={
-                  <AreaGuard area="conversas">
-                    <WhatsAppSimulator />
-                  </AreaGuard>
-                }
-              />
               <Route
                 path="/contatos"
                 element={
