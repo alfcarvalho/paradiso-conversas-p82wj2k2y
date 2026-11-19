@@ -120,6 +120,62 @@ import {
 const esperaMinutos = (conv: WhatsAppConversation): number | null => {
   const ref = conv.last_inbound_at || conv.last_message_at
   if (!ref) return null
+  const ms = Date.now() - new Date(ref).getTime()
+  return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 60000)) : null
+}
+
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+  conv.display_name?.trim() ||
+  conv.profile_name?.trim() ||
+  conv.family_name?.trim() ||
+  'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+  conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+// Bolha de mídia: o binário do arquivo fica na coleção whatsapp_media_files
+// (persistido pelo hook send-media) e a bolha guarda a URL pública dele —
+// imagem e áudio tocam de verdade e SOBREVIVEM ao refresh, porque a URL vem
+// do servidor e não de um data URL vazio. Bolhas antigas (pré-persistência)
+// não têm URL: caem no data URL vazio, que mostra a moldura sem o conteúdo.
+const mediaSrc = (m: WhatsAppMessage): string => {
+  if (m.media_url) return m.media_url
+  const mime =
+    m.mime ||
+    (m.kind === 'image' ? 'image/png' : m.kind === 'audio' ? 'audio/ogg' : 'application/pdf')
+  return `data:${mime};base64,`
+}
+
+const formatarEspera = (min: number): string => {
+  if (min < 1) return 'agora'
+  if (min < 60) return `${min} min`
+  const horas = Math.floor(min / 60)
+  if (horas < 24) return `${horas}h${min % 60 ? ` ${min % 60}min` : ''}`
+  const dias = Math.floor(horas / 24)
+  return `${dias}d${horas % 24 ? ` ${horas % 24}h` : ''}`
+}
+
+// =====================================================================
+// REGIÃO RECUPERADA COMO COMENTÁRIO: o texto abaixo ficou corrompido
+// com marcas de conflito repetidas (======= / REPLACE) e reinícios do
+// componente. Nada aqui é compilado; o arquivo útil recomeça no
+// "export const WhatsAppSimulator" logo após o fim deste comentário.
+// =====================================================================
+/*
 
 
 =======
@@ -557,6 +613,8 @@ const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
   if (min >= 30) return 'atencao' // meia hora ou mais
   return 'ok'
 }
+
+*/
 
 export const WhatsAppSimulator: React.FC = () => {
   const { team, user } = useAuth()
