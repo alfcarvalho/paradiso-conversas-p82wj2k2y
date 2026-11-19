@@ -160,6 +160,25 @@ const nomeDeExibicao = (conv: WhatsAppConversation): string =>
 
 // Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
 // família na base fundadora) ou, como fallback, o negócio vinculado.
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+=======
+REPLACE-MARK
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
 const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
  conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
 
@@ -170,22 +189,16 @@ const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
   if (min >= 30) return 'atencao' // meia hora ou mais
   return 'ok'
 }
-
-// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
-// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
-// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
-// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
-const nomeDeExibicao = (conv: WhatsAppConversation): string =>
-  conv.display_name?.trim() ||
-  conv.profile_name?.trim() ||
-  conv.family_name?.trim() ||
-  'Família'
-
-// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
-// família na base fundadora) ou, como fallback, o negócio vinculado.
-const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
-  conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
-
+=======
+REPLACE
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+=======
 // Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
 // com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
 // WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
@@ -211,90 +224,101 @@ const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
 
 export const WhatsAppSimulator: React.FC = () => {
   const { team, user } = useAuth()
-  const { toast } = useToast()
+=======
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
 
-  const [selectedConv, setSelectedConv] = useState<WhatsAppConversation | null>(null)
-  const [messages, setMessages] = useState<WhatsAppMessage[]>([])
-  const [inputText, setInputText] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [fetching, setFetching] = useState(true)
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
 
-  // Filtros & busca + vista "Arquivadas" (conversas encerradas ficam fora
-  // da lista principal, mesmo padrão do filtro de apagadas).
-  const [showArchived, setShowArchived] = useState(false)
-  const [urlParams] = useSearchParams()
-  const [searchTerm, setSearchTerm] = useState(() => urlParams.get('telefone') || '')
-  const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('all')
-  const [selectedAttendantFilter, setSelectedAttendantFilter] = useState<string>('all')
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all')
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
 
-  // Supporting CRM data for filters & tabs
-  const [deals, setDeals] = useState<Deal[]>([])
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
-  const [grades, setGrades] = useState<SchoolGrade[]>([])
+=======
+=======
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
 
-  // Right panel Active Tab: 'mensagens' | 'perfil' | 'atividades'
-  const [activeRightTab, setActiveRightTab] = useState<'mensagens' | 'perfil' | 'atividades'>(
-    'mensagens',
-  )
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
 
-  // Associated Deal & Activities state for the active conversation
-  const [activeDeal, setActiveDeal] = useState<Deal | null>(null)
-  const [dealActivities, setDealActivities] = useState<Activity[]>([])
-  const [loadingDealDetails, setLoadingDealDetails] = useState(false)
-  const [savingDeal, setSavingDeal] = useState(false)
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+=======
+REPLACE
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
 
-  // Deal Form editable fields
-  const [dealTitle, setDealTitle] = useState('')
-  const [dealChildName, setDealChildName] = useState('')
-  const [dealChildDob, setDealChildDob] = useState('')
-  const [dealGrade, setDealGrade] = useState('')
-  const [dealShift, setDealShift] = useState<SchoolShift>('matutino')
-  const [dealMotherName, setDealMotherName] = useState('')
-  const [dealFatherName, setDealFatherName] = useState('')
-  const [dealContactPhone, setDealContactPhone] = useState('')
-  const [dealContactEmail, setDealContactEmail] = useState('')
-  const [dealOrigin, setDealOrigin] = useState<LeadOrigin>('site')
-  const [dealVisitDate, setDealVisitDate] = useState('')
-  const [dealVisitConductor, setDealVisitConductor] = useState('')
-  const [dealVisitNotes, setDealVisitNotes] = useState('')
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
 
-  // New Activity form state
-  const [newActivityTitle, setNewActivityTitle] = useState('')
-  const [newActivityType, setNewActivityType] = useState<
-    'call' | 'email' | 'meeting' | 'follow-up' | 'note'
-  >('follow-up')
-  const [newActivityDate, setNewActivityDate] = useState('')
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
 
-  // ---------------------------------------------------------------------
-  // MODAL: NOVA CONVERSA — A ESCOLA ESCREVE PARA A FAMÍLIA
-  //
-  // ANTES este modal pedia "Mensagem Inicial da Família", ou seja, inventava
-  // uma mensagem RECEBIDA. O texto entrava como se a família tivesse escrito,
-  // o bot respondia e a conversa caía na caixa da escola. A secretaria
-  // queria o contrário: escrever para a família.
-  //
-  // AGORA: o texto é a mensagem que a ESCOLA envia, e o destinatário é
-  // escolhido por carteira de contato, série e turno (ou um número avulso).
-  // ---------------------------------------------------------------------
-  const [isNewConvModalOpen, setIsNewConvModalOpen] = useState(false)
-  const [newMessage, setNewMessage] = useState(
-    'Olá! Aqui é a secretaria da Escola Paradiso. Podemos conversar sobre a matrícula do seu filho?',
-  )
-  const [wallets, setWallets] = useState<Array<{ id: string; name: string; code?: string }>>([])
-  const [selWallets, setSelWallets] = useState<string[]>([])
-  const [selGrade, setSelGrade] = useState<string>('')
-  const [selShift, setSelShift] = useState<string>('')
-  const [modoDestino, setModoDestino] = useState<'carteira' | 'avulso'>('carteira')
-  const [avulsoPhone, setAvulsoPhone] = useState('')
-  const [previaTotal, setPreviaTotal] = useState<number | null>(null)
-  const [previaAmostra, setPreviaAmostra] = useState<
-    Array<{ nome: string; telefone: string; serie?: string; turno?: string }>
-  >([])
-  const [contandoPrevia, setContandoPrevia] = useState(false)
-  const [sendingNewConv, setSendingNewConv] = useState(false)
-  const [sendingMedia, setSendingMedia] = useState(false)
-  const mediaInputRef = useRef<HTMLInputElement | null>(null)
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
 =======
 // Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
 // com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
