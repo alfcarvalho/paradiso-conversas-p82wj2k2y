@@ -277,11 +277,23 @@ routerAdd(
                 if (e.auth && e.auth.id) nomeRemetente = (e.auth.get('name') || '').trim()
               } catch (_) {}
             }
+            // wamid da Meta (quando ACEITOU o envio): chave que casa um
+            // `statuses: failed` posterior do webhook com ESTA bolha — sem
+            // ele, uma falha assíncrona marca a bolha errada.
+            let wamidMeta = ''
+            try {
+              const arrM = resJson.messages
+              if (Array.isArray(arrM) && arrM[0] && arrM[0].id) wamidMeta = arrM[0].id
+            } catch (_) {}
+
             hist.push({
               sender: quem,
               text: message,
               timestamp: agora,
               sender_name: nomeRemetente || 'Secretaria',
+              direction: 'out',
+              delivered: true,
+              wamid: wamidMeta,
             })
 
             // teto de 1 MB do campo json: mantém as últimas 60

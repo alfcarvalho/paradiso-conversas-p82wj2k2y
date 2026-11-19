@@ -2230,7 +2230,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
 
     history.push(bolhaMidiaFamilia())
-    history.push({ sender: 'bot', text: reply, timestamp: new Date().toISOString() })
+    // Tique honesto na bolha do BOT: delivered=true SÓ quando a Meta aceitou
+    // (200 + wamid). Sem token, a resposta do bot é registrada como pendente
+    // (relógio âmbar) — nunca dois tiques de sucesso falso.
+    history.push({
+      sender: 'bot',
+      text: reply,
+      timestamp: new Date().toISOString(),
+      direction: 'out',
+      delivered: Boolean(sent),
+      wamid: wamidEnviado || '',
+    })
 
     // Teto de segurança: o campo messages_history aceita no máximo 1 MB.
     // Conversas longas estouravam esse limite e a resposta saía vazia.
@@ -2514,6 +2524,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // -------------------------------------------------------------------
     let sent = false
     let sendError = ''
+    let wamidEnviado = ''
 
     if (sendWhatsapp) {
       try {
@@ -2570,6 +2581,12 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
             timeout: 20,
           })
           sent = res.statusCode >= 200 && res.statusCode < 300
+          try {
+            const msgsMeta = res.json || {}
+            const arrMeta = msgsMeta.messages
+            if (sent && Array.isArray(arrMeta) && arrMeta[0] && arrMeta[0].id)
+              wamidEnviado = arrMeta[0].id
+          } catch (_) {}
           if (!sent) {
             const rj = res.json || {}
             sendError = (rj.error && rj.error.message) || 'HTTP ' + res.statusCode
@@ -2582,6 +2599,32 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         sendError = errSend.message
         console.log('bot: erro ao enviar:', errSend.message)
       }
+    }
+
+    // -------------------------------------------------------------------
+    // 8b. Tique honesto da bolha do BOT — só AGORA sabemos se a Meta aceitou.
+    //
+    // A conversa foi gravada antes do envio (seção 6), quando `sent` ainda
+    // era false. Sem esta atualização, a resposta do bot ficaria com relógio
+    // mesmo tendo saído de verdade. Atualiza a ÚLTIMA bolha do bot e regrava.
+    // -------------------------------------------------------------------
+    try {
+      for (let i = history.length - 1; i >= 0; i--) {
+        const bh = history[i]
+        if (bh && bh.sender === 'bot') {
+          bh.delivered = Boolean(sent)
+          bh.wamid = wamidEnviado || ''
+          if (!sent && sendError) bh.falha = sendError
+          break
+        }
+      }
+      if (conv && conv.id) {
+        conv.set('messages_history', history)
+        conv.set('message_count', history.length)
+        $app.save(conv)
+      }
+    } catch (errTick) {
+      console.log('bot: falha ao atualizar tique da resposta:', errTick.message)
     }
 
     // -------------------------------------------------------------------

@@ -356,6 +356,10 @@ export interface WhatsAppMessage {
   id?: string
   /** false quando o envio real pela Meta não aconteceu (WhatsApp Oficial sem token). */
   delivered?: boolean
+  /** Motivo da recusa da Meta (ex.: erro 131047 — janela de 24h fechada). */
+  falha?: string
+  /** wamid devolvido pela Meta quando ela ACEITOU o envio. */
+  wamid?: string
 }
 
 export interface WhatsAppConversation extends RecordModel {

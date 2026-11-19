@@ -345,7 +345,7 @@ routerAdd(
         console.log('send-media: falha ao montar mediaUrl:', errUrl.message)
       }
 
-      const gravarBolha = (delivered) => {
+      const gravarBolha = (delivered, wamid) => {
         if (!conv) return null
         let hist = []
         try {
@@ -386,6 +386,9 @@ routerAdd(
           media_url: mediaUrl,
           ts: agora,
           delivered: delivered,
+          // wamid devolvido pela Meta quando ACEITOU o envio: é a chave que
+          // casa um `statuses: failed` posterior do webhook com ESTA bolha.
+          wamid: wamid || '',
           sender: 'human',
           sender_name: nomeRemetente || 'Secretaria',
         })
@@ -614,9 +617,16 @@ routerAdd(
       }
 
       if (sendRes && sendRes.statusCode >= 200 && sendRes.statusCode < 300) {
+        // wamid da Meta: chave que casa um `statuses: failed` posterior do
+        // webhook (ex. 131047 — janela de 24h fechada) com ESTA bolha.
+        let wamidMeta = ''
+        try {
+          const arrM = (sendRes.json || {}).messages
+          if (Array.isArray(arrM) && arrM[0] && arrM[0].id) wamidMeta = arrM[0].id
+        } catch (_) {}
         let savedId3 = null
         try {
-          savedId3 = gravarBolha(true)
+          savedId3 = gravarBolha(true, wamidMeta)
         } catch (errHist) {
           console.log('send-media: falha ao gravar bolha local:', errHist.message)
         }

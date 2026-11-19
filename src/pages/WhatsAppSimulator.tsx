@@ -1932,6 +1932,17 @@ export const WhatsAppSimulator: React.FC = () => {
                                       <span title="Entregue pelo WhatsApp" className="inline-flex">
                                         <CheckCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                                       </span>
+                                    ) : m.falha ? (
+                                      <span
+                                        title={
+                                          'Não saiu para o WhatsApp: ' +
+                                          m.falha +
+                                          ' — peça que a família mande uma mensagem ou use um modelo aprovado.'
+                                        }
+                                        className="inline-flex items-center gap-0.5"
+                                      >
+                                        <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                      </span>
                                     ) : (
                                       <span
                                         title="Não saiu para o WhatsApp — registrada só no CRM"
@@ -1940,6 +1951,11 @@ export const WhatsAppSimulator: React.FC = () => {
                                         <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                                       </span>
                                     ))}
+                                  {!isFamily && m.falha && (
+                                    <span className="text-rose-500 font-medium truncate max-w-[220px]">
+                                      {m.falha}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>

@@ -10,8 +10,79 @@
 //  - assinatura inválida é REJEITADA também quando não há App Secret configurado
 //    (antes passava com um aviso e qualquer um podia injetar lead falso);
 //  - o telefone é normalizado (E.164) na entrada, para não duplicar lead.
+//  - um `statuses: failed` da Meta (ex. 131047, janela de 24h fechada) marca a
+//    bolha de saída correspondente no messages_history com delivered:false e o
+//    motivo — a tela passa a dizer a verdade (antes: dois tiques de sucesso falso).
 
 routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
+  // Leitor tolerante de `messages_history` — MESMA regra do send-message e do
+  // send-media. O campo json do PocketBase chega ao hook como BYTES (array de
+  // números) e JSON.parse(JSON.stringify(raw)) sobre bytes devolve números e
+  // re-corrompe. Aqui: string → parse; array de números → decodifica UTF-8 e
+  // parse; array de objetos → devolve como veio.
+  //
+  // DECLARADA DENTRO do callback: a JSVM do PocketBase executa callbacks num
+  // pool separado — função no topo do arquivo não é visível dentro dele.
+  const lerHistConv = (bruto) => {
+    let valor = bruto
+    const decodificarBytes = (bytes) => {
+      let s = ''
+      for (let i = 0; i < bytes.length; i++) {
+        const bNum = bytes[i]
+        if (bNum < 0x80) s += String.fromCharCode(bNum)
+        else if (bNum >= 0xc0 && bNum < 0xe0 && i + 1 < bytes.length) {
+          s += String.fromCharCode(((bNum & 0x1f) << 6) | (bytes[i + 1] & 0x3f))
+          i += 1
+        } else if (bNum >= 0xe0 && bNum < 0xf0 && i + 2 < bytes.length) {
+          s += String.fromCharCode(
+            ((bNum & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f),
+          )
+          i += 2
+        } else if (bNum >= 0xf0 && i + 3 < bytes.length) {
+          const cp =
+            ((bNum & 0x07) << 18) |
+            ((bytes[i + 1] & 0x3f) << 12) |
+            ((bytes[i + 2] & 0x3f) << 6) |
+            (bytes[i + 3] & 0x3f)
+          const c2 = cp - 0x10000
+          s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+          i += 3
+        } else i += 1
+      }
+      return s
+    }
+    for (let tent = 0; tent < 4; tent++) {
+      if (typeof valor === 'string') {
+        try {
+          valor = JSON.parse(valor)
+          continue
+        } catch (_) {
+          return []
+        }
+      }
+      if (Array.isArray(valor)) {
+        let soNumeros = valor.length > 0
+        for (let i2 = 0; i2 < valor.length; i2++) {
+          if (typeof valor[i2] !== 'number') {
+            soNumeros = false
+            break
+          }
+        }
+        if (soNumeros) {
+          try {
+            valor = JSON.parse(decodificarBytes(valor))
+            continue
+          } catch (_) {
+            return []
+          }
+        }
+        return valor
+      }
+      return []
+    }
+    return []
+  }
+
   try {
     const info = e.requestInfo() || {}
     const body = info.body || {}
@@ -157,6 +228,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             const errosSt = Array.isArray(s.errors) ? s.errors : []
             const primeiroErro = errosSt[0] || {}
             const wamid = (s.id || '').slice(-14)
+            // Id COMPLETO do evento: é a chave que casa o `failed` com a bolha
+            // de saída que gravou `wamid` no histórico no momento do envio.
+            const wamidCompleto = (s.id || '').trim()
             console.log(
               'META STATUS: ' +
                 (s.status || '?') +
@@ -187,23 +261,32 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 )
                 if (convsSt.length > 0) {
                   const convSt = convsSt[0]
-                  let histSt = convSt.get('messages_history')
-                  try {
-                    if (typeof histSt === 'string') histSt = JSON.parse(histSt)
-                  } catch (_) {
-                    histSt = []
-                  }
-                  if (Array.isArray(histSt) && !(histSt.length && typeof histSt[0] === 'number')) {
+                  // LEITOR TOLERANTE: `messages_history` chega como BYTES. O
+                  // guard antigo (`typeof histSt[0] === 'number'`) descartava
+                  // o histórico INTEIRO justamente no caso real — por isso o
+                  // `failed` da Meta nunca era aplicado e a bolha ficava com
+                  // dois tiques de sucesso falso.
+                  let histSt = lerHistConv(convSt.get('messages_history'))
+                  if (Array.isArray(histSt) && histSt.length > 0) {
+                    let mudou = false
                     for (let h = histSt.length - 1; h >= 0; h--) {
                       const mm = histSt[h]
-                      if (mm && typeof mm === 'object' && mm.direction === 'out') {
-                        mm.delivered = false
-                        mm.falha = (primeiroErro.title || 'recusada pela Meta').slice(0, 120)
-                        break
-                      }
+                      if (!(mm && typeof mm === 'object' && mm.direction === 'out')) continue
+                      // Casa pela bolha certa: primeiro pelo wamid gravado no
+                      // envio; sem wamid conhecido, última de saída da conversa.
+                      if (wamidCompleto && mm.wamid && mm.wamid !== wamidCompleto) continue
+                      mm.delivered = false
+                      mm.falha =
+                        (primeiroErro.code ? 'erro ' + primeiroErro.code + ' — ' : '') +
+                        (primeiroErro.title || 'recusada pela Meta')
+                      mm.falha = mm.falha.slice(0, 160)
+                      mudou = true
+                      break
                     }
-                    convSt.set('messages_history', histSt)
-                    $app.save(convSt)
+                    if (mudou) {
+                      convSt.set('messages_history', histSt)
+                      $app.save(convSt)
+                    }
                   }
                 }
               } catch (errSt) {
