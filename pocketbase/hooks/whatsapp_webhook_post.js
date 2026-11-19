@@ -247,6 +247,52 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   : ''),
             )
 
+            // `delivered` / `read`: a mensagem CHEGOU no aparelho. É o único
+            // sinal honesto de entrega — o HTTP 200 do nosso lado só diz que a
+            // Meta aceitou a chamada (e ela aceita até fora da janela de 24h,
+            // recusando depois com 131047).
+            if ((s.status === 'delivered' || s.status === 'read') && telSt) {
+              try {
+                const convD = $app.findRecordsByFilter(
+                  'whatsapp_conversations',
+                  'phone_number = {:p}',
+                  '-last_message_at',
+                  1,
+                  0,
+                  { p: '+' + telSt },
+                )
+                if (convD.length > 0) {
+                  const cD = convD[0]
+                  let histD = cD.get('messages_history')
+                  try {
+                    if (typeof histD === 'string') histD = JSON.parse(histD)
+                  } catch (_) {
+                    histD = []
+                  }
+                  if (Array.isArray(histD) && !(histD.length && typeof histD[0] === 'number')) {
+                    let mudou = false
+                    for (let h = histD.length - 1; h >= 0; h--) {
+                      const mm = histD[h]
+                      if (mm && typeof mm === 'object' && mm.direction === 'out') {
+                        if (mm.delivered !== true) {
+                          mm.delivered = true
+                          delete mm.falha
+                          mudou = true
+                        }
+                        break
+                      }
+                    }
+                    if (mudou) {
+                      cD.set('messages_history', histD)
+                      $app.save(cD)
+                    }
+                  }
+                }
+              } catch (errD) {
+                console.log('webhook: falha ao marcar bolha como entregue:', errD.message)
+              }
+            }
+
             // `failed`: marca a bolha de saída mais recente dessa conversa.
             if (s.status === 'failed' && telSt) {
               try {

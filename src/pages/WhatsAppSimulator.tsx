@@ -833,8 +833,40 @@ export const WhatsAppSimulator: React.FC = () => {
             description: `Enviada via WhatsApp Cloud API para ${family}.`,
           })
         } catch (apiErr: any) {
-          console.warn('Meta API fallback to wa.me:', apiErr)
-          // wa.me fallback
+          // -----------------------------------------------------------------
+          // MENSAGEM QUE NÃO SAI — AVISO HONESTO (19/11/2026)
+          //
+          // Antes: qualquer falha caía no silêncio de um `wa.me` aberto em
+          // outra aba, e a tela mostrava "Mensagem enviada". O Alfredo relatou
+          // exatamente isso — "mostra como se tivesse enviado, mas não chega".
+          //
+          // O caso mais comum é a JANELA DE 24 HORAS: o WhatsApp só permite
+          // texto livre até 24h depois da última mensagem da família. Depois
+          // disso a Meta recusa (erro 131047) — e o caminho certo é um TEMPLATE
+          // aprovado, não texto solto.
+          // -----------------------------------------------------------------
+          const codigo = apiErr?.code || apiErr?.data?.code || ''
+          const ehJanelaFechada =
+            codigo === 'WHATSAPP_WINDOW_CLOSED' ||
+            /24 ?h|window|janela/i.test(String(apiErr?.message || ''))
+
+          if (ehJanelaFechada) {
+            toast({
+              variant: 'destructive',
+              title: 'A janela de 24 horas está fechada',
+              description:
+                'O WhatsApp não aceita texto livre para esta família porque ela não escreve há mais de 24 horas. Use "Enviar mensagem da escola" e escolha um TEMPLATE aprovado — é o único caminho que entrega.',
+            })
+          } else {
+            toast({
+              variant: 'destructive',
+              title: 'A mensagem NÃO foi enviada',
+              description:
+                apiErr?.message || 'O WhatsApp da escola recusou o envio. Nada chegou à família.',
+            })
+          }
+          // wa.me continua como saída manual, mas o aviso acima já disse a
+          // verdade: nada saiu pelo CRM.
           const encoded = encodeURIComponent(text)
           window.open(`https://wa.me/${cleanPhone}?text=${encoded}`, '_blank')
         }

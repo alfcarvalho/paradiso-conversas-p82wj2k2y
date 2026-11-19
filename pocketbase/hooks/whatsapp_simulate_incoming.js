@@ -564,14 +564,29 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         if (temBinario) {
           $app.save(recMidia)
           entradaMediaId = recMidia.id
+          // `meta.appUrl` vem VAZIO neste projeto: chamar `.replace()` nele
+          // estourava "Cannot read property 'replace' of undefined or null"
+          // (log de 19/11 14:10) e a mídia recebida da família ficava sem URL.
+          // Usa o appUrl quando existir e, senão, o endereço do backend.
+          let baseMidia = ''
+          try {
+            baseMidia = ($app.settings().meta.appUrl || '').replace(/\/+$/, '')
+          } catch (_) {
+            baseMidia = ''
+          }
+          if (!baseMidia)
+            baseMidia = 'https://crm-de-vendas-comercial-5ac50.shrd02.internal.goskip.dev'
+          // Nome REAL gravado: o PocketBase renomeia o arquivo ao salvar (sufixo
+          // aleatório). Usar `nomeArq` montava uma URL que não existia (404).
+          const nomeGravado = recMidia.getString('file') || nomeArq
           entradaMediaUrl =
-            $app.settings().meta.appUrl.replace(/\/+$/, '') +
+            baseMidia +
             '/api/files/' +
             colMidia.id +
             '/' +
             recMidia.id +
             '/' +
-            encodeURIComponent(nomeArq)
+            encodeURIComponent(nomeGravado)
         }
       }
     } catch (errMidia) {
@@ -625,6 +640,16 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     if (jaEhHumano) {
       try {
+        // Tique honesto: estas tres variaveis PRECISAM existir antes da bolha do
+        // bot logo abaixo. Estavam sendo declaradas so na secao 7 (envio), DEPOIS
+        // deste ponto, e ler `sent` em `delivered: Boolean(sent)` estourava TDZ —
+        // "Cannot access a variable before initialization" — matando o motor
+        // inteiro com 500: a mensagem da familia nao era gravada, o inbox ficava
+        // mudo e ninguem recebia resposta (falha vista em 19/11/2026 ~11:56).
+        let sent = false
+        let sendError = ''
+        let wamidEnviado = ''
+
         history.push(bolhaMidiaFamilia())
         if (history.length > 60) history = history.slice(history.length - 60)
         conv.set('last_message', message)
@@ -2214,6 +2239,26 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
 
     // -------------------------------------------------------------------
+    // 4c. ESTADO DO ENVIO — DECLARADO ANTES DE QUALQUER USO
+    //
+    // BUG CORRIGIDO (19/11/2026): estas três variáveis nasciam lá embaixo, na
+    // seção 7 ("Envia de verdade"), mas a bolha do bot é montada aqui em cima
+    // e já lia `sent` e `wamidEnviado`. Como são `let`, isso é TDZ:
+    //
+    //   Erro no motor do bot: Cannot access a variable before initialization
+    //
+    // O motor estourava 500 em TODA mensagem de família — de 19/11 12:59 até
+    // 15:01 foram várias famílias diferentes sem resposta nenhuma. O erro só
+    // aparecia quando a conversa chegava ao ponto de gravar a resposta, e por
+    // isso o aviso no log vinha depois do "mensagem de ...".
+    //
+    // Agora nascem aqui, na seção 4c. A seção 7 apenas ATRIBUI a elas.
+    // -------------------------------------------------------------------
+    let sent = false
+    let sendError = ''
+    let wamidEnviado = ''
+
+    // -------------------------------------------------------------------
     // 5. Grava o histórico
     // -------------------------------------------------------------------
     // Preview para aqui: devolve a resposta sem tocar em nada.
@@ -2521,11 +2566,11 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
     // -------------------------------------------------------------------
     // 7. Envia de verdade pelo WhatsApp (só no fluxo do webhook)
+    //
+    // `sent`, `sendError` e `wamidEnviado` já foram declaradas na seção 4c —
+    // aqui só são atribuídas. NÃO redeclare com `let` (era isso que causava o
+    // TDZ que derrubava o motor em toda mensagem).
     // -------------------------------------------------------------------
-    let sent = false
-    let sendError = ''
-    let wamidEnviado = ''
-
     if (sendWhatsapp) {
       try {
         let token = ''
