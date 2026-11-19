@@ -371,6 +371,12 @@ export interface WhatsAppConversation extends RecordModel {
   last_message_at?: string
   /** Quando a FAMÍLIA falou pela última vez (não o bot nem o atendente). */
   last_inbound_at?: string
+  /** Nome REAL da pessoa (mãe/pai da base de contatos) ou editado pela equipe. */
+  display_name?: string
+  /** Nome do perfil do WhatsApp — PRESERVADO sempre, nunca sobrescrito. */
+  profile_name?: string
+  /** Id do registro da família na base de contatos (agrupa conversas da mesma família). */
+  family_key?: string
   status: WhatsAppConvStatus
   assigned_sector?: 'secretaria' | 'financeiro' | 'coordenacao' | 'direcao'
   assigned_to?: string

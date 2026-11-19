@@ -2303,6 +2303,81 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       conv.set('status', 'bot_active')
     }
     if (familyName) conv.set('family_name', familyName)
+    // -----------------------------------------------------------------
+    // NOME REAL DO CONTATO (0066) — função reutilizável whatsapp_contatos_nomes.
+    //
+    // Casa o telefone da conversa com a base de contatos (hoje
+    // founding_families; amanhã a base completa do RD Station entra pelo
+    // MESMO caminho — nada para reescrever aqui). Casou → display_name é o
+    // nome da pessoa (mãe ou pai) e family_key agrupa a família no inbox.
+    // Não casou → display_name = perfil do WhatsApp.
+    //
+    // Nunca pisa numa edição da equipe: se o display_name já diverge do
+    // perfil E do nome resolvido, alguém da secretaria nomeou este contato —
+    // preserva.
+    // -----------------------------------------------------------------
+    try {
+      const nomePerfilEntrada = (body.contact_name || body.profile_name || '').trim()
+      if (nomePerfilEntrada && !(conv.getString('profile_name') || '').trim()) {
+        conv.set('profile_name', nomePerfilEntrada)
+      }
+      // O algoritmo é o de whatsapp_contatos_nomes.js / migration 0066 —
+      // repetido aqui PORQUE o JSVM não expõe declaração de topo a callbacks.
+      const digitosConv = ('' + (conv.getString('phone_number') || '')).replace(/\D/g, '')
+      const chaveConv = digitosConv.length >= 8 ? digitosConv.slice(-8) : digitosConv
+      const dddConv = digitosConv.length >= 10 ? digitosConv.substring(0, 2) : ''
+      let nomeResolvido = ''
+      let familiaResolvida = ''
+      if (chaveConv) {
+        const familiasBase = $app.findRecordsByFilter('founding_families', '', '', 2000, 0)
+        let melhorNome = ''
+        let melhorFam = ''
+        for (let fb = 0; fb < familiasBase.length; fb++) {
+          const fam = familiasBase[fb]
+          const famTeam = fam.getString('team') || ''
+          if (famTeam && famTeam !== (conv.getString('team') || teamId)) continue
+          const pares = [
+            { nome: fam.getString('mother_name'), tel: fam.getString('mother_phone') },
+            { nome: fam.getString('father_name'), tel: fam.getString('father_phone') },
+          ]
+          for (let p = 0; p < pares.length; p++) {
+            const nomePar = (pares[p].nome || '').trim()
+            const telPar = ('' + (pares[p].tel || '')).replace(/\D/g, '')
+            if (!nomePar || telPar.length < 8) continue
+            if (telPar.slice(-8) !== chaveConv) continue
+            const dddTel = telPar.length >= 10 ? telPar.substring(0, 2) : ''
+            if (dddConv && dddTel === dddConv) {
+              melhorNome = nomePar
+              melhorFam = fam.id
+              break
+            }
+            if (!melhorNome) {
+              melhorNome = nomePar
+              melhorFam = fam.id
+            }
+          }
+          if (melhorNome && dddConv) break
+        }
+        if (melhorNome) {
+          nomeResolvido = melhorNome
+          familiaResolvida = melhorFam
+        }
+      }
+      const atualNome = (conv.getString('display_name') || '').trim()
+      const perfilAtualNome = (conv.getString('profile_name') || '').trim()
+      const foiEditadoPelaEquipe =
+        Boolean(atualNome) && atualNome !== perfilAtualNome && atualNome !== nomeResolvido
+      if (!foiEditadoPelaEquipe) {
+        if (nomeResolvido) {
+          conv.set('display_name', nomeResolvido)
+          if (familiaResolvida) conv.set('family_key', familiaResolvida)
+        } else if (!atualNome) {
+          conv.set('display_name', perfilAtualNome || conv.getString('family_name') || '')
+        }
+      }
+    } catch (errNome) {
+      console.log('bot: nome do contato não resolvido: ' + errNome.message)
+    }
     // Por qual número a família escreveu. A resposta já sai por ele; gravado
     // aqui, a secretaria também passa a ver de qual número veio — e uma
     // mensagem futura dessa conversa continua saindo pelo mesmo caminho.

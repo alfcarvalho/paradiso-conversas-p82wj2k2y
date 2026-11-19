@@ -666,6 +666,11 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
         //   b) encerrar quem já foi retomado e continuou em silêncio.
         // Antes, o filtro excluía justamente as retomadas, então a conversa
         // retomada nunca encerrava e ficava "ativa" para sempre na Central.
+        // status 'closed' NUNCA entra: encerrada é encerrada. AQUI estava o bug
+        // de 19/11 — família recebia "Ficou alguma dúvida 💛" depois de o
+        // atendimento já ter sido encerrado, porque as conversas fechadas
+        // continuavam na varredura. Só conversa aberta/aguardando reengaja
+        // (bot_active cobre aberta+aguardando; human_takeover é da pessoa).
         convs = $app.findRecordsByFilter(
           'whatsapp_conversations',
           "team = {:t} && status = 'bot_active'",
