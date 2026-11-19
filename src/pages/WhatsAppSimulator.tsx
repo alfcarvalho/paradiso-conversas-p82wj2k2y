@@ -120,25 +120,7 @@ import {
 const esperaMinutos = (conv: WhatsAppConversation): number | null => {
   const ref = conv.last_inbound_at || conv.last_message_at
   if (!ref) return null
-  const t = new Date(ref).getTime()
-=======
-// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
-// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
-// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
-// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
-const nomeDeExibicao = (conv: WhatsAppConversation): string =>
- conv.display_name?.trim() ||
- conv.profile_name?.trim() ||
- conv.family_name?.trim() ||
- 'Família'
 
-// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
-// família na base fundadora) ou, como fallback, o negócio vinculado.
-const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
- conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
-
-// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
-=======
 
 =======
 =======
@@ -157,15 +139,9 @@ const nomeDeExibicao = (conv: WhatsAppConversation): string =>
 const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
  conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
 
-// Faixas de urgência: o que a secretaria precisa ver primeiro.
-const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
-  if (min === null) return 'ok'
-  if (min >= 240) return 'critico' // 4 horas ou mais
-  if (min >= 30) return 'atencao' // meia hora ou mais
-  return 'ok'
-}
+
 =======
-REPLACE
+
 // Faixas de urgência: o que a secretaria precisa ver primeiro.
 const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
   if (min === null) return 'ok'
@@ -197,10 +173,9 @@ const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
   return 'ok'
 }
 
-export const WhatsAppSimulator: React.FC = () => {
-  const { team, user } = useAuth()
+
 =======
-export const WhatsAppSimulator: React.FC = () => {
+
   const { team, user } = useAuth()
 =======
 =======
@@ -321,6 +296,36 @@ const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
 export const WhatsAppSimulator: React.FC = () => {
 =======
 REPLACE
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+
+
+  // Conversations list & active selection
+=======
+
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
 // Faixas de urgência: o que a secretaria precisa ver primeiro.
 const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
   if (min === null) return 'ok'
@@ -334,8 +339,200 @@ export const WhatsAppSimulator: React.FC = () => {
   const { toast } = useToast()
 
   // Conversations list & active selection
+  const [conversations, setConversations] = useState<WhatsAppConversation[]>([])
 =======
-REPLACE-MARK
+
+
+
+=======
+
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+
+=======
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+
+=======
+
+  const { team, user } = useAuth()
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+=======
+=======
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+=======
+REPLACE
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
+export const WhatsAppSimulator: React.FC = () => {
+  const { team, user } = useAuth()
+=======
+=======
+// Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
+// com a base fundadora (ou quando a equipe editou); senão o nome do perfil do
+// WhatsApp; por fim o family_name legado. O profile_name NUNCA é sobrescrito —
+// continua aparecendo como "perfil: ..." ao lado, mesmo depois da edição.
+const nomeDeExibicao = (conv: WhatsAppConversation): string =>
+ conv.display_name?.trim() ||
+ conv.profile_name?.trim() ||
+ conv.family_name?.trim() ||
+ 'Família'
+
+// Chave de agrupamento familiar: o family_key gravado pelo inbound (id da
+// família na base fundadora) ou, como fallback, o negócio vinculado.
+const chaveFamiliaDe = (conv: WhatsAppConversation): string =>
+ conv.family_key?.trim() || (conv.deal ? `deal:${conv.deal}` : '')
+
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+export const WhatsAppSimulator: React.FC = () => {
+=======
+REPLACE
+// Faixas de urgência: o que a secretaria precisa ver primeiro.
+const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
+  if (min === null) return 'ok'
+  if (min >= 240) return 'critico' // 4 horas ou mais
+  if (min >= 30) return 'atencao' // meia hora ou mais
+  return 'ok'
+}
+
+
+
+  // Conversations list & active selection
+=======
+
 =======
 =======
 // Nome de exibição do contato: nome REAL da pessoa quando o telefone casou
@@ -1085,7 +1282,7 @@ const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
 
 export const WhatsAppSimulator: React.FC = () => {
   const { team, user } = useAuth()
-  const { toast } = useToast()=======
+
 REPLACE
 // Faixas de urgência: o que a secretaria precisa ver primeiro.
 const urgenciaDaEspera = (min: number | null): 'ok' | 'atencao' | 'critico' => {
