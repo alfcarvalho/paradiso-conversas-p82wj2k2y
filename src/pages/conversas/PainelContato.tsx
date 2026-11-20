@@ -44,6 +44,10 @@ export function PainelContato({ conversa }: PainelContatoProps) {
     return (
       <div className="flex flex-col items-center gap-2 p-6 text-center text-sm text-slate-500">
         <User className="h-6 w-6 text-slate-300" />
+        {/* Nome completo casado pelo telefone (useNomesContatos), quando houver. */}
+        {conversa.contato_nome ? (
+          <span className="text-sm font-semibold text-slate-800">{conversa.contato_nome}</span>
+        ) : null}
         Sem negócio vinculado a esta conversa.
       </div>
     )
