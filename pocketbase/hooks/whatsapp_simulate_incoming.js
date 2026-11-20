@@ -166,6 +166,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     } catch (_) {}
 
     let agentPurpose = ''
+    let semAgenteAtivo = false
     let agentFallback =
       'Desculpe, não consegui te responder agora. Já pedi para a secretaria continuar o atendimento 💛'
     let allowedKbIds = null
@@ -249,10 +250,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
     } catch (_) {}
 
-    if (!agentPurpose) {
-      agentPurpose =
-        'Você é a atendente virtual da secretaria da escola no WhatsApp. Fale de forma gentil, calorosa e curta, e conduza a família para agendar uma visita.'
-    }
+    // SEM AGENTE ATIVO = BOT MUDO (A2): antes um prompt genérico ("atendente
+    // virtual da secretaria") assumia o atendimento mesmo com o agente da
+    // escola desativado (is_active=false), gerando resposta errada. Agora o
+    // motor NÃO responde: a mensagem entra na conversa, a conversa vai para
+    // humano (human_takeover) e a secretaria é notificada — mesmo fluxo do
+    // handoff existente.
+    if (!agentPurpose) semAgenteAtivo = true
 
     // Seções da base, com as P&R anexadas
     let kbText = ''
@@ -1145,9 +1149,14 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // secretaria) e sO transfere se ela pedir. Antes, reconhecer a familia ja
     // marcava human_takeover — e a conversa terminava na primeira mensagem,
     // mesmo quando a familia queria so tirar uma duvida simples.
-    const needsHandoff = askHuman || negative || wantsOffTable
+    let needsHandoff = askHuman || negative || wantsOffTable
     let handoffReason = ''
-    if (ehMatriculado && needsHandoff)
+    if (semAgenteAtivo) {
+      needsHandoff = true
+      handoffReason =
+        'Atendimento automático indisponível — nenhum agente ativo no time (aguardando humano)'
+    }
+    if (!semAgenteAtivo && ehMatriculado && needsHandoff)
       handoffReason =
         'Família já matriculada' +
         (turmaDoAluno ? ' (' + turmaDoAluno + ')' : '') +
@@ -1168,7 +1177,12 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     let reply = ''
     const firstName = familyName ? familyName.replace(/^Fam[íi]lia\s+/i, '').split(' ')[0] : ''
 
-    if (dealWon && !askHuman && !negative && !wantsOffTable) {
+    if (semAgenteAtivo) {
+      // BOT MUDO: sem agente ativo, nenhuma resposta automática — nem canned
+      // de transbordo. Só a bolha da família entra no histórico; o aviso
+      // para a secretaria é o handoff da seção 8.
+      reply = ''
+    } else if (dealWon && !askHuman && !negative && !wantsOffTable) {
       // Familia ja matriculada (etiqueta/carteira, aluno ativo ou deal won):
       // NAO transfere na hora.
       //
@@ -1180,7 +1194,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         'Oi! Que bom falar com você 💛 Reconheci aqui que você já é da nossa família Paradiso' +
         (turmaDoAluno ? ' (' + turmaDoAluno + ')' : '') +
         '. Posso te ajudar por aqui mesmo, ou, se preferir, chamo a secretaria para continuar o atendimento. O que fica melhor para você?'
-    } else if (needsHandoff) {
+    } else if (needsHandoff && !semAgenteAtivo) {
       if (askHuman) {
         reply =
           'Claro! Já chamei a secretaria para continuar o atendimento com você. ' +
@@ -1623,6 +1637,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
 
       reply = (aiText || '').trim()
       if (!reply) reply = agentFallback
+      if (semAgenteAtivo) reply = '' // bot mudo: nunca há fallback sem agente ativo
 
       // Primeiro contato: garante a saudação e o pedido do nome/idade
       if (isFirstContact) {
@@ -2284,17 +2299,22 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     }
 
     history.push(bolhaMidiaFamilia())
-    // Tique honesto na bolha do BOT: delivered=true SÓ quando a Meta aceitou
-    // (200 + wamid). Sem token, a resposta do bot é registrada como pendente
-    // (relógio âmbar) — nunca dois tiques de sucesso falso.
-    history.push({
-      sender: 'bot',
-      text: reply,
-      timestamp: new Date().toISOString(),
-      direction: 'out',
-      delivered: Boolean(sent),
-      wamid: wamidEnviado || '',
-    })
+    // BOT MUDO (A2): sem agente ativo, reply vem vazio e NENHUMA bolha do bot
+    // entra no histórico — só a mensagem da família. A seção 8 cuida do aviso
+    // (human_takeover + notificação da secretaria).
+    if (reply) {
+      // Tique honesto na bolha do BOT: delivered=true SÓ quando a Meta aceitou
+      // (200 + wamid). Sem token, a resposta do bot é registrada como pendente
+      // (relógio âmbar) — nunca dois tiques de sucesso falso.
+      history.push({
+        sender: 'bot',
+        text: reply,
+        timestamp: new Date().toISOString(),
+        direction: 'out',
+        delivered: Boolean(sent),
+        wamid: wamidEnviado || '',
+      })
+    }
 
     // Teto de segurança: o campo messages_history aceita no máximo 1 MB.
     // Conversas longas estouravam esse limite e a resposta saía vazia.
@@ -2404,7 +2424,8 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       conv.set('phone_number_id', viaNumero)
       console.log('bot: phone_number_id da conversa ' + conv.id + ' atualizado para ' + viaNumero)
     }
-    conv.set('last_message', reply)
+    // BOT MUDO: sem resposta, a última mensagem visível é a da família.
+    conv.set('last_message', reply || message)
     conv.set('last_message_at', new Date().toISOString())
     // Marca a mensagem da família (não a resposta): é o que alimenta o aviso
     // de espera na lista de conversas.
@@ -2672,7 +2693,9 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // aqui só são atribuídas. NÃO redeclare com `let` (era isso que causava o
     // TDZ que derrubava o motor em toda mensagem).
     // -------------------------------------------------------------------
-    if (sendWhatsapp) {
+    // BOT MUDO (A2): reply vazio = nada é enviado à Meta (texto vazio seria
+    // rejeitado pela API de qualquer forma).
+    if (sendWhatsapp && reply) {
       try {
         let token = ''
         let phoneNumberId = ''
