@@ -9,6 +9,8 @@
 //
 // O hook devolve `pronto` = false enquanto a base não carregou: a lista espera
 // por ele, para que o primeiro render já mostre o nome da base (sem flash).
+// Devolve também a própria lista de deals: é ela que dá o agrupamento REAL por
+// família (mesmo deal/telefone) e o badge do final do número — sem segundo fetch.
 
 import { useEffect, useState } from 'react'
 import { dealService } from '@/services/crm'
@@ -31,26 +33,32 @@ export function chaveContato(telefone: string): string {
  */
 export function useNomesContatos(teamId?: string): {
   nomes: Map<string, string>
+  /** Deals do time (a mesma leitura que dá os nomes): alimenta o agrupamento
+   * real por família e o badge do final do número, sem segundo fetch. */
+  deals: Deal[]
   pronto: boolean
 } {
   const [nomes, setNomes] = useState<Map<string, string>>(new Map())
+  const [deals, setDeals] = useState<Deal[]>([])
   const [pronto, setPronto] = useState(false)
 
   useEffect(() => {
     let ativo = true
     if (!teamId) {
       setNomes(new Map())
+      setDeals([])
       setPronto(true)
       return
     }
     setPronto(false)
     dealService
       .getDealsByTeam(teamId)
-      .then((deals: Deal[]) => {
+      .then((lista: Deal[]) => {
         if (!ativo) return
+        setDeals(lista)
         const mapa = new Map<string, string>()
-        for (let i = 0; i < deals.length; i++) {
-          const d = deals[i]
+        for (let i = 0; i < lista.length; i++) {
+          const d = lista[i]
           const chave = chaveContato(d.contact_phone || '')
           if (!chave) continue
           const nome = (d.contact_name || '').trim()
@@ -63,7 +71,10 @@ export function useNomesContatos(teamId?: string): {
       })
       .catch(() => {
         // Sem nomes, a tela mostra o display_name de sempre — nunca erro.
-        if (ativo) setNomes(new Map())
+        if (ativo) {
+          setNomes(new Map())
+          setDeals([])
+        }
       })
       .finally(() => {
         if (ativo) setPronto(true)
@@ -73,7 +84,7 @@ export function useNomesContatos(teamId?: string): {
     }
   }, [teamId])
 
-  return { nomes, pronto }
+  return { nomes, deals, pronto }
 }
 
 /**

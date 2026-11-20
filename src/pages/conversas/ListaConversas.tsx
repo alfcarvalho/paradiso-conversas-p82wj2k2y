@@ -12,12 +12,15 @@ import {
 import {
   AbaConversas,
   WhatsAppConversa,
+  finalDoNumero,
   formatarHoraLista,
   nomeDaConversa,
   rotuloStatus,
   temNaoLida,
 } from './conversasUtils'
 import { ToolbarConversas } from './ToolbarConversas'
+import { chaveContato } from './useNomesContatos'
+import type { Deal } from '@/types/crm'
 import type { TeamMember } from '@/types/crm'
 
 interface ListaConversasProps {
@@ -44,14 +47,16 @@ interface ListaConversasProps {
   onAtualizar: () => Promise<void> | void
   /** Id da conversa criada em "+ Nova Conversa", para abrir na janela. */
   onCriada: (id: string) => void
+  /** Deals do time — dão a relação telefone ↔ família para o agrupamento real. */
+  deals: Deal[]
 }
 
 // ------------------- Agrupamento por família -------------------
-// Não existe relação família↔contato no schema: o agrupamento usa o
-// SOBRENOME do nome efetivo do contato (contact_name da base deals,
-// casado no frontend por useNomesContatos). Heurística de leitura —
-// nada é gravado, sem migration. Sobrenomes com 2+ conversas viram um
-// grupo com cabeçalho; as demais ficam soltas (ordem de atividade).
+// Agrupamento REAL: duas conversas são da mesma família quando apontam para o
+// MESMO deal (campo `deal`) ou quando seus telefones casam com o mesmo deal da
+// base (contact_phone, últimos 8 dígitos — tolera +55, máscara e 8/9 dígitos).
+// Fallback: heurística anterior de sobrenome, para números sem deal casado.
+// Nada é gravado — casamento só de exibição.
 
 /** Última palavra do nome completo, com ≥2 letras — o "sobrenome" da família. */
 function sobrenomeDoNome(nome: string): string {
@@ -62,35 +67,61 @@ function sobrenomeDoNome(nome: string): string {
 }
 
 interface GrupoFamilia {
-  /** Nome do sobrenome comum (ex.: "Silva") — vazio quando o item é solto. */
+  /** Rótulo do grupo (ex.: "Silva"); vazio quando o item é solto. */
   familia: string
+  /** true = grupo real por deal/telefone; false = grupo por sobrenome (fallback). */
+  real: boolean
   conversas: WhatsAppConversa[]
 }
 
-function agruparPorFamilia(lista: WhatsAppConversa[]): GrupoFamilia[] {
-  // 1ª passada: conta conversas por sobrenome.
+function agruparPorFamilia(
+  lista: WhatsAppConversa[],
+  chaveDoDealPorTelefone: Map<string, string>,
+  nomeDoDeal: Map<string, string>,
+): GrupoFamilia[] {
+  // 1ª passada: chave de família de cada conversa. Real (deal) vence sempre;
+  // sem deal, chave provisória "sob:" que só vira grupo no fallback.
+  const chaveDe = (c: WhatsAppConversa): string => {
+    if (c.deal && nomeDoDeal.has(c.deal)) return 'deal:' + c.deal
+    const chaveTel = chaveContato(c.phone_number || '')
+    if (chaveTel && chaveDoDealPorTelefone.has(chaveTel))
+      return 'deal:' + chaveDoDealPorTelefone.get(chaveTel)!
+    const sob = sobrenomeDoNome(nomeDaConversa(c))
+    return sob ? 'sob:' + sob : ''
+  }
+
   const contagem = new Map<string, WhatsAppConversa[]>()
   for (const c of lista) {
-    const sobrenome = sobrenomeDoNome(nomeDaConversa(c))
-    if (!sobrenome) continue
-    const atual = contagem.get(sobrenome)
+    const chave = chaveDe(c)
+    if (!chave) continue
+    const atual = contagem.get(chave)
     if (atual) atual.push(c)
-    else contagem.set(sobrenome, [c])
+    else contagem.set(chave, [c])
   }
-  // 2ª passada: mantém a ordem de atividade — o grupo é emitido na posição
-  // da sua primeira conversa; conversas sem grupo de 2+ ficam soltas.
+
+  // 2ª passada: mantém a ordem de atividade — o grupo é emitido na posição da
+  // sua 1ª conversa; conversas em grupo de 1 ficam soltas.
   const resultado: GrupoFamilia[] = []
   const emitidos = new Set<string>()
   for (const c of lista) {
-    const sobrenome = sobrenomeDoNome(nomeDaConversa(c))
-    const grupo = sobrenome ? contagem.get(sobrenome) : undefined
+    const chave = chaveDe(c)
+    const grupo = chave ? contagem.get(chave) : undefined
     if (grupo && grupo.length >= 2) {
-      if (!emitidos.has(sobrenome)) {
-        emitidos.add(sobrenome)
-        resultado.push({ familia: sobrenome, conversas: grupo })
+      if (!emitidos.has(chave)) {
+        emitidos.add(chave)
+        if (chave.startsWith('deal:')) {
+          const idDeal = chave.slice(5)
+          resultado.push({
+            familia: nomeDoDeal.get(idDeal) || nomeDaConversa(c),
+            real: true,
+            conversas: grupo,
+          })
+        } else {
+          resultado.push({ familia: chave.slice(4), real: false, conversas: grupo })
+        }
       }
     } else {
-      resultado.push({ familia: '', conversas: [c] })
+      resultado.push({ familia: '', real: false, conversas: [c] })
     }
   }
   return resultado
@@ -140,6 +171,7 @@ export function ListaConversas({
   onBusca,
   onAtualizar,
   onCriada,
+  deals,
 }: ListaConversasProps) {
   const [agruparFamilia, setAgruparFamilia] = useState<boolean>(() => {
     try {
@@ -158,10 +190,45 @@ export function ListaConversas({
     }
   }
 
+  // Mapas do agrupamento real: telefone (8 dígitos) → id do deal do MESMO
+  // telefone, e id do deal → nome da família. Vêm da base de deals.
+  const { chaveDoDealPorTelefone, nomeDoDeal } = useMemo(() => {
+    const chaveDoDealPorTelefone = new Map<string, string>()
+    const nomeDoDeal = new Map<string, string>()
+    for (const d of deals) {
+      if (d.id) nomeDoDeal.set(d.id, (d.contact_name || '').trim() || 'Família')
+      const chave = chaveContato(d.contact_phone || '')
+      if (chave && !chaveDoDealPorTelefone.has(chave)) chaveDoDealPorTelefone.set(chave, d.id)
+    }
+    return { chaveDoDealPorTelefone, nomeDoDeal }
+  }, [deals])
+
   const grupos = useMemo(
-    () => (agruparFamilia ? agruparPorFamilia(visiveis) : [{ familia: '', conversas: visiveis }]),
-    [agruparFamilia, visiveis],
+    () =>
+      agruparFamilia
+        ? agruparPorFamilia(visiveis, chaveDoDealPorTelefone, nomeDoDeal)
+        : [{ familia: '', real: false, conversas: visiveis }],
+    [agruparFamilia, visiveis, chaveDoDealPorTelefone, nomeDoDeal],
   )
+
+  // Conversas que dividem família/telefone com outra na lista atual: recebem
+  // o badge com o final do número (lista e janela usam a mesma regra).
+  const comBadge = useMemo(() => {
+    const contagem = new Map<string, number>()
+    for (const c of visiveis) {
+      const chave = chaveContato(c.phone_number || '')
+      if (!chave) continue
+      contagem.set(chave, (contagem.get(chave) || 0) + 1)
+    }
+    return new Set(
+      visiveis
+        .filter((c) => {
+          const chave = chaveContato(c.phone_number || '')
+          return !!chave && (contagem.get(chave) || 0) >= 2
+        })
+        .map((c) => c.id),
+    )
+  }, [visiveis])
 
   const abas: { valor: AbaConversas; rotulo: string; total: number }[] = [
     { valor: 'abertas', rotulo: 'Abertas', total: totalAbertas },
@@ -171,13 +238,14 @@ export function ListaConversas({
   const statusDisponiveis: { valor: string; rotulo: string }[] = [
     { valor: 'bot_active', rotulo: 'Aberta' },
     { valor: 'waiting_family', rotulo: 'Aguardando família' },
-    { valor: 'human_takeover', rotulo: 'Human takeover' },
+    { valor: 'closed', rotulo: 'Arquivada' },
   ]
 
   const renderConversa = (c: WhatsAppConversa, indentada: boolean) => {
     const naoLida = temNaoLida(c)
     const selecionada = c.id === selecionadaId
     const previa = previaUltima(c)
+    const badge = comBadge.has(c.id) ? finalDoNumero(c.phone_number) : ''
     return (
       <li key={c.id}>
         <button
@@ -198,8 +266,16 @@ export function ListaConversas({
             >
               {nomeDaConversa(c)}
             </span>
-            <span className="shrink-0 text-xs text-slate-400">
-              {formatarHoraLista(c.last_message_at)}
+            <span className="flex shrink-0 items-center gap-1.5">
+              {badge && (
+                <span
+                  title={`Número ${c.phone_number}`}
+                  className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500"
+                >
+                  {badge}
+                </span>
+              )}
+              <span className="text-xs text-slate-400">{formatarHoraLista(c.last_message_at)}</span>
             </span>
           </div>
           <div className="mt-0.5 flex items-center justify-between gap-2">
@@ -223,7 +299,7 @@ export function ListaConversas({
           <div className="mt-1">
             <span
               className={cn(
-                'inline-block rounded-full px-2 py-0.5 text-[10px] font-medium',
+                'inline-block rounded-full px-2.5 py-0.5 text-[10px] font-medium',
                 c.status === 'closed'
                   ? 'bg-slate-200 text-slate-500'
                   : 'bg-slate-100 text-slate-600',
@@ -320,7 +396,9 @@ export function ListaConversas({
                 {g.familia && (
                   <li className="border-b border-slate-100 bg-slate-50/80 px-4 py-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                      Família {capitalizar(g.familia)} · {g.conversas.length}
+                      {g.real
+                        ? `${g.familia} · ${g.conversas.length}`
+                        : `Família ${capitalizar(g.familia)} · ${g.conversas.length}`}
                     </span>
                   </li>
                 )}

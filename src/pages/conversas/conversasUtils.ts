@@ -9,6 +9,11 @@ export interface ConversaMensagem {
   delivered?: boolean
   /** Status de entrega da bolha enviada: sent | delivered | read (padrão WhatsApp). */
   status?: string
+  /**
+   * Motivo da falha gravado pelo webhook quando a Meta devolve `statuses: failed`
+   * (ex. "erro 131047 — Reengagement Message"): bolha com tique de erro.
+   */
+  falha?: string
   /** Id da mensagem na Meta, usado para casar os avisos de status. */
   wamid?: string
   /** Emoji da reação ancorada nesta bolha (última vence; repetir remove). */
@@ -50,6 +55,13 @@ export interface WhatsAppConversa {
 }
 
 export type AbaConversas = 'abertas' | 'arquivadas'
+
+/** Últimos 5 dígitos do telefone no formato "…88607" — badge de conversas
+ * gêmeas (mesma família com mais de um número). Máscara/+55 não mudam o valor. */
+export function finalDoNumero(telefone: string): string {
+  const d = (telefone || '').replace(/\D/g, '')
+  return d.length >= 5 ? '…' + d.slice(-5) : d ? '…' + d : ''
+}
 
 /** Nome mostrado no título: display_name (nome real restaurado no banco) com fallbacks. */
 export function nomeDaConversa(c: WhatsAppConversa): string {

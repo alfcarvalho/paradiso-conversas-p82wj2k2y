@@ -41,6 +41,8 @@ interface JanelaConversaProps {
   usuarioId?: string
   /** Membros do time — popula o modal de transferência. */
   membros: TeamMember[]
+  /** Badge "…88607" quando outra conversa compartilha o mesmo final de número. */
+  badgeNumero?: string
   /** Recarrega a lista (transferência/encerramento mudam dono/status). */
   onAtualizado?: () => Promise<void> | void
   onEnviado: () => Promise<void> | void
@@ -53,6 +55,7 @@ export function JanelaConversa({
   senderEmail,
   usuarioId,
   membros,
+  badgeNumero,
   onAtualizado,
   onEnviado,
 }: JanelaConversaProps) {
@@ -149,7 +152,17 @@ export function JanelaConversa({
             <span className="block truncate text-sm font-semibold text-slate-900">
               {nomeDaConversa(conversa)}
             </span>
-            <span className="block truncate text-xs text-slate-500">{conversa.phone_number}</span>
+            <span className="block truncate text-xs text-slate-500">
+              {conversa.phone_number}
+              {badgeNumero && (
+                <span
+                  title="Outra conversa desta família usa um número parecido"
+                  className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500"
+                >
+                  {badgeNumero}
+                </span>
+              )}
+            </span>
           </span>
           {painelAberto ? (
             <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
@@ -255,7 +268,7 @@ export function JanelaConversa({
                         {formatarHoraBolha(m.timestamp)}
                         {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
                       </span>
-                      {!recebida && <TiqueStatus status={m.status} />}
+                      {!recebida && <TiqueStatus status={m.status} falha={m.falha} />}
                     </div>
                   </div>
                   {/* Pílula de reação (padrão WhatsApp): emoji ancorado na

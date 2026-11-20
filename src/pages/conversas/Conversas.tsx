@@ -9,12 +9,14 @@ import {
   WhatsAppConversa,
   chaveTelefone,
   ehArquivada,
+  finalDoNumero,
   nomeDaConversa,
   ordenarPorAtividade,
 } from './conversasUtils'
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
 import { enriquecerComContatos, useNomesContatos } from './useNomesContatos'
+import type { Deal } from '@/types/crm'
 
 const INTERVALO_POLLING_MS = 15000
 
@@ -23,6 +25,8 @@ const INTERVALO_POLLING_MS = 15000
  * Conversas `closed` ficam na aba "Arquivadas". `?telefone=` pré-seleciona a conversa.
  * Auto-refresh: polling leve (15s) + recarga quando a janela volta ao foco —
  * mensagens novas da família aparecem sem recarregar a página.
+ * Os deals carregados para os nomes também alimentam o agrupamento por família
+ * (mesmo deal/telefone = mesma família) e o badge do final do número.
  */
 export function Conversas() {
   const { team, user } = useAuth()
@@ -78,7 +82,7 @@ export function Conversas() {
     document.addEventListener('visibilitychange', aoFocar)
     return () => {
       window.removeEventListener('focus', aoFocar)
-      document.removeEventListener('visibilitychange', aoFocar)
+      window.removeEventListener('visibilitychange', aoFocar)
     }
   }, [carregar])
 
@@ -110,7 +114,8 @@ export function Conversas() {
 
   // Nomes completos do CRM: casamento conversa ↔ contato pelo telefone, em
   // tempo de leitura (nada é gravado). Vale para lista, janela e painel.
-  const { nomes: nomesContatos, pronto: nomesProntos } = useNomesContatos(teamId)
+  // O MESMO casamento (deal por telefone) alimenta o agrupamento real e o badge.
+  const { nomes: nomesContatos, deals: dealsTime, pronto: nomesProntos } = useNomesContatos(teamId)
   const conversasComNome = useMemo(
     () => enriquecerComContatos(conversas, nomesContatos),
     [conversas, nomesContatos],
@@ -141,6 +146,20 @@ export function Conversas() {
     )
   const visiveis = passamFiltros(aba === 'abertas' ? abertas : arquivadas)
   const selecionada = conversasComNome.find((c) => c.id === selecionadaId) ?? null
+
+  // Badge "…88607": quando existe OUTRA conversa com o MESMO final de número
+  // (mesma família com dois telefones — caso Carvalho: 99928-8607).
+  // Compartilhado entre a lista e o cabeçalho da janela, para os dois baterem.
+  const badgeNumero = useMemo(() => {
+    if (!selecionada) return ''
+    const final = finalDoNumero(selecionada.phone_number)
+    if (!final) return ''
+    const todas = aba === 'abertas' ? conversasComNome : [...abertas, ...arquivadas]
+    const duplicado = todas.some(
+      (c) => c.id !== selecionada.id && finalDoNumero(c.phone_number) === final,
+    )
+    return duplicado ? final : ''
+  }, [selecionada, aba, abertas, arquivadas, conversasComNome])
 
   // Busca global: se o termo só acha conversa na outra aba, troca de aba.
   useEffect(() => {
@@ -195,6 +214,7 @@ export function Conversas() {
             onBusca={setBusca}
             onAtualizar={carregar}
             onCriada={aoCriarConversa}
+            deals={dealsTime}
           />
         </div>
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
@@ -205,6 +225,7 @@ export function Conversas() {
             senderEmail={user?.email || ''}
             usuarioId={user?.id || ''}
             membros={membros}
+            badgeNumero={badgeNumero}
             onAtualizado={carregar}
             onEnviado={carregar}
           />
