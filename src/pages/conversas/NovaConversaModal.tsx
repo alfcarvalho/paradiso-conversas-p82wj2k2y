@@ -8,7 +8,7 @@
 // Se o número já tem conversa (mesmos últimos 9 dígitos no time), ela é apenas
 // aberta — nunca duplicada.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,7 +22,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/context/AuthContext'
-import { whatsappService } from '@/services/crm'
+import { dealService, whatsappService } from '@/services/crm'
+import type { Deal } from '@/types/crm'
 import { mensagemDeErro } from './conversasUtils'
 
 interface NovaConversaModalProps {
@@ -59,6 +60,44 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
   const [nome, setNome] = useState('')
   const [criando, setCriando] = useState(false)
   const [erro, setErro] = useState('')
+  const [contatosBase, setContatosBase] = useState<Deal[]>([])
+  const [buscaContato, setBuscaContato] = useState('')
+  const [carregandoContatos, setCarregandoContatos] = useState(false)
+
+  // Contatos da base do time (mesma fonte do casamento de nomes do inbox).
+  useEffect(() => {
+    if (!aberto || !team?.id) return
+    let ativo = true
+    setCarregandoContatos(true)
+    dealService
+      .getDealsByTeam(team.id)
+      .then((deals: Deal[]) => {
+        if (!ativo) return
+        setContatosBase(deals.filter((d) => (d.contact_phone || '').replace(/\D/g, '').length >= 8))
+      })
+      .catch(() => {
+        if (ativo) setContatosBase([])
+      })
+      .finally(() => {
+        if (ativo) setCarregandoContatos(false)
+      })
+    return () => {
+      ativo = false
+    }
+  }, [aberto, team?.id])
+
+  const contatosFiltrados = useMemo(() => {
+    const t = buscaContato.trim().toLowerCase()
+    const soDigitos = t.replace(/\D/g, '')
+    return contatosBase
+      .filter((d) => {
+        if (!t) return true
+        const nomeContato = (d.contact_name || d.title || '').toLowerCase()
+        const dig = (d.contact_phone || '').replace(/\D/g, '')
+        return nomeContato.includes(t) || (soDigitos.length >= 3 && dig.includes(soDigitos))
+      })
+      .slice(0, 50)
+  }, [contatosBase, buscaContato])
 
   const digitos = useMemo(() => digitosLocais(telefone), [telefone])
   const valido = digitos.length === 10 || digitos.length === 11
@@ -68,18 +107,21 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
     setTelefone('')
     setNome('')
     setErro('')
+    setBuscaContato('')
     onFechar()
   }
 
-  const confirmar = async () => {
-    if (!valido || criando) return
+  // Cria (ou abre, se já existir) a conversa para um telefone, sem falar com a Meta.
+  const criarPara = async (telefoneBruto: string, nomeContato: string) => {
+    const numero = digitosLocais(telefoneBruto)
+    if ((numero.length !== 10 && numero.length !== 11) || criando) return
     setCriando(true)
     setErro('')
     try {
       const conversa = await whatsappService.criarConversa({
         team_id: team?.id || '',
-        telefone: digitos,
-        nome: nome.trim(),
+        telefone: numero,
+        nome: nomeContato.trim(),
       })
       onCriada(conversa.id)
       fechar()
@@ -89,6 +131,8 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
       setCriando(false)
     }
   }
+
+  const confirmar = () => criarPara(digitos, nome)
 
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && fechar()}>
@@ -125,6 +169,41 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
               onChange={(e) => setNome(e.target.value)}
               placeholder="Nome da família ou contato"
             />
+          </div>
+          <div className="space-y-2 border-t border-slate-200 pt-3">
+            <Label htmlFor="nova-conversa-busca-contato">Contatos da base</Label>
+            <Input
+              id="nova-conversa-busca-contato"
+              value={buscaContato}
+              onChange={(e) => setBuscaContato(e.target.value)}
+              placeholder="Pesquisar por nome ou telefone"
+            />
+            <div className="max-h-48 overflow-y-auto rounded-md border border-slate-200">
+              {carregandoContatos ? (
+                <p className="p-3 text-sm text-slate-500">Carregando contatos…</p>
+              ) : contatosFiltrados.length === 0 ? (
+                <p className="p-3 text-sm text-slate-500">Nenhum contato encontrado.</p>
+              ) : (
+                contatosFiltrados.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    disabled={criando}
+                    onClick={() =>
+                      criarPara(d.contact_phone || '', d.contact_name || d.title || '')
+                    }
+                    className="flex w-full flex-col items-start px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <span className="w-full truncate font-medium text-slate-900">
+                      {d.contact_name || d.title}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {mascaraTelefoneBR(d.contact_phone || '')}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
           {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
         </div>
