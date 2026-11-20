@@ -517,12 +517,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             text = 'Compartilhei minha localização'
           } else if (msg.type === 'sticker') {
             text = 'Enviei uma figurinha'
-          } else if (msg.type === 'reaction' && msg.reaction && msg.reaction.emoji) {
+          } else if (msg.type === 'reaction' && msg.reaction) {
             // REAÇÃO (emoji numa mensagem antiga): NÃO é fala do contato — é
             // resposta a algo que o CRM/a família já trocaram. Registra na
             // conversa como "Reagiu com {emoji}" e NÃO vai ao motor do bot
             // (reação não é pergunta, não merece resposta).
-            text = 'Reagiu com ' + (msg.reaction.emoji || '').trim()
+            // REMOÇÃO de reação: a Meta omite o campo emoji no payload quando
+            // o contato tira a reação (mesmo message_id, sem emoji) — o feed
+            // registra "Removeu a reação".
+            const emojiFeed = (msg.reaction.emoji || '').trim()
+            text = emojiFeed ? 'Reagiu com ' + emojiFeed : 'Removeu a reação'
             naoEnviarAoBot = true
           } else {
             // TIPO DESCONHECIDO: registrar sem inventar fala. O texto antigo
@@ -777,14 +781,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
               // REAÇÃO ANCORADA NA MENSAGEM-ALVO (padrão WhatsApp): além do
-              // registro "Reagiu com {emoji}" no fim do feed (abaixo), o emoji
-              // passa a morar NA bolha que foi reagida. O payload da Meta traz
-              // o id da mensagem-alvo em `reaction.key.id` (formato atual) —
-              // lido com tolerância também para `reaction.wamid`. Regras:
-              // a última reação vence; reagir de novo com o MESMO emoji remove.
+              // registro no fim do feed (abaixo), o emoji mora NA bolha que
+              // foi reagida. O payload da Meta traz o id da mensagem-alvo em
+              // `reaction.message_id` (referência oficial do webhook de
+              // reaction) — tolerância para `reaction.key.id`/`wamid`. Regras:
+              // a última reação vence; reagir de novo com o MESMO emoji remove;
+              // payload SEM emoji = contato removeu a reação da bolha.
               // O campo json chega como BYTES — lerHistConv já decodifica UTF-8.
               if (msg.type === 'reaction' && msg.reaction) {
                 const wamidAlvo = (
+                  msg.reaction.message_id ||
                   (msg.reaction.key && msg.reaction.key.id) ||
                   msg.reaction.wamid ||
                   ''
@@ -792,7 +798,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   .toString()
                   .trim()
                 const emojiReacao = (msg.reaction.emoji || '').trim()
-                if (wamidAlvo && emojiReacao) {
+                if (wamidAlvo) {
                   const sufixo = wamidAlvo.length > 14 ? wamidAlvo.slice(-14) : ''
                   let ancorada = false
                   for (let ar = histReg.length - 1; ar >= 0; ar--) {
@@ -802,7 +808,21 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                       mm.wamid === wamidAlvo ||
                       (sufixo !== '' && ('' + mm.wamid).slice(-14) === sufixo)
                     if (!igual) continue
-                    if (mm.reaction === emojiReacao) {
+                    if (!emojiReacao) {
+                      // REMOÇÃO: contato tirou a reação — some da bolha.
+                      if (mm.reaction) {
+                        delete mm.reaction
+                        console.log(
+                          'Webhook WhatsApp: reação removida da mensagem …' + sufixo + '.',
+                        )
+                      } else {
+                        console.log(
+                          'Webhook WhatsApp: remoção de reação sem reação anterior (…' +
+                            sufixo +
+                            ').',
+                        )
+                      }
+                    } else if (mm.reaction === emojiReacao) {
                       delete mm.reaction
                       console.log(
                         'Webhook WhatsApp: reação ' +
