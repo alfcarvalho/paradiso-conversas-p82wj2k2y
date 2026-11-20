@@ -16,6 +16,7 @@ import {
   rotuloStatus,
   temNaoLida,
 } from './conversasUtils'
+import { ToolbarConversas } from './ToolbarConversas'
 import type { TeamMember } from '@/types/crm'
 
 interface ListaConversasProps {
@@ -35,9 +36,16 @@ interface ListaConversasProps {
   onFiltroAtendente: (valor: string) => void
   /** Atendentes do time para popular o filtro. */
   membros: TeamMember[]
+  /** Texto da busca — filtra em memória (nome + telefone). */
+  busca: string
+  onBusca: (valor: string) => void
+  /** Refaz a leitura das conversas (e do histórico da aberta). */
+  onAtualizar: () => Promise<void> | void
+  /** Id da conversa criada em "+ Nova Conversa", para abrir na janela. */
+  onCriada: (id: string) => void
 }
 
-/** Coluna esquerda do inbox: abas, filtros e a lista de conversas. */
+/** Coluna esquerda do inbox: toolbar (busca/atualizar/nova), abas, filtros e lista. */
 export function ListaConversas({
   visiveis,
   totalAbertas,
@@ -52,6 +60,10 @@ export function ListaConversas({
   filtroAtendente,
   onFiltroAtendente,
   membros,
+  busca,
+  onBusca,
+  onAtualizar,
+  onCriada,
 }: ListaConversasProps) {
   const abas: { valor: AbaConversas; rotulo: string; total: number }[] = [
     { valor: 'abertas', rotulo: 'Abertas', total: totalAbertas },
@@ -66,6 +78,13 @@ export function ListaConversas({
 
   return (
     <>
+      <ToolbarConversas
+        busca={busca}
+        onBusca={onBusca}
+        onAtualizar={onAtualizar}
+        onCriada={onCriada}
+      />
+
       <div className="flex border-b border-slate-200">
         {abas.map((a) => (
           <button
@@ -165,7 +184,14 @@ export function ListaConversas({
                       )}
                     </div>
                     <div className="mt-1">
-                      <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                      <span
+                        className={cn(
+                          'inline-block rounded-full px-2 py-0.5 text-[10px] font-medium',
+                          c.status === 'closed'
+                            ? 'bg-slate-200 text-slate-500'
+                            : 'bg-slate-100 text-slate-600',
+                        )}
+                      >
                         {rotuloStatus(c.status)}
                       </span>
                     </div>

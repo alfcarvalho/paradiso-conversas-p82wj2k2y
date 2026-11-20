@@ -72,6 +72,26 @@ export function ehRecebida(m: ConversaMensagem): boolean {
   return m.sender === 'family'
 }
 
+/**
+ * Nota de sistema (só-interna): transferência, encerramento etc. Nunca é
+ * bolha — renderiza como linha centrada discreta no feed.
+ */
+export function ehNotaSistema(m: ConversaMensagem): boolean {
+  return m.sender === 'system'
+}
+
+/**
+ * Devolve uma NOVA lista de mensagens com a nota de sistema acrescentada no
+ * fim (o estado original não é mutado). Gravação pelo frontend, via
+ * whatsappService.updateConversation({ messages_history }).
+ */
+export function adicionarNotaSistema(raw: unknown, texto: string): ConversaMensagem[] {
+  return [
+    ...lerHistorico(raw),
+    { sender: 'system', text: texto, timestamp: new Date().toISOString() },
+  ]
+}
+
 /** Mais recente primeiro (last_message_at). Conversas sem data vão para o fim. */
 export function ordenarPorAtividade(lista: WhatsAppConversa[]): WhatsAppConversa[] {
   return [...lista].sort((a, b) => {

@@ -1383,6 +1383,41 @@ export const whatsappService = {
   ): Promise<WhatsAppConversation> {
     return await pb.collection('whatsapp_conversations').update<WhatsAppConversation>(id, data)
   },
+  /**
+   * Cria a conversa no CRM direto do frontend ("+ Nova Conversa"), SEM falar
+   * com a Meta — nenhum envio acontece aqui. Se o número já tem conversa
+   * (mesmos últimos 9 dígitos no time), a existente é devolvida em vez de
+   * duplicar. `phone_number_id` fica vazio: quem preenche é o send-message,
+   * na hora em que o operador escrever de verdade.
+   */
+  async criarConversa(data: {
+    team_id: string
+    telefone: string
+    nome?: string
+  }): Promise<WhatsAppConversation> {
+    const existentes = await pb
+      .collection('whatsapp_conversations')
+      .getFullList<WhatsAppConversation>({
+        filter: `team = '${data.team_id}'`,
+        limit: 500,
+      })
+    // Chave de comparação: últimos 9 dígitos — mesmo padrão do backend e do
+    // casamento de contatos do inbox (conversasUtils.chaveTelefone, que não é
+    // importado aqui para evitar dependência circular com a camada de UI).
+    const chave = normalizeCrmPhone(data.telefone).slice(-9)
+    const existente = existentes.find((c) => normalizeCrmPhone(c.phone_number).slice(-9) === chave)
+    if (existente) return existente
+
+    const nome = (data.nome || '').trim()
+    return await pb.collection('whatsapp_conversations').create<WhatsAppConversation>({
+      team: data.team_id,
+      phone_number: `+55${data.telefone}`,
+      display_name: nome || `Contato +55${data.telefone}`,
+      family_name: nome || `Contato +55${data.telefone}`,
+      name_edited: nome ? true : false,
+      status: 'bot_active',
+    })
+  },
   async simulateIncoming(data: {
     team_id: string
     phone_number: string

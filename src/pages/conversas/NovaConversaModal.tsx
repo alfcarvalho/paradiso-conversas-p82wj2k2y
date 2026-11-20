@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useAuth } from '@/context/AuthContext'
 import { whatsappService } from '@/services/crm'
 import { mensagemDeErro } from './conversasUtils'
 
@@ -53,6 +54,7 @@ export function digitosLocais(valor: string): string {
 }
 
 export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaModalProps) {
+  const { team } = useAuth()
   const [telefone, setTelefone] = useState('')
   const [nome, setNome] = useState('')
   const [criando, setCriando] = useState(false)
@@ -75,6 +77,7 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
     setErro('')
     try {
       const conversa = await whatsappService.criarConversa({
+        team_id: team?.id || '',
         telefone: digitos,
         nome: nome.trim(),
       })

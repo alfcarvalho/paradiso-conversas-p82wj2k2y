@@ -9,6 +9,7 @@ import {
   WhatsAppConversa,
   chaveTelefone,
   ehArquivada,
+  nomeDaConversa,
   ordenarPorAtividade,
 } from './conversasUtils'
 import { ListaConversas } from './ListaConversas'
@@ -34,6 +35,7 @@ export function Conversas() {
   const [membros, setMembros] = useState<TeamMember[]>([])
   const [filtroStatus, setFiltroStatus] = useState<string>('todos')
   const [filtroAtendente, setFiltroAtendente] = useState<string>('todos')
+  const [busca, setBusca] = useState('')
   const telefoneAplicado = useRef<string | null>(null)
 
   const teamId = team?.id
@@ -114,16 +116,48 @@ export function Conversas() {
     [conversas, nomesContatos],
   )
 
+  // Busca local (sem chamada ao banco): casa o nome EFETIVO exibido — já
+  // casado com a base de contatos — e os últimos dígitos do telefone,
+  // case-insensitive.
+  const passaNaBusca = (c: WhatsAppConversa) => {
+    const t = busca.trim().toLowerCase()
+    if (!t) return true
+    const tSohDigitos = t.replace(/\D/g, '')
+    if (tSohDigitos.length >= 3) {
+      const digitos = c.phone_number.replace(/\D/g, '')
+      if (digitos.endsWith(tSohDigitos)) return true
+    }
+    return nomeDaConversa(c).toLowerCase().includes(t)
+  }
+
   const abertas = conversasComNome.filter((c) => !ehArquivada(c))
   const arquivadas = conversasComNome.filter((c) => ehArquivada(c))
   const passamFiltros = (lista: WhatsAppConversa[]) =>
     lista.filter(
       (c) =>
+        passaNaBusca(c) &&
         (filtroStatus === 'todos' || c.status === filtroStatus) &&
         (filtroAtendente === 'todos' || (c.assigned_to || '') === filtroAtendente),
     )
   const visiveis = passamFiltros(aba === 'abertas' ? abertas : arquivadas)
   const selecionada = conversasComNome.find((c) => c.id === selecionadaId) ?? null
+
+  // "+ Nova Conversa": abre a conversa criada (ou já existente) na janela.
+  const aoCriarConversa = useCallback(
+    (id: string) => {
+      setSelecionadaId(id)
+      setAba('abertas')
+      const alvo = conversasComNome.find((c) => c.id === id)
+      if (alvo) {
+        toast({
+          title: 'Conversa pronta',
+          description: `Conversa com ${nomeDaConversa(alvo)} aberta. Nenhuma mensagem foi enviada.`,
+        })
+      }
+      carregar()
+    },
+    [conversasComNome, carregar, toast],
+  )
 
   return (
     <div className="p-4 md:p-6 space-y-4">
@@ -148,6 +182,10 @@ export function Conversas() {
             filtroAtendente={filtroAtendente}
             onFiltroAtendente={setFiltroAtendente}
             membros={membros}
+            busca={busca}
+            onBusca={setBusca}
+            onAtualizar={carregar}
+            onCriada={aoCriarConversa}
           />
         </div>
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
@@ -156,6 +194,9 @@ export function Conversas() {
             teamId={teamId}
             senderName={user?.name || ''}
             senderEmail={user?.email || ''}
+            usuarioId={user?.id || ''}
+            membros={membros}
+            onAtualizado={carregar}
             onEnviado={carregar}
           />
         </div>
