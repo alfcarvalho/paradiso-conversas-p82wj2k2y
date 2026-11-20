@@ -1,0 +1,140 @@
+// Modal "+ Nova Conversa": cria a conversa no CRM sem falar com a Meta.
+//
+// O operador digita um telefone BR (com máscara, validando 10–11 dígitos depois
+// do +55) e, opcionalmente, um nome. Ao confirmar, a conversa passa a existir
+// no banco para a secretaria responder depois pelo composer — NENHUMA mensagem
+// é enviada à Meta aqui (quem envia é o send-message, quando o operador
+// escrever; fora da janela de 24h vale o fluxo de template já existente).
+// Se o número já tem conversa (mesmos últimos 9 dígitos no time), ela é apenas
+// aberta — nunca duplicada.
+
+import { useMemo, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { whatsappService } from '@/services/crm'
+import { mensagemDeErro } from './conversasUtils'
+
+interface NovaConversaModalProps {
+  aberto: boolean
+  onFechar: () => void
+  /** Id da conversa criada (ou já existente) para abrir na janela. */
+  onCriada: (id: string) => void
+}
+
+/** Máscara BR: +55 (DD) NNNNN-NNNN enquanto digita. */
+export function mascaraTelefoneBR(valor: string): string {
+  let d = valor.replace(/\D/g, '')
+  if (d.startsWith('55') && d.length > 2 && d.length <= 13) d = d.slice(2)
+  d = d.slice(0, 11)
+  if (d.length === 0) return ''
+  let saida = '+55'
+  if (d.length > 0) saida += ' (' + d.slice(0, 2)
+  if (d.length >= 2) saida += ')'
+  if (d.length > 2) saida += ' ' + d.slice(2, d.length > 10 ? 7 : 6)
+  if (d.length > (d.length > 10 ? 7 : 6)) saida += '-' + d.slice(d.length > 10 ? 7 : 6)
+  return saida
+}
+
+/** Só os dígitos locais (sem DDI 55) — 10 (fixo) ou 11 (com nono dígito). */
+export function digitosLocais(valor: string): string {
+  let d = valor.replace(/\D/g, '')
+  if (d.startsWith('55') && d.length > 2) d = d.slice(2)
+  return d
+}
+
+export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaModalProps) {
+  const [telefone, setTelefone] = useState('')
+  const [nome, setNome] = useState('')
+  const [criando, setCriando] = useState(false)
+  const [erro, setErro] = useState('')
+
+  const digitos = useMemo(() => digitosLocais(telefone), [telefone])
+  const valido = digitos.length === 10 || digitos.length === 11
+
+  const fechar = () => {
+    if (criando) return
+    setTelefone('')
+    setNome('')
+    setErro('')
+    onFechar()
+  }
+
+  const confirmar = async () => {
+    if (!valido || criando) return
+    setCriando(true)
+    setErro('')
+    try {
+      const conversa = await whatsappService.criarConversa({
+        telefone: digitos,
+        nome: nome.trim(),
+      })
+      onCriada(conversa.id)
+      fechar()
+    } catch (err) {
+      setErro(mensagemDeErro(err, 'Não foi possível criar a conversa.'))
+    } finally {
+      setCriando(false)
+    }
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && fechar()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Nova conversa</DialogTitle>
+          <DialogDescription>
+            A conversa é criada aqui no CRM para você escrever depois. Nenhuma mensagem é enviada
+            agora.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="nova-conversa-telefone">Telefone (WhatsApp)</Label>
+            <Input
+              id="nova-conversa-telefone"
+              value={telefone}
+              onChange={(e) => setTelefone(mascaraTelefoneBR(e.target.value))}
+              placeholder="+55 (11) 99999-9999"
+              inputMode="tel"
+              autoFocus
+            />
+            {telefone.length > 0 && !valido ? (
+              <p className="text-xs text-red-600">
+                Digite o número completo com DDD: {digitos.length} de 10 ou 11 dígitos.
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="nova-conversa-nome">Nome (opcional)</Label>
+            <Input
+              id="nova-conversa-nome"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Nome da família ou contato"
+            />
+          </div>
+          {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={fechar} disabled={criando}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={confirmar} disabled={!valido || criando}>
+            {criando ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Criar conversa
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
