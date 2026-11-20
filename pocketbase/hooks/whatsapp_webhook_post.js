@@ -251,7 +251,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             // sinal honesto de entrega — o HTTP 200 do nosso lado só diz que a
             // Meta aceitou a chamada (e ela aceita até fora da janela de 24h,
             // recusando depois com 131047).
-            if ((s.status === 'delivered' || s.status === 'read') && telSt) {
+            // Progressão de status (padrão WhatsApp): sent < delivered < read.
+            // Um aviso atrasado nunca rebaixa o status já registrado na bolha.
+            // A bolha é casada pelo wamid gravado no envio; sem wamid casado,
+            // usa a última bolha de saída ainda sem wamid.
+            const ordemStatus = { sent: 1, delivered: 2, read: 3 }
+            if (ordemStatus[s.status] && telSt) {
               try {
                 const convD = $app.findRecordsByFilter(
                   'whatsapp_conversations',
@@ -263,33 +268,49 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 )
                 if (convD.length > 0) {
                   const cD = convD[0]
-                  let histD = cD.get('messages_history')
-                  try {
-                    if (typeof histD === 'string') histD = JSON.parse(histD)
-                  } catch (_) {
-                    histD = []
-                  }
-                  if (Array.isArray(histD) && !(histD.length && typeof histD[0] === 'number')) {
-                    let mudou = false
+                  const histD = lerHistConv(cD.get('messages_history'))
+                  if (Array.isArray(histD) && histD.length > 0) {
+                    const wamidD = (s.id || '').trim()
+                    let alvo = -1
                     for (let h = histD.length - 1; h >= 0; h--) {
                       const mm = histD[h]
-                      if (mm && typeof mm === 'object' && mm.direction === 'out') {
-                        if (mm.delivered !== true) {
-                          mm.delivered = true
-                          delete mm.falha
-                          mudou = true
-                        }
+                      if (
+                        mm &&
+                        typeof mm === 'object' &&
+                        mm.direction === 'out' &&
+                        wamidD &&
+                        mm.wamid === wamidD
+                      ) {
+                        alvo = h
                         break
                       }
                     }
-                    if (mudou) {
-                      cD.set('messages_history', histD)
-                      $app.save(cD)
+                    if (alvo < 0) {
+                      for (let h = histD.length - 1; h >= 0; h--) {
+                        const mm = histD[h]
+                        if (mm && typeof mm === 'object' && mm.direction === 'out' && !mm.wamid) {
+                          alvo = h
+                          break
+                        }
+                      }
+                    }
+                    if (alvo >= 0) {
+                      const mm = histD[alvo]
+                      const atualSt = ordemStatus[mm.status] || 0
+                      if (ordemStatus[s.status] > atualSt) {
+                        mm.status = s.status
+                        if (s.status !== 'sent') {
+                          mm.delivered = true
+                          delete mm.falha
+                        }
+                        cD.set('messages_history', histD)
+                        $app.save(cD)
+                      }
                     }
                   }
                 }
               } catch (errD) {
-                console.log('webhook: falha ao marcar bolha como entregue:', errD.message)
+                console.log('webhook: falha ao atualizar status da bolha:', errD.message)
               }
             }
 

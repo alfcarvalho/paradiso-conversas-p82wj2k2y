@@ -11,6 +11,7 @@ import {
 } from './conversasUtils'
 import { ComposerEnvio } from './ComposerEnvio'
 import { PainelContato } from './PainelContato'
+import { TiqueStatus } from './TiqueStatus'
 
 interface JanelaConversaProps {
   conversa: WhatsAppConversa | null
@@ -105,9 +106,12 @@ export function JanelaConversa({ conversa, teamId, senderName, onEnviado }: Jane
                   )}
                 >
                   <div>{m.text}</div>
-                  <div className="mt-1 text-right text-[10px] opacity-70">
-                    {formatarHoraBolha(m.timestamp)}
-                    {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
+                  <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
+                    <span className="opacity-70">
+                      {formatarHoraBolha(m.timestamp)}
+                      {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
+                    </span>
+                    {!recebida && <TiqueStatus status={m.status} />}
                   </div>
                 </div>
               </div>

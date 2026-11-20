@@ -657,7 +657,7 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
           }
         } catch (_) {}
       }
-      if (!wppToken || !wppPhoneId) continue
+      if (!wppToken) continue
 
       let convs = []
       try {
@@ -730,8 +730,21 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
           const telefone = (conv.getString('phone_number') || '').replace(/\D/g, '')
           if (!telefone) continue
 
+          // Número de saída (mesma regra do send-message): o phone_number_id da
+          // PRÓPRIA conversa — é o número em que a família escreveu, e a janela
+          // de 24h da Meta é por número (sem isso, 131047). Secret só como fallback.
+          const pidConversa = (conv.getString('phone_number_id') || '').trim()
+          const pidEnvio = pidConversa || wppPhoneId
+          if (!pidEnvio) continue
+          console.log(
+            'cron reengajamento: usando phone_number_id=' +
+              pidEnvio +
+              ' | destinatario ...' +
+              telefone.slice(-4),
+          )
+
           const res = $http.send({
-            url: 'https://graph.facebook.com/v21.0/' + wppPhoneId + '/messages',
+            url: 'https://graph.facebook.com/v21.0/' + pidEnvio + '/messages',
             method: 'POST',
             headers: {
               Authorization: 'Bearer ' + wppToken,
@@ -845,6 +858,12 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
             sender: 'bot',
             text: MENSAGEM_REENGAJAMENTO,
             timestamp: new Date().toISOString(),
+            direction: 'out',
+            status: 'sent',
+            // wamid da Meta: casa os avisos sent/delivered/read do webhook
+            wamid:
+              (res.json && res.json.messages && res.json.messages[0] && res.json.messages[0].id) ||
+              '',
           })
           if (hist.length > 60) hist = hist.slice(hist.length - 60)
           conv.set('last_message', MENSAGEM_REENGAJAMENTO)

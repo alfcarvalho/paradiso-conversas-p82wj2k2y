@@ -7,6 +7,10 @@ export interface ConversaMensagem {
   sender_name?: string
   direction?: string
   delivered?: boolean
+  /** Status de entrega da bolha enviada: sent | delivered | read (padrão WhatsApp). */
+  status?: string
+  /** Id da mensagem na Meta, usado para casar os avisos de status. */
+  wamid?: string
 }
 
 export interface WhatsAppConversa {

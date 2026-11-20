@@ -343,6 +343,9 @@ routerAdd(
               sender_name: nomeRemetente || 'Secretaria',
               direction: 'out',
               delivered: true,
+              // status de entrega (padrão WhatsApp): sent → delivered → read,
+              // atualizado pelo webhook a partir dos avisos `statuses` da Meta.
+              status: 'sent',
               wamid: wamidMeta,
             })
 
