@@ -2374,8 +2374,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       }
       const atualNome = (conv.getString('display_name') || '').trim()
       const perfilAtualNome = (conv.getString('profile_name') || '').trim()
+      // Flag gravada pelo CRM quando a equipe edita o nome (DealDetailDrawer →
+      // whatsappService.updateConversation): com ela, o perfil do WhatsApp
+      // jamais sobrescreve o nome escolhido. A heurística antiga (nome diverge
+      // do perfil E do resolvido) continua como rede de segurança.
       const foiEditadoPelaEquipe =
-        Boolean(atualNome) && atualNome !== perfilAtualNome && atualNome !== nomeResolvido
+        conv.getBool('name_edited') ||
+        (Boolean(atualNome) && atualNome !== perfilAtualNome && atualNome !== nomeResolvido)
       if (!foiEditadoPelaEquipe) {
         if (nomeResolvido) {
           conv.set('display_name', nomeResolvido)

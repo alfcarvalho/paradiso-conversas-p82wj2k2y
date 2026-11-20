@@ -377,6 +377,8 @@ export interface WhatsAppConversation extends RecordModel {
   profile_name?: string
   /** Id do registro da família na base de contatos (agrupa conversas da mesma família). */
   family_key?: string
+  /** true quando a equipe editou o nome pelo CRM — o perfil do WhatsApp nunca sobrescreve. */
+  name_edited?: boolean
   status: WhatsAppConvStatus
   assigned_sector?: 'secretaria' | 'financeiro' | 'coordenacao' | 'direcao'
   assigned_to?: string

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T02:02:17.842Z",
+  "generatedAt": "2026-11-20T02:31:25.411Z",
   "collections": [
     {
       "name": "users",
@@ -1749,6 +1749,12 @@
         {
           "name": "family_key",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "name_edited",
+          "type": "bool",
           "required": false,
           "system": false
         }

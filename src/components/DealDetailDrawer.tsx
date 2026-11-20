@@ -233,6 +233,28 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
         notes: notes.trim() || undefined,
       })
 
+      // O nome editado pela equipe nunca volta a ser sobrescrito pelo perfil do
+      // WhatsApp: grava a flag na conversa (o nome de exibição do inbox passa a
+      // ser o título/nome de contato escolhido aqui).
+      const tituloNovo = title.trim()
+      const nomeMudou =
+        !!tituloNovo && !!deal.title && tituloNovo !== deal.title
+          ? true
+          : !!tituloNovo &&
+            !!(deal.contact_name || '').trim() &&
+            contactName.trim() !== (deal.contact_name || '').trim()
+      if (conversation && nomeMudou) {
+        try {
+          await whatsappService.updateConversation(conversation.id, {
+            display_name: tituloNovo || contactName.trim(),
+            name_edited: true,
+          })
+        } catch {
+          // Sem conversa de WhatsApp vinculada (ou falha de rede): a edição do
+          // deal vale só para o CRM — nada quebra.
+        }
+      }
+
       setDeal(updated)
       onDealUpdated(updated)
       toast({
