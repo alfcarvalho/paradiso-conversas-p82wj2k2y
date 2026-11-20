@@ -110,7 +110,7 @@ export function Conversas() {
 
   // Nomes completos do CRM: casamento conversa ↔ contato pelo telefone, em
   // tempo de leitura (nada é gravado). Vale para lista, janela e painel.
-  const nomesContatos = useNomesContatos(teamId)
+  const { nomes: nomesContatos, pronto: nomesProntos } = useNomesContatos(teamId)
   const conversasComNome = useMemo(
     () => enriquecerComContatos(conversas, nomesContatos),
     [conversas, nomesContatos],
@@ -141,6 +141,15 @@ export function Conversas() {
     )
   const visiveis = passamFiltros(aba === 'abertas' ? abertas : arquivadas)
   const selecionada = conversasComNome.find((c) => c.id === selecionadaId) ?? null
+
+  // Busca global: se o termo só acha conversa na outra aba, troca de aba.
+  useEffect(() => {
+    if (!busca.trim()) return
+    const daAba = aba === 'abertas' ? abertas : arquivadas
+    const daOutra = aba === 'abertas' ? arquivadas : abertas
+    if (passamFiltros(daAba).length > 0) return
+    if (passamFiltros(daOutra).length > 0) setAba(aba === 'abertas' ? 'arquivadas' : 'abertas')
+  })
 
   // "+ Nova Conversa": abre a conversa criada (ou já existente) na janela.
   const aoCriarConversa = useCallback(
@@ -176,7 +185,7 @@ export function Conversas() {
             onAba={setAba}
             selecionadaId={selecionadaId}
             onSelecionar={setSelecionadaId}
-            carregando={carregando}
+            carregando={carregando || !nomesProntos}
             filtroStatus={filtroStatus}
             onFiltroStatus={setFiltroStatus}
             filtroAtendente={filtroAtendente}

@@ -3,36 +3,47 @@
 // O banco de contatos do CRM (deals) tem nomes completos de vários contatos,
 // mas o inbox mostrava só o display_name do WhatsApp (perfil, às vezes só um
 // apelido). Aqui cada conversa é casada com o deal do mesmo telefone —
-// comparando os ÚLTIMOS 8 dígitos (mesmo padrão do backend e da 0066: o mesmo
-// celular aparece nas bases com e sem o nono dígito e com/sem +55) — e o nome
-// completo do contato passa a ser o título da conversa. O display_name segue
-// como fallback. NADA é gravado no banco: é enriquecimento só de exibição.
+// comparando os ÚLTIMOS 8 dígitos (tolera +55, máscara e números sem o nono
+// dígito). O nome da base passa a ser o título da conversa; o display_name
+// segue como fallback. NADA é gravado no banco: é enriquecimento só de exibição.
 //
-// Usado pela lista (ListaConversas), pelo cabeçalho da janela (JanelaConversa)
-// e pelo painel do contato (PainelContato) via hook useNomesContatos.
+// O hook devolve `pronto` = false enquanto a base não carregou: a lista espera
+// por ele, para que o primeiro render já mostre o nome da base (sem flash).
 
 import { useEffect, useState } from 'react'
 import { dealService } from '@/services/crm'
 import type { Deal } from '@/types/crm'
-import { chaveTelefone, WhatsAppConversa } from './conversasUtils'
+import type { WhatsAppConversa } from './conversasUtils'
+
+/** Chave de casamento: últimos 8 dígitos do telefone (ignora +55 e pontuação). */
+export function chaveContato(telefone: string): string {
+  const d = (telefone || '').replace(/\D/g, '')
+  return d.length >= 8 ? d.slice(-8) : d
+}
 
 /**
  * Carrega os deals do time uma única vez e devolve um Map de
- * chave de telefone (últimos 8 dígitos) → nome completo do contato.
+ * chave de 8 dígitos → nome completo do contato, além de `pronto`.
  *
  * Consolidado por telefone igual à tela de Contatos: o bot cria um deal
  * próprio ("Lead WhatsApp …") para cada número que escreve, mesmo quando a
  * pessoa já existe na base importada — fica o cadastro com nome real.
  */
-export function useNomesContatos(teamId?: string): Map<string, string> {
+export function useNomesContatos(teamId?: string): {
+  nomes: Map<string, string>
+  pronto: boolean
+} {
   const [nomes, setNomes] = useState<Map<string, string>>(new Map())
+  const [pronto, setPronto] = useState(false)
 
   useEffect(() => {
     let ativo = true
     if (!teamId) {
       setNomes(new Map())
+      setPronto(true)
       return
     }
+    setPronto(false)
     dealService
       .getDealsByTeam(teamId)
       .then((deals: Deal[]) => {
@@ -40,7 +51,7 @@ export function useNomesContatos(teamId?: string): Map<string, string> {
         const mapa = new Map<string, string>()
         for (let i = 0; i < deals.length; i++) {
           const d = deals[i]
-          const chave = chaveTelefone(d.contact_phone || '')
+          const chave = chaveContato(d.contact_phone || '')
           if (!chave) continue
           const nome = (d.contact_name || '').trim()
           if (!nome) continue
@@ -54,16 +65,20 @@ export function useNomesContatos(teamId?: string): Map<string, string> {
         // Sem nomes, a tela mostra o display_name de sempre — nunca erro.
         if (ativo) setNomes(new Map())
       })
+      .finally(() => {
+        if (ativo) setPronto(true)
+      })
     return () => {
       ativo = false
     }
   }, [teamId])
 
-  return nomes
+  return { nomes, pronto }
 }
 
 /**
  * Enriquece as conversas com o nome completo do contato casado pelo telefone.
+ * Conversas com nome editado manualmente (name_edited) não são sobrescritas.
  * Devolve NOVOS objetos (mesma ordem) — o estado original não é mutado.
  */
 export function enriquecerComContatos(
@@ -71,16 +86,11 @@ export function enriquecerComContatos(
   nomes: Map<string, string>,
 ): WhatsAppConversa[] {
   if (nomes.size === 0) return conversas
-  const saida: WhatsAppConversa[] = []
-  for (let i = 0; i < conversas.length; i++) {
-    const c = conversas[i]
-    const chave = chaveTelefone(c.phone_number || '')
-    const nome = chave ? nomes.get(chave) : undefined
-    if (!nome || nome === (c.contato_nome || '')) {
-      saida.push(c)
-    } else {
-      saida.push({ ...c, contato_nome: nome })
-    }
-  }
-  return saida
+  return conversas.map((c) => {
+    const editado = (c as WhatsAppConversa & { name_edited?: boolean }).name_edited === true
+    const chave = chaveContato(c.phone_number || '')
+    const nome = chave && !editado ? nomes.get(chave) : undefined
+    if (!nome || nome === (c.contato_nome || '')) return c
+    return { ...c, contato_nome: nome }
+  })
 }
