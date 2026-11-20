@@ -527,6 +527,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         recMidia.set('mime', entradaMimeFinal)
         recMidia.set('filename', nomeArq)
         recMidia.set('direction', 'in')
+        if (entradaMediaIdMeta) recMidia.set('meta_media_id', entradaMediaIdMeta)
         let temBinario = false
         if (entradaBase64) {
           recMidia.set('file', $filesystem.fileFromBytes(atob(entradaBase64), nomeArq))
@@ -566,10 +567,49 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
                 headers: { Authorization: 'Bearer ' + tokenMidia },
                 timeout: 60,
               })
-              const corpoBin = '' + (binRes.body || '')
+              // -----------------------------------------------------------------
+              // BINÁRIO REAL, não texto. Quando `binRes.body` chega como ARRAY
+              // de bytes, `'' + body` virava a STRING "37,80,68,70,..." e o
+              // fileFromBytes gravava esse TEXTO como conteúdo do arquivo (PDF
+              // abrindo como lista de números). Detecta array e monta a string
+              // binária a partir dos charCodes, em pedaços (concatenação
+              // caractere a caractere é quadrática — mesmo problema medido no
+              // decodificador base64 de whatsapp_send_media.js).
+              // -----------------------------------------------------------------
+              let corpoBin = ''
+              if (
+                binRes.body &&
+                typeof binRes.body === 'object' &&
+                binRes.body.length !== undefined
+              ) {
+                const pedacos = []
+                let acc = ''
+                for (let i = 0; i < binRes.body.length; i++) {
+                  acc += String.fromCharCode(binRes.body[i] & 0xff)
+                  if (acc.length >= 8192) {
+                    pedacos.push(acc)
+                    acc = ''
+                  }
+                }
+                if (acc) pedacos.push(acc)
+                corpoBin = pedacos.join('')
+              } else if (binRes.body) {
+                corpoBin = '' + binRes.body
+              }
               if (corpoBin.length > 0) {
-                recMidia.set('file', $filesystem.fileFromBytes(corpoBin, nomeArq))
-                temBinario = true
+                // Validação anti-corrupção: se o conteúdo começa com o padrão
+                // "dígitos + vírgulas" (ex.: "37,80,68,70,"), a conversão
+                // falhou — NÃO grava e loga erro claro para investigação.
+                const iniciaCorrompido = /^[0-9]{1,3}(,[0-9]{1,3}){3,}/.test(corpoBin.slice(0, 40))
+                if (iniciaCorrompido) {
+                  console.log(
+                    'simulate-incoming: midia recebida corrompida (conteudo binario virou texto de numeros) — arquivo descartado: ' +
+                      nomeArq,
+                  )
+                } else {
+                  recMidia.set('file', $filesystem.fileFromBytes(corpoBin, nomeArq))
+                  temBinario = true
+                }
               }
             }
           }
