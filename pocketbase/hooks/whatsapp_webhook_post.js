@@ -504,6 +504,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
 
           // Mídia do payload da Meta (preenchido pelo ramo image/audio/document)
           let midiaRepassada = []
+          // wamid da mensagem da Meta atual (id do reenvio/tique). Usado para
+          // casar a bolha de família com mídia órfã gravada sem conversa.
+          let wamidMsg = ''
 
           // Tipos que o CRM só REGISTRA na conversa, sem repassar ao motor do
           // bot: reação a mensagem antiga e qualquer tipo desconhecido. O
@@ -535,6 +538,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 : msg.type === 'audio'
                   ? 'Enviei um áudio'
                   : 'Enviei um documento'
+            // wamid desta mensagem da Meta: id do reenvio/tique, que o motor
+            // grava na bolha de família para casamentos futuros (mídia órfã,
+            // entrega/read).
+            wamidMsg = ('' + (msg.id || '')).trim()
             if (blocoMidia) {
               midiaRepassada.push({
                 kind: msg.type,
@@ -918,6 +925,43 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   sender_name: profileName || '',
                 })
               }
+              // MÍDIA RECEBIDA SEM VÍNCULO (backfill em linha): mídia de
+              // ENTRADA gravada com conversation vazio (contato novo — a
+              // conversa ainda não existia quando o arquivo foi salvo) fica
+              // órfã e a bolha abria com erro. Com esta mensagem a conversa
+              // já existe: casa pelo media_id da Meta gravado na bolha e
+              // preenche a conversa + meta_media_id que faltaram.
+              if (midiaRepassada.length > 0) {
+                const bloco = midiaRepassada[0]
+                const mid = (bloco.media_id || '').trim()
+                if (mid) {
+                  try {
+                    const orphan = $app.findRecordsByFilter(
+                      'whatsapp_media_files',
+                      "team = {:t} && direction = 'in' && conversation = '' && meta_media_id = {:mid}",
+                      '-created',
+                      1,
+                      0,
+                      { t: teamId, mid: mid },
+                    )
+                    if (orphan.length > 0) {
+                      const recOrphan = orphan[0]
+                      recOrphan.set('conversation', convReg.id)
+                      $app.save(recOrphan)
+                      console.log(
+                        'Webhook WhatsApp: mídia órfã ' +
+                          recOrphan.id +
+                          ' vinculada à conversa ' +
+                          convReg.id,
+                      )
+                    }
+                  } catch (errOrf) {
+                    console.log(
+                      'Webhook WhatsApp: backfill de mídia órfã falhou: ' + errOrf.message,
+                    )
+                  }
+                }
+              }
               const histRegFinal =
                 histReg.length > 60 ? histReg.slice(histReg.length - 60) : histReg
               if (!ehReacaoMsg) {
@@ -978,8 +1022,14 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 // pelo fixo, senão recebe mensagem de um contato desconhecido.
                 via_phone_number_id: phoneNumberId,
                 // MÍDIA RECEBIDA (imagem/áudio/documento): repassada ao motor,
-                // que baixa o binário e grava a bolha com URL tocável.
-                media: midiaRepassada.length > 0 ? midiaRepassada[0] : null,
+                // que baixa o binário e grava a bolha com URL tocável. A bolha da
+                // família passa a carregar TAMBÉM o id da mensagem da Meta
+                // (wamid): é ele que permite casar um reenvio desta mensagem — e
+                // corrigir tiques/mídia — com o registro já gravado.
+                media:
+                  midiaRepassada.length > 0
+                    ? Object.assign({}, midiaRepassada[0], { wamid: wamidMsg })
+                    : null,
               }),
               timeout: 45,
             })
