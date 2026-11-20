@@ -417,6 +417,13 @@ export interface AgentExitSkill {
   enabled: boolean
 }
 
+/** Sugestão da revisão por IA de um documento da base de conhecimento. */
+export interface AiReviewSuggestion {
+  tipo: string
+  titulo: string
+  detalhe: string
+}
+
 export interface AiAgent extends RecordModel {
   team: string
   name: string

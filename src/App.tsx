@@ -44,6 +44,8 @@ import FamiliasAlunos from '@/pages/FamiliasAlunos'
 import AtendimentoAutomatico from '@/pages/AtendimentoAutomatico'
 import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
+import { ConfigAgente } from '@/pages/configuracoes/ConfigAgente'
+import { AreaGuardAdmin } from '@/pages/configuracoes/AreaGuardAdmin'
 
 /**
  * Guarda de área: além de esconder o item do menu, bloqueia o acesso digitando
@@ -424,6 +426,18 @@ export function App() {
                   <AreaGuard area="direcao">
                     <Settings />
                   </AreaGuard>
+                }
+              />
+              {/* Agente de WhatsApp: só admin (guarda dedicada, mais restrita
+                  que as áreas — coordenador/direção sem admin não entra). */}
+              <Route
+                path="/configuracoes/agente"
+                element={
+                  <ProtectedRoute>
+                    <AreaGuardAdmin>
+                      <ConfigAgente />
+                    </AreaGuardAdmin>
+                  </ProtectedRoute>
                 }
               />
             </Route>

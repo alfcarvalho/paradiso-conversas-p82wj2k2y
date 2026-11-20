@@ -1287,6 +1287,32 @@ export const knowledgeService = {
     return payload
   },
 
+  /**
+   * Revisão por IA de um documento da base (hook whatsapp_ai_review.js).
+   * Usa o MESMO provedor/motor que o agente usa ($ai.chat). Devolve só
+   * sugestões — quem aplica é o operador. Erro do provedor = exceção com
+   * mensagem amigável.
+   */
+  async revisarComIA(data: {
+    texto: string
+    titulo?: string
+  }): Promise<{ sugestoes: import('@/types/crm').AiReviewSuggestion[] }> {
+    const res = await fetch(
+      `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/whatsapp/ai-review`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: pb.authStore.token,
+        },
+        body: JSON.stringify(data),
+      },
+    )
+    const payload = await res.json()
+    if (!res.ok) throw new Error(payload?.error || 'A revisão por IA falhou. Tente novamente.')
+    return payload
+  },
+
   async extractDocument(file: File, teamId?: string): Promise<{ text: string; fileName: string }> {
     // Client-side extraction via documentExtractor service
     const { extractTextFromFile } = await import('@/services/documentExtractor')
