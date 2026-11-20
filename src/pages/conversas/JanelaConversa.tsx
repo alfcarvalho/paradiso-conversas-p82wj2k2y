@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, LogOut, MessageSquare, Send, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { pb } from '@/lib/pocketbase/client'
-import { useAuth } from '@/context/AuthContext'
+import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
+import type { TeamMember } from '@/types/crm'
 import {
   ConversaMensagem,
->>>>>>>
   WhatsAppConversa,
   adicionarNotaSistema,
   ehNotaSistema,
@@ -33,33 +32,48 @@ function formatarHoraBolha(iso?: string): string {
 }
 
 interface JanelaConversaProps {
-  conversa: WhatsAppConversa
-  teamId: string
+  /** Conversa selecionada — null quando nenhuma linha da lista foi aberta. */
+  conversa: WhatsAppConversa | null
+  teamId?: string
   senderName: string
   senderEmail: string
-  onEnviado: () => void
+  /** Id do usuário logado (para marcar "você" na transferência). */
+  usuarioId?: string
+  /** Membros do time — popula o modal de transferência. */
+  membros: TeamMember[]
+  /** Recarrega a lista (transferência/encerramento mudam dono/status). */
+  onAtualizado?: () => Promise<void> | void
+  onEnviado: () => Promise<void> | void
 }
 
-export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEnviado }: JanelaConversaProps) {
+export function JanelaConversa({
+  conversa,
+  teamId,
+  senderName,
+  senderEmail,
+  usuarioId,
+  membros,
+  onAtualizado,
+  onEnviado,
+}: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
   const [transferirAberto, setTransferirAberto] = useState(false)
   const [encerrando, setEncerrando] = useState(false)
   const { toast } = useToast()
-  const usuario = useAuth()
-  const usuarioId = (usuario && usuario.user && (usuario.user as { id?: string }).id) || ''
   const fimRef = useRef<HTMLDivElement>(null)
 
-  const mensagens: ConversaMensagem[] = lerHistorico(conversa.messages_history)
+  const mensagens: ConversaMensagem[] = conversa ? lerHistorico(conversa.messages_history) : []
 
   useEffect(() => {
     fimRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [mensagens.length])
 
-  const encerrada = conversa.status === 'closed'
+  const encerrada = conversa?.status === 'closed'
 
   // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
   // histórico — fica no feed como nota centrada, não como bolha de fala.
   const gravarNota = (texto: string) => {
+    if (!conversa) return
     try {
       const atualizadas = adicionarNotaSistema(conversa.messages_history, texto)
       // persistência da nota é feita pelo fluxo chamador (atualiza a conversa);
@@ -71,6 +85,7 @@ export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEn
   }
 
   const transferir = async (membroId: string, membroNome: string) => {
+    if (!conversa) return
     setEncerrando(true)
     try {
       await pb.collection('whatsapp_conversations').update(conversa.id, {
@@ -78,7 +93,8 @@ export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEn
       })
       gravarNota(`Conversa transferida para ${membroNome}`)
       toast({ title: 'Conversa transferida', description: `Agora é de ${membroNome}.` })
-      onEnviado()
+      await onAtualizado?.()
+      await onEnviado()
     } catch (err: unknown) {
       toast({ title: 'Erro', description: getErrorMessage(err), variant: 'destructive' })
     } finally {
@@ -87,10 +103,11 @@ export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEn
   }
 
   const alternarEncerramento = async () => {
+    if (!conversa) return
     setEncerrando(true)
     try {
       await pb.collection('whatsapp_conversations').update(conversa.id, {
-        status: encerrada ? 'bot' : 'closed',
+        status: encerrada ? 'bot_active' : 'closed',
       })
       if (!encerrada) {
         gravarNota('Conversa encerrada pela secretaria')
@@ -98,12 +115,22 @@ export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEn
       } else {
         toast({ title: 'Conversa reaberta' })
       }
-      onEnviado()
+      await onAtualizado?.()
+      await onEnviado()
     } catch (err: unknown) {
       toast({ title: 'Erro', description: getErrorMessage(err), variant: 'destructive' })
     } finally {
       setEncerrando(false)
     }
+  }
+
+  if (!conversa) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-slate-500">
+        <MessageSquare className="h-8 w-8 text-slate-300" />
+        Selecione uma conversa à esquerda para começar a atender.
+      </div>
+    )
   }
 
   return (
@@ -176,7 +203,7 @@ export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEn
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100 px-4 py-4 space-y-2">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-100 px-4 py-4">
         {mensagens.length === 0 ? (
           <p className="text-center text-sm text-slate-500">
             Esta conversa ainda não tem mensagens.
@@ -202,7 +229,7 @@ export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEn
                 <div className="relative max-w-[75%]">
                   <div
                     className={cn(
-                      'rounded-2xl px-3 py-2 text-sm shadow-sm whitespace-pre-wrap break-words',
+                      'whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm shadow-sm',
                       recebida
                         ? 'rounded-bl-sm bg-slate-800 text-white'
                         : 'rounded-br-sm bg-teal-600 text-white',
