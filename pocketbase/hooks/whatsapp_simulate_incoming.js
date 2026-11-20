@@ -529,8 +529,28 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
         recMidia.set('direction', 'in')
         if (entradaMediaIdMeta) recMidia.set('meta_media_id', entradaMediaIdMeta)
         let temBinario = false
+        // Converte string binária (1 char por byte, charCode 0–255) em
+        // Uint8Array. NUNCA passar string ao fileFromBytes: o goja recodifica
+        // string em UTF-8 e todo byte >= 128 vira 2 bytes (arquivo corrompido —
+        // PDF em branco, JPEG que não abre). Uint8Array nativo preserva 0–255.
+        const bytesDeBinaria = (s) => {
+          const b = new Uint8Array(s.length)
+          for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff
+          return b
+        }
+        const logPrimeirosBytes = (b) => {
+          const n = Math.min(16, b.length)
+          const part = []
+          for (let i = 0; i < n; i++) part.push('' + b[i])
+          console.log(
+            'midia recebida: primeiros bytes=' + part.join(',') + ' (total=' + b.length + ')',
+          )
+        }
         if (entradaBase64) {
-          recMidia.set('file', $filesystem.fileFromBytes(atob(entradaBase64), nomeArq))
+          const b64 = atob(entradaBase64)
+          const bytesIn = bytesDeBinaria(b64)
+          logPrimeirosBytes(bytesIn)
+          recMidia.set('file', $filesystem.fileFromBytes(bytesIn, nomeArq))
           temBinario = true
         } else if (entradaMediaIdMeta) {
           // Token: secrets → env → coleção whatsapp_settings (padrão send-media)
@@ -568,46 +588,51 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
                 timeout: 60,
               })
               // -----------------------------------------------------------------
-              // BINÁRIO REAL, não texto. Quando `binRes.body` chega como ARRAY
-              // de bytes, `'' + body` virava a STRING "37,80,68,70,..." e o
-              // fileFromBytes gravava esse TEXTO como conteúdo do arquivo (PDF
-              // abrindo como lista de números). Detecta array e monta a string
-              // binária a partir dos charCodes, em pedaços (concatenação
-              // caractere a caractere é quadrática — mesmo problema medido no
-              // decodificador base64 de whatsapp_send_media.js).
+              // BINÁRIO REAL, 0–255 preservado. Quando `binRes.body` chega como
+              // ARRAY de bytes, `'' + body` virava a STRING "37,80,68,70,...".
+              // E quando se monta uma STRING JS via String.fromCharCode, o
+              // goja recodifica em UTF-8 ao gravar: todo byte >= 128 virava 2
+              // bytes (PDF em branco, JPEG que não abre — comprovado em 20/11,
+              // registros com meta_media_id preenchido e arquivo quebrado).
+              // Solução: Uint8Array NATIVO byte a byte (mesmo padrão do
+              // whatsapp_send_media.js, que grava íntegro).
               // -----------------------------------------------------------------
-              let corpoBin = ''
+              let bytesBin = null
               if (
                 binRes.body &&
                 typeof binRes.body === 'object' &&
-                binRes.body.length !== undefined
+                binRes.body.length !== undefined &&
+                typeof binRes.body !== 'string'
               ) {
-                const pedacos = []
-                let acc = ''
-                for (let i = 0; i < binRes.body.length; i++) {
-                  acc += String.fromCharCode(binRes.body[i] & 0xff)
-                  if (acc.length >= 8192) {
-                    pedacos.push(acc)
-                    acc = ''
-                  }
-                }
-                if (acc) pedacos.push(acc)
-                corpoBin = pedacos.join('')
-              } else if (binRes.body) {
-                corpoBin = '' + binRes.body
+                const n = binRes.body.length | 0
+                bytesBin = new Uint8Array(n)
+                for (let i = 0; i < n; i++) bytesBin[i] = binRes.body[i] & 0xff
+              } else if (typeof binRes.body === 'string') {
+                // já veio como string binária (1 char por byte) — converte
+                bytesBin = bytesDeBinaria(binRes.body)
               }
-              if (corpoBin.length > 0) {
-                // Validação anti-corrupção: se o conteúdo começa com o padrão
-                // "dígitos + vírgulas" (ex.: "37,80,68,70,"), a conversão
-                // falhou — NÃO grava e loga erro claro para investigação.
-                const iniciaCorrompido = /^[0-9]{1,3}(,[0-9]{1,3}){3,}/.test(corpoBin.slice(0, 40))
+              if (bytesBin && bytesBin.length > 0) {
+                // VERIFICAÇÃO OBRIGATÓRIA: primeiros 16 bytes como códigos.
+                // JPEG válido: 255,216,255,... | PDF válido: 37,80,68,70,...
+                logPrimeirosBytes(bytesBin)
+                // Validação anti-corrupção: se os primeiros bytes forem
+                // dígitos ASCII separados por vírgulas (0x30–0x39 e 0x2C), a
+                // conversão falhou — NÃO grava e loga erro para investigação.
+                const iniciaCorrompido =
+                  bytesBin.length > 3 &&
+                  bytesBin[0] >= 0x30 &&
+                  bytesBin[0] <= 0x39 &&
+                  bytesBin[1] === 0x2c &&
+                  bytesBin[2] >= 0x30 &&
+                  bytesBin[2] <= 0x39 &&
+                  bytesBin[3] === 0x2c
                 if (iniciaCorrompido) {
                   console.log(
                     'simulate-incoming: midia recebida corrompida (conteudo binario virou texto de numeros) — arquivo descartado: ' +
                       nomeArq,
                   )
                 } else {
-                  recMidia.set('file', $filesystem.fileFromBytes(corpoBin, nomeArq))
+                  recMidia.set('file', $filesystem.fileFromBytes(bytesBin, nomeArq))
                   temBinario = true
                 }
               }
