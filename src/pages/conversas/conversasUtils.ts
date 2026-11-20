@@ -11,6 +11,8 @@ export interface ConversaMensagem {
   status?: string
   /** Id da mensagem na Meta, usado para casar os avisos de status. */
   wamid?: string
+  /** Emoji da reação ancorada nesta bolha (última vence; repetir remove). */
+  reaction?: string
 }
 
 export interface WhatsAppConversa {
@@ -30,13 +32,21 @@ export interface WhatsAppConversa {
   deal?: string
   /** Atendente responsável (id do usuário). */
   assigned_to?: string
+  /**
+   * Nome COMPLETO do contato do CRM, casado pelo telefone em tempo de leitura
+   * (nomeDaConversa). Não vem do banco de conversas — é enriquecido na tela.
+   */
+  contato_nome?: string
 }
 
 export type AbaConversas = 'abertas' | 'arquivadas'
 
 /** Nome mostrado no título: display_name (nome real restaurado no banco) com fallbacks. */
 export function nomeDaConversa(c: WhatsAppConversa): string {
-  return (c.display_name || c.family_name || c.profile_name || '').trim() || c.phone_number
+  return (
+    (c.contato_nome || c.display_name || c.family_name || c.profile_name || '').trim() ||
+    c.phone_number
+  )
 }
 
 export function ehArquivada(c: WhatsAppConversa): boolean {

@@ -104,22 +104,38 @@ export function JanelaConversa({
                 key={`${m.timestamp || ''}-${i}`}
                 className={cn('flex', recebida ? 'justify-start' : 'justify-end')}
               >
-                <div
-                  className={cn(
-                    'max-w-[75%] rounded-2xl px-3 py-2 text-sm shadow-sm whitespace-pre-wrap break-words',
-                    recebida
-                      ? 'rounded-bl-sm bg-slate-800 text-white'
-                      : 'rounded-br-sm bg-teal-600 text-white',
-                  )}
-                >
-                  <div>{m.text}</div>
-                  <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
-                    <span className="opacity-70">
-                      {formatarHoraBolha(m.timestamp)}
-                      {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
-                    </span>
-                    {!recebida && <TiqueStatus status={m.status} />}
+                <div className="relative max-w-[75%]">
+                  <div
+                    className={cn(
+                      'rounded-2xl px-3 py-2 text-sm shadow-sm whitespace-pre-wrap break-words',
+                      recebida
+                        ? 'rounded-bl-sm bg-slate-800 text-white'
+                        : 'rounded-br-sm bg-teal-600 text-white',
+                    )}
+                  >
+                    <div>{m.text}</div>
+                    <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
+                      <span className="opacity-70">
+                        {formatarHoraBolha(m.timestamp)}
+                        {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
+                      </span>
+                      {!recebida && <TiqueStatus status={m.status} />}
+                    </div>
                   </div>
+                  {/* Pílula de reação (padrão WhatsApp): emoji ancorado na
+                      bolha que foi reagida, sobreposta ao canto. Vem do campo
+                      `reaction` gravado pelo webhook junto da mensagem-alvo. */}
+                  {m.reaction ? (
+                    <span
+                      title="Reação"
+                      className={cn(
+                        'absolute -bottom-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-100 px-1 text-[11px] leading-none shadow ring-1 ring-teal-200',
+                        recebida ? '-right-1' : '-left-1',
+                      )}
+                    >
+                      {m.reaction}
+                    </span>
+                  ) : null}
                 </div>
               </div>
             )

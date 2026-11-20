@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { teamService, whatsappService } from '@/services/crm'
@@ -13,6 +13,7 @@ import {
 } from './conversasUtils'
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
+import { enriquecerComContatos, useNomesContatos } from './useNomesContatos'
 
 const INTERVALO_POLLING_MS = 15000
 
@@ -105,8 +106,16 @@ export function Conversas() {
     setSelecionadaId(alvo.id)
   }, [telefoneUrl, conversas])
 
-  const abertas = conversas.filter((c) => !ehArquivada(c))
-  const arquivadas = conversas.filter((c) => ehArquivada(c))
+  // Nomes completos do CRM: casamento conversa ↔ contato pelo telefone, em
+  // tempo de leitura (nada é gravado). Vale para lista, janela e painel.
+  const nomesContatos = useNomesContatos(teamId)
+  const conversasComNome = useMemo(
+    () => enriquecerComContatos(conversas, nomesContatos),
+    [conversas, nomesContatos],
+  )
+
+  const abertas = conversasComNome.filter((c) => !ehArquivada(c))
+  const arquivadas = conversasComNome.filter((c) => ehArquivada(c))
   const passamFiltros = (lista: WhatsAppConversa[]) =>
     lista.filter(
       (c) =>
@@ -114,7 +123,7 @@ export function Conversas() {
         (filtroAtendente === 'todos' || (c.assigned_to || '') === filtroAtendente),
     )
   const visiveis = passamFiltros(aba === 'abertas' ? abertas : arquivadas)
-  const selecionada = conversas.find((c) => c.id === selecionadaId) ?? null
+  const selecionada = conversasComNome.find((c) => c.id === selecionadaId) ?? null
 
   return (
     <div className="p-4 md:p-6 space-y-4">

@@ -776,6 +776,60 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               }
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
+              // REAÇÃO ANCORADA NA MENSAGEM-ALVO (padrão WhatsApp): além do
+              // registro "Reagiu com {emoji}" no fim do feed (abaixo), o emoji
+              // passa a morar NA bolha que foi reagida. O payload da Meta traz
+              // o id da mensagem-alvo em `reaction.key.id` (formato atual) —
+              // lido com tolerância também para `reaction.wamid`. Regras:
+              // a última reação vence; reagir de novo com o MESMO emoji remove.
+              // O campo json chega como BYTES — lerHistConv já decodifica UTF-8.
+              if (msg.type === 'reaction' && msg.reaction) {
+                const wamidAlvo = (
+                  (msg.reaction.key && msg.reaction.key.id) ||
+                  msg.reaction.wamid ||
+                  ''
+                )
+                  .toString()
+                  .trim()
+                const emojiReacao = (msg.reaction.emoji || '').trim()
+                if (wamidAlvo && emojiReacao) {
+                  const sufixo = wamidAlvo.length > 14 ? wamidAlvo.slice(-14) : ''
+                  let ancorada = false
+                  for (let ar = histReg.length - 1; ar >= 0; ar--) {
+                    const mm = histReg[ar]
+                    if (!(mm && typeof mm === 'object' && mm.wamid)) continue
+                    const igual =
+                      mm.wamid === wamidAlvo ||
+                      (sufixo !== '' && ('' + mm.wamid).slice(-14) === sufixo)
+                    if (!igual) continue
+                    if (mm.reaction === emojiReacao) {
+                      delete mm.reaction
+                      console.log(
+                        'Webhook WhatsApp: reação ' +
+                          emojiReacao +
+                          ' removida (mesmo emoji de novo).',
+                      )
+                    } else {
+                      mm.reaction = emojiReacao
+                      console.log(
+                        'Webhook WhatsApp: reação ' +
+                          emojiReacao +
+                          ' ancorada na mensagem …' +
+                          sufixo,
+                      )
+                    }
+                    ancorada = true
+                    break
+                  }
+                  if (!ancorada) {
+                    console.log(
+                      'Webhook WhatsApp: mensagem-alvo da reação não achada no histórico (…' +
+                        sufixo +
+                        ').',
+                    )
+                  }
+                }
+              }
               histReg.push({
                 sender: 'family',
                 text: text,
