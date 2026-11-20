@@ -473,6 +473,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           // Mídia do payload da Meta (preenchido pelo ramo image/audio/document)
           let midiaRepassada = []
 
+          // Tipos que o CRM só REGISTRA na conversa, sem repassar ao motor do
+          // bot: reação a mensagem antiga e qualquer tipo desconhecido. O
+          // texto desses ramos é etiqueta gerada pelo próprio CRM — mandá-la
+          // ao bot como fala do contato gerava resposta fora de contexto.
+          let naoEnviarAoBot = false
+
           // Extrai o texto; tipos sem texto caem numa marca legível
           let text = ''
           if (msg.type === 'text' && msg.text && msg.text.body) {
@@ -511,8 +517,21 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             text = 'Compartilhei minha localização'
           } else if (msg.type === 'sticker') {
             text = 'Enviei uma figurinha'
+          } else if (msg.type === 'reaction' && msg.reaction && msg.reaction.emoji) {
+            // REAÇÃO (emoji numa mensagem antiga): NÃO é fala do contato — é
+            // resposta a algo que o CRM/a família já trocaram. Registra na
+            // conversa como "Reagiu com {emoji}" e NÃO vai ao motor do bot
+            // (reação não é pergunta, não merece resposta).
+            text = 'Reagiu com ' + (msg.reaction.emoji || '').trim()
+            naoEnviarAoBot = true
           } else {
-            text = 'Mensagem recebida'
+            // TIPO DESCONHECIDO: registrar sem inventar fala. O texto antigo
+            // ("Mensagem recebida") ia ao bot como se o contato tivesse
+            // escrito isso e recebia resposta fora de contexto.
+            // Regra geral: NENHUM texto gerado pelo CRM vai ao bot como fala
+            // do contato.
+            text = 'Mensagem não textual (' + (msg.type || 'desconhecido') + ')'
+            naoEnviarAoBot = true
           }
 
           const profileName = profileMap[fromRaw] || profileMap[base] || ''
@@ -720,6 +739,66 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               }
             }
           } catch (_) {}
+
+          // REAÇÃO / TIPO DESCONHECIDO: só registro, sem resposta automática.
+          // Grava a etiqueta no histórico da conversa e segue para a próxima
+          // mensagem, sem chamar o motor do bot.
+          if (naoEnviarAoBot) {
+            try {
+              const telReg = toE164(base)
+              let convReg = null
+              try {
+                const chaveReg = telReg.length > 9 ? telReg.slice(-9) : telReg
+                const achadasReg = $app.findRecordsByFilter(
+                  'whatsapp_conversations',
+                  'team = {:t}',
+                  '-created',
+                  300,
+                  0,
+                  { t: teamId },
+                )
+                for (let ir = 0; ir < achadasReg.length; ir++) {
+                  const telC = (achadasReg[ir].getString('phone_number') || '').replace(/\D/g, '')
+                  const chaveC = telC.length > 9 ? telC.slice(-9) : telC
+                  if (chaveC && chaveC === chaveReg) {
+                    convReg = achadasReg[ir]
+                    break
+                  }
+                }
+              } catch (_) {}
+              if (!convReg) {
+                const convColReg = $app.findCollectionByNameOrId('whatsapp_conversations')
+                convReg = new Record(convColReg)
+                convReg.set('team', teamId)
+                convReg.set('phone_number', '+' + telReg)
+                convReg.set('family_name', profileName || 'Contato +' + telReg)
+                convReg.set('status', 'bot')
+              }
+              const histReg = lerHistConv(convReg.get('messages_history'))
+              if (!Array.isArray(histReg)) throw new Error('histórico inválido')
+              histReg.push({
+                sender: 'family',
+                text: text,
+                timestamp: new Date().toISOString(),
+                direction: 'in',
+                sender_name: profileName || '',
+              })
+              const histRegFinal =
+                histReg.length > 60 ? histReg.slice(histReg.length - 60) : histReg
+              convReg.set('last_message', text)
+              convReg.set('last_message_at', new Date().toISOString())
+              convReg.set('message_count', histRegFinal.length)
+              convReg.set('messages_history', histRegFinal)
+              $app.save(convReg)
+            } catch (errReg) {
+              console.log(
+                'Webhook WhatsApp: falha ao registrar ' + (msg.type || 'evento') + ':',
+                errReg.message,
+              )
+            }
+            processed++
+            continue
+          }
 
           try {
             const internalKey = $secrets.get('BOT_INTERNAL_KEY') || ''

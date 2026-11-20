@@ -5,10 +5,12 @@
 //
 // ASSINATURA DO OPERADOR: quando `assinatura: true` (SÓ o envio manual pelo
 // inbox manda essa flag), o texto entregue à Meta sai como
-//   `*Escola Paradiso - {nome do operador}:* {mensagem}`
-// — o `*...*` rende negrito no WhatsApp. Bot de IA, cron de reengajamento e
-// demais chamadores NÃO mandam a flag e não recebem assinatura. O histórico
-// (messages_history) guarda a mensagem ORIGINAL, sem a assinatura repetida.
+//   `*Escola Paradiso - {nome do operador}:*\n{mensagem}`
+// — o `*...*` rende negrito no WhatsApp e a quebra de linha deixa a
+// assinatura na 1ª linha e a mensagem a partir da 2ª. Bot de IA, cron de
+// reengajamento e demais chamadores NÃO mandam a flag e não recebem
+// assinatura. O histórico (messages_history) guarda a mensagem ORIGINAL,
+// sem a assinatura repetida.
 routerAdd(
   'POST',
   '/backend/v1/whatsapp/send-message',
@@ -149,9 +151,10 @@ routerAdd(
       //
       // O composer do inbox manda `assinatura: true` junto com o nome do
       // operador (sender_name). O texto ENTREGUE à Meta recebe no início
-      // `*Escola Paradiso - {nome}:*` — negrito no WhatsApp. O histórico do
-      // CRM continua com a mensagem ORIGINAL: a bolha interna não repete a
-      // assinatura, o nome do operador já aparece no rodapé dela.
+      // `*Escola Paradiso - {nome}:*` e a mensagem começa na linha seguinte
+      // (`\n`) — negrito só na assinatura. O histórico do CRM continua com a
+      // mensagem ORIGINAL: a bolha interna não repete a assinatura, o nome do
+      // operador já aparece no rodapé dela.
       //
       // Bot de IA, cron de reengajamento e respostas automáticas não mandam
       // a flag e não são assinados. Bot antigo do cliente que já mandava
@@ -174,7 +177,9 @@ routerAdd(
           } catch (_) {}
         }
         if (nomeOperador) {
-          textoEntregue = '*Escola Paradiso - ' + nomeOperador + ':* ' + message
+          // Assinatura e mensagem em LINHAS SEPARADAS: assinatura na 1ª,
+          // mensagem a partir da 2ª.
+          textoEntregue = '*Escola Paradiso - ' + nomeOperador + ':*\n' + message
         }
       }
 
