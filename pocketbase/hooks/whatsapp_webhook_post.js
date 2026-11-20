@@ -258,14 +258,31 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             const ordemStatus = { sent: 1, delivered: 2, read: 3 }
             if (ordemStatus[s.status] && telSt) {
               try {
-                const convD = $app.findRecordsByFilter(
-                  'whatsapp_conversations',
-                  'phone_number = {:p}',
-                  '-last_message_at',
-                  1,
-                  0,
-                  { p: '+' + telSt },
-                )
+                // Casamento por ÚLTIMOS DÍGITOS (mesma chave do resto do
+                // arquivo): há conversas com phone_number malformado (sem o
+                // 9º dígito, ex. +556199288607) — a igualdade exata nunca
+                // casava e o tique ficava cinza para sempre.
+                const chaveD9 = telSt.length > 9 ? telSt.slice(-9) : telSt
+                const chaveD8 = telSt.length > 8 ? telSt.slice(-8) : telSt
+                const convD = []
+                try {
+                  const candidatasD = $app.findRecordsByFilter(
+                    'whatsapp_conversations',
+                    '',
+                    '-last_message_at',
+                    300,
+                    0,
+                  )
+                  for (let cd = 0; cd < candidatasD.length; cd++) {
+                    const dC = cleanDigits(candidatasD[cd].getString('phone_number'))
+                    const c9 = dC.length > 9 ? dC.slice(-9) : dC
+                    const c8 = dC.length > 8 ? dC.slice(-8) : dC
+                    if ((c9 && c9 === chaveD9) || (c8 && c8 === chaveD8)) {
+                      convD.push(candidatasD[cd])
+                      break
+                    }
+                  }
+                } catch (_) {}
                 if (convD.length > 0) {
                   const cD = convD[0]
                   const histD = lerHistConv(cD.get('messages_history'))
@@ -317,15 +334,30 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             // `failed`: marca a bolha de saída mais recente dessa conversa.
             if (s.status === 'failed' && telSt) {
               try {
-                const chaveSt = telSt.length > 9 ? telSt.slice(-9) : telSt
-                const convsSt = $app.findRecordsByFilter(
-                  'whatsapp_conversations',
-                  'phone_number = {:p}',
-                  '-last_message_at',
-                  1,
-                  0,
-                  { p: '+' + telSt },
-                )
+                // Mesmo casamento por últimos dígitos do bloco delivered/read:
+                // sem isso o `failed` da Meta nunca chegava na bolha da
+                // conversa de telefone malformado.
+                const chaveSt9 = telSt.length > 9 ? telSt.slice(-9) : telSt
+                const chaveSt8 = telSt.length > 8 ? telSt.slice(-8) : telSt
+                const convsSt = []
+                try {
+                  const candidatasSt = $app.findRecordsByFilter(
+                    'whatsapp_conversations',
+                    '',
+                    '-last_message_at',
+                    300,
+                    0,
+                  )
+                  for (let cs = 0; cs < candidatasSt.length; cs++) {
+                    const dS = cleanDigits(candidatasSt[cs].getString('phone_number'))
+                    const s9 = dS.length > 9 ? dS.slice(-9) : dS
+                    const s8 = dS.length > 8 ? dS.slice(-8) : dS
+                    if ((s9 && s9 === chaveSt9) || (s8 && s8 === chaveSt8)) {
+                      convsSt.push(candidatasSt[cs])
+                      break
+                    }
+                  }
+                } catch (_) {}
                 if (convsSt.length > 0) {
                   const convSt = convsSt[0]
                   // LEITOR TOLERANTE: `messages_history` chega como BYTES. O
@@ -797,7 +829,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 convReg.set('team', teamId)
                 convReg.set('phone_number', '+' + telReg)
                 convReg.set('family_name', profileName || 'Contato +' + telReg)
-                convReg.set('status', 'bot')
+                // 'bot' NÃO existe no select (bot_active | human_takeover |
+                // closed | waiting_family): o save falhava com "Invalid value
+                // bot" e a conversa nova nunca era gravada.
+                convReg.set('status', 'bot_active')
               }
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
