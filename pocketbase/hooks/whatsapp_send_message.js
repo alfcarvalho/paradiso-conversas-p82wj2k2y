@@ -121,16 +121,6 @@ routerAdd(
         } catch (_) {}
       }
 
-      // Validação por log: qual número de saída esta tentativa está usando.
-      console.log(
-        'send-message: usando phone_number_id=' +
-          phoneNumberId +
-          ' | destinatario ...' +
-          digits.slice(-4) +
-          ' | time=' +
-          (teamId || '-'),
-      )
-
       if (!token || !phoneNumberId) {
         return e.json(400, {
           success: false,
@@ -153,6 +143,16 @@ routerAdd(
       } else if (digits.startsWith('0')) {
         digits = '55' + digits.replace(/^0+/, '')
       }
+
+      // Validação por log: qual número de saída esta tentativa está usando.
+      console.log(
+        'send-message: usando phone_number_id=' +
+          phoneNumberId +
+          ' | destinatario ...' +
+          digits.slice(-4) +
+          ' | time=' +
+          (teamId || '-'),
+      )
 
       // Send message via Meta Graph API v21.0
       const graphUrl = 'https://graph.facebook.com/v21.0/' + phoneNumberId + '/messages'
