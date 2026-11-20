@@ -22,6 +22,10 @@ export interface WhatsAppConversa {
   last_inbound_at?: string
   message_count?: number
   messages_history?: unknown
+  /** Deal (negócio/família) vinculado a esta conversa. */
+  deal?: string
+  /** Atendente responsável (id do usuário). */
+  assigned_to?: string
 }
 
 export type AbaConversas = 'abertas' | 'arquivadas'

@@ -2,6 +2,13 @@ import React from 'react'
 import { Loader2, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   AbaConversas,
   WhatsAppConversa,
   formatarHoraLista,
@@ -9,6 +16,7 @@ import {
   rotuloStatus,
   temNaoLida,
 } from './conversasUtils'
+import type { TeamMember } from '@/types/crm'
 
 interface ListaConversasProps {
   visiveis: WhatsAppConversa[]
@@ -19,9 +27,17 @@ interface ListaConversasProps {
   selecionadaId: string | null
   onSelecionar: (id: string) => void
   carregando: boolean
+  /** Filtro por status (aberta/aguardando/human takeover) — 'todos' limpa. */
+  filtroStatus: string
+  onFiltroStatus: (valor: string) => void
+  /** Filtro por atendente (assigned_to) — 'todos' limpa. */
+  filtroAtendente: string
+  onFiltroAtendente: (valor: string) => void
+  /** Atendentes do time para popular o filtro. */
+  membros: TeamMember[]
 }
 
-/** Coluna esquerda do inbox: abas Abertas/Arquivadas e a lista de conversas. */
+/** Coluna esquerda do inbox: abas, filtros e a lista de conversas. */
 export function ListaConversas({
   visiveis,
   totalAbertas,
@@ -31,10 +47,21 @@ export function ListaConversas({
   selecionadaId,
   onSelecionar,
   carregando,
+  filtroStatus,
+  onFiltroStatus,
+  filtroAtendente,
+  onFiltroAtendente,
+  membros,
 }: ListaConversasProps) {
   const abas: { valor: AbaConversas; rotulo: string; total: number }[] = [
     { valor: 'abertas', rotulo: 'Abertas', total: totalAbertas },
     { valor: 'arquivadas', rotulo: 'Arquivadas', total: totalArquivadas },
+  ]
+
+  const statusDisponiveis: { valor: string; rotulo: string }[] = [
+    { valor: 'bot_active', rotulo: 'Aberta' },
+    { valor: 'waiting_family', rotulo: 'Aguardando família' },
+    { valor: 'human_takeover', rotulo: 'Human takeover' },
   ]
 
   return (
@@ -55,6 +82,37 @@ export function ListaConversas({
             {a.rotulo} <span className="text-xs text-slate-400">({a.total})</span>
           </button>
         ))}
+      </div>
+
+      {/* Filtros: status + atendente responsável */}
+      <div className="grid grid-cols-2 gap-2 border-b border-slate-200 bg-slate-50 p-2">
+        <Select value={filtroStatus} onValueChange={onFiltroStatus}>
+          <SelectTrigger className="h-8 text-xs">
+            <SelectValue placeholder="Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todos">Todos os status</SelectItem>
+            {statusDisponiveis.map((s) => (
+              <SelectItem key={s.valor} value={s.valor}>
+                {s.rotulo}
+              </SelectItem>
+            ))}
+            {aba === 'arquivadas' && <SelectItem value="closed">Arquivada</SelectItem>}
+          </SelectContent>
+        </Select>
+        <Select value={filtroAtendente} onValueChange={onFiltroAtendente}>
+          <SelectTrigger className="h-8 text-xs">
+            <SelectValue placeholder="Atendente" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todos">Todos atendentes</SelectItem>
+            {membros.map((m) => (
+              <SelectItem key={m.id} value={m.user}>
+                {m.expand?.user?.name || 'Sem nome'}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex-1 overflow-y-auto">

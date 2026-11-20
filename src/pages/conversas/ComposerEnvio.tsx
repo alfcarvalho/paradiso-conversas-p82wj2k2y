@@ -1,10 +1,11 @@
-import React, { useState } from 'react'
-import { Loader2, Send } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
-import { useToast } from '@/hooks/use-toast'
-import { whatsappOfficialService } from '@/services/crm'
-import { WhatsAppConversa, mensagemDeErro } from './conversasUtils'
+import { useState } from 'react'
+import { AlertTriangle, Loader2, Send } from 'lucide-react'
+import { whatsappOfficialService as whatsappService } from '@/services/crm'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
+import type { WhatsAppConversa } from './conversasUtils'
+
+const MSG_FORA_JANELA =
+  'Não enviada: fora da janela de 24h — use um template ou aguarde resposta do contato'
 
 interface ComposerEnvioProps {
   conversa: WhatsAppConversa
@@ -13,84 +14,83 @@ interface ComposerEnvioProps {
   onEnviado: () => Promise<void> | void
 }
 
+/** true se a resposta/erro indica que a Meta rejeitou por janela de 24h (131047). */
+function ehErroJanela(texto: string, e?: unknown): boolean {
+  if (texto.includes('131047') || texto.includes('WHAWSAPP_WINDOW_CLOSED')) return true
+  if (e && typeof e === 'object' && 'code' in e) {
+    const code = String((e as { code?: unknown }).code || '')
+    if (code === 'WHATSAPP_WINDOW_CLOSED') return true
+  }
+  return false
+}
+
 /**
- * Envio de texto pela conversa aberta. Usa o endpoint já existente
- * (/backend/v1/whatsapp/send-message). Pede confirmação antes de disparar.
+ * Composer do inbox: envia texto pelo endpoint oficial. Quando a Meta rejeita
+ * (ex. 131047, fora da janela de 24h) mostra aviso claro em vez de parecer
+ * que enviou.
  */
 export function ComposerEnvio({ conversa, teamId, senderName, onEnviado }: ComposerEnvioProps) {
-  const { toast } = useToast()
   const [texto, setTexto] = useState('')
-  const [confirmando, setConfirmando] = useState(false)
   const [enviando, setEnviando] = useState(false)
+  const [falha, setFalha] = useState<string | null>(null)
 
-  const textoLimpo = texto.trim()
-
-  async function enviar() {
-    if (!textoLimpo) return
+  const enviar = async () => {
+    const mensagem = texto.trim()
+    if (!mensagem || enviando) return
     setEnviando(true)
+    setFalha(null)
     try {
-      await whatsappOfficialService.sendMessage({
+      await whatsappService.sendMessage({
         phone: conversa.phone_number,
-        message: textoLimpo,
-        team_id: teamId,
-        sender: 'human',
-        sender_name: senderName || undefined,
+        message: mensagem,
+        team_id: teamId || undefined,
+        name: senderName || undefined,
       })
       setTexto('')
-      setConfirmando(false)
-      toast({ title: 'Mensagem enviada' })
       await onEnviado()
-    } catch (err) {
-      toast({ variant: 'destructive', title: mensagemDeErro(err) })
+    } catch (e) {
+      const msg = getErrorMessage(e)
+      setFalha(ehErroJanela(msg, e) ? MSG_FORA_JANELA : msg)
     } finally {
       setEnviando(false)
     }
   }
 
   return (
-    <div className="border-t border-slate-200 bg-white p-3 space-y-2">
-      {confirmando ? (
-        <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 space-y-2">
-          <p className="text-sm text-slate-700">
-            Enviar esta mensagem para <strong>{conversa.phone_number}</strong>?
-          </p>
-          <p className="whitespace-pre-wrap break-words rounded bg-white p-2 text-sm text-slate-800">
-            {textoLimpo}
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setConfirmando(false)}
-              disabled={enviando}
-            >
-              Cancelar
-            </Button>
-            <Button size="sm" onClick={enviar} disabled={enviando}>
-              {enviando ? (
-                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="mr-1 h-4 w-4" />
-              )}
-              Confirmar envio
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-end gap-2">
-          <Textarea
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            placeholder="Escreva uma mensagem…"
-            rows={2}
-            className="min-h-[44px] resize-none"
-          />
-          <Button onClick={() => setConfirmando(true)} disabled={!textoLimpo}>
-            <Send className="mr-1 h-4 w-4" />
-            Enviar
-          </Button>
+    <div className="shrink-0 border-t border-slate-200 bg-white p-3">
+      {falha && (
+        <div
+          role="alert"
+          className="mb-2 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{falha}</span>
         </div>
       )}
+      <div className="flex items-end gap-2">
+        <textarea
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              enviar()
+            }
+          }}
+          placeholder="Escreva a mensagem… (Enter envia, Shift+Enter quebra linha)"
+          rows={2}
+          className="flex-1 resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+        />
+        <button
+          type="button"
+          onClick={enviar}
+          disabled={enviando || !texto.trim()}
+          className="flex h-9 items-center gap-1.5 rounded-lg bg-teal-600 px-3 text-sm font-medium text-white transition-colors hover:bg-teal-700 disabled:opacity-50"
+        >
+          {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          Enviar
+        </button>
+      </div>
     </div>
   )
 }

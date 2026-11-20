@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { whatsappService } from '@/services/crm'
+import { teamService, whatsappService } from '@/services/crm'
 import { useToast } from '@/hooks/use-toast'
+import type { TeamMember } from '@/types/crm'
 import {
   AbaConversas,
   WhatsAppConversa,
@@ -13,9 +14,13 @@ import {
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
 
+const INTERVALO_POLLING_MS = 15000
+
 /**
  * Inbox de WhatsApp (/conversas): lista à esquerda, janela da conversa à direita.
  * Conversas `closed` ficam na aba "Arquivadas". `?telefone=` pré-seleciona a conversa.
+ * Auto-refresh: polling leve (15s) + recarga quando a janela volta ao foco —
+ * mensagens novas da família aparecem sem recarregar a página.
  */
 export function Conversas() {
   const { team, user } = useAuth()
@@ -25,6 +30,9 @@ export function Conversas() {
   const [carregando, setCarregando] = useState(true)
   const [aba, setAba] = useState<AbaConversas>('abertas')
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null)
+  const [membros, setMembros] = useState<TeamMember[]>([])
+  const [filtroStatus, setFiltroStatus] = useState<string>('todos')
+  const [filtroAtendente, setFiltroAtendente] = useState<string>('todos')
   const telefoneAplicado = useRef<string | null>(null)
 
   const teamId = team?.id
@@ -37,7 +45,9 @@ export function Conversas() {
       const lista = await whatsappService.getConversationsByTeam(teamId, 300)
       setConversas(ordenarPorAtividade(lista))
     } catch {
-      toast({ variant: 'destructive', title: 'Não foi possível carregar as conversas.' })
+      // Silencioso no polling: uma queda momentânea de rede não pode encher a
+      // tela de toasts — o próximo ciclo tenta de novo.
+      setCarregando(false)
     } finally {
       setCarregando(false)
     }
@@ -46,6 +56,41 @@ export function Conversas() {
   useEffect(() => {
     carregar()
   }, [carregar])
+
+  // Auto-refresh 1/2: polling leve. Para quando a aba está em segundo plano.
+  useEffect(() => {
+    if (!teamId) return
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') carregar()
+    }, INTERVALO_POLLING_MS)
+    return () => window.clearInterval(id)
+  }, [carregar, teamId])
+
+  // Auto-refresh 2/2: recarrega quando o usuário volta para a aba/janela.
+  useEffect(() => {
+    const aoFocar = () => {
+      if (document.visibilityState === 'visible') carregar()
+    }
+    window.addEventListener('focus', aoFocar)
+    document.addEventListener('visibilitychange', aoFocar)
+    return () => {
+      window.removeEventListener('focus', aoFocar)
+      document.removeEventListener('visibilitychange', aoFocar)
+    }
+  }, [carregar])
+
+  // Atendentes do time para o filtro por assigned_to.
+  useEffect(() => {
+    const buscarMembros = async () => {
+      if (!teamId) return
+      try {
+        setMembros(await teamService.getMembers(teamId))
+      } catch {
+        setMembros([])
+      }
+    }
+    buscarMembros()
+  }, [teamId])
 
   // Pré-seleção pelo ?telefone= — aplicada uma vez por telefone, para não
   // desfazer a escolha da secretaria quando a lista recarrega.
@@ -62,7 +107,13 @@ export function Conversas() {
 
   const abertas = conversas.filter((c) => !ehArquivada(c))
   const arquivadas = conversas.filter((c) => ehArquivada(c))
-  const visiveis = aba === 'abertas' ? abertas : arquivadas
+  const passamFiltros = (lista: WhatsAppConversa[]) =>
+    lista.filter(
+      (c) =>
+        (filtroStatus === 'todos' || c.status === filtroStatus) &&
+        (filtroAtendente === 'todos' || (c.assigned_to || '') === filtroAtendente),
+    )
+  const visiveis = passamFiltros(aba === 'abertas' ? abertas : arquivadas)
   const selecionada = conversas.find((c) => c.id === selecionadaId) ?? null
 
   return (
@@ -83,6 +134,11 @@ export function Conversas() {
             selecionadaId={selecionadaId}
             onSelecionar={setSelecionadaId}
             carregando={carregando}
+            filtroStatus={filtroStatus}
+            onFiltroStatus={setFiltroStatus}
+            filtroAtendente={filtroAtendente}
+            onFiltroAtendente={setFiltroAtendente}
+            membros={membros}
           />
         </div>
         <div className="flex-1 min-w-0 flex flex-col min-h-0">

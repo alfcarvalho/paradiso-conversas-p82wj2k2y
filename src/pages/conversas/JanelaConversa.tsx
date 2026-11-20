@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react'
-import { MessageSquare } from 'lucide-react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, MessageSquare, User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   WhatsAppConversa,
@@ -10,6 +10,7 @@ import {
   rotuloStatus,
 } from './conversasUtils'
 import { ComposerEnvio } from './ComposerEnvio'
+import { PainelContato } from './PainelContato'
 
 interface JanelaConversaProps {
   conversa: WhatsAppConversa | null
@@ -18,13 +19,20 @@ interface JanelaConversaProps {
   onEnviado: () => Promise<void> | void
 }
 
-/** Coluna direita do inbox: cabeçalho, histórico em bolhas e composer de envio. */
+/** Coluna direita do inbox: cabeçalho (clicável abre o painel), histórico em
+ * bolhas e composer de envio. */
 export function JanelaConversa({ conversa, teamId, senderName, onEnviado }: JanelaConversaProps) {
   const fimRef = useRef<HTMLDivElement>(null)
+  const [painelAberto, setPainelAberto] = useState(false)
   const mensagens = useMemo(
     () => (conversa ? lerHistorico(conversa.messages_history) : []),
     [conversa],
   )
+
+  // Troca de conversa: o painel do contato fecha (é outro contato).
+  useEffect(() => {
+    setPainelAberto(false)
+  }, [conversa?.id])
 
   useEffect(() => {
     fimRef.current?.scrollIntoView({ block: 'end' })
@@ -42,16 +50,38 @@ export function JanelaConversa({ conversa, teamId, senderName, onEnviado }: Jane
   return (
     <>
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-900">
-            {nomeDaConversa(conversa)}
-          </div>
-          <div className="truncate text-xs text-slate-500">{conversa.phone_number}</div>
-        </div>
+        <button
+          type="button"
+          onClick={() => setPainelAberto((v) => !v)}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          aria-expanded={painelAberto}
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-600">
+            <User className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-slate-900">
+              {nomeDaConversa(conversa)}
+            </span>
+            <span className="block truncate text-xs text-slate-500">{conversa.phone_number}</span>
+          </span>
+          {painelAberto ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+          )}
+        </button>
         <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
           {rotuloStatus(conversa.status)}
         </span>
+        {/* Painel do contato (Módulo 2): expande ao clicar no nome */}
       </div>
+
+      {painelAberto && (
+        <div className="max-h-64 shrink-0 overflow-y-auto border-b border-slate-200 bg-slate-50">
+          <PainelContato conversa={conversa} />
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100 px-4 py-4 space-y-2">
         {mensagens.length === 0 ? (
