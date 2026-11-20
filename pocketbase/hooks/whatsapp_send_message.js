@@ -1,6 +1,14 @@
 // Endpoint for sending WhatsApp messages via Meta WhatsApp Cloud API
 // POST /backend/v1/whatsapp/send-message
-// Body: { phone: string, message: string, team_id?: string, name?: string }
+// Body: { phone: string, message: string, team_id?: string, name?: string,
+//         assinatura?: boolean }
+//
+// ASSINATURA DO OPERADOR: quando `assinatura: true` (SÓ o envio manual pelo
+// inbox manda essa flag), o texto entregue à Meta sai como
+//   `*Escola Paradiso - {nome do operador}:* {mensagem}`
+// — o `*...*` rende negrito no WhatsApp. Bot de IA, cron de reengajamento e
+// demais chamadores NÃO mandam a flag e não recebem assinatura. O histórico
+// (messages_history) guarda a mensagem ORIGINAL, sem a assinatura repetida.
 routerAdd(
   'POST',
   '/backend/v1/whatsapp/send-message',
@@ -136,6 +144,40 @@ routerAdd(
         return ('' + p).replace(/\D/g, '')
       }
 
+      // ---------------------------------------------------------------------
+      // ASSINATURA DO OPERADOR (só envio manual pelo inbox)
+      //
+      // O composer do inbox manda `assinatura: true` junto com o nome do
+      // operador (sender_name). O texto ENTREGUE à Meta recebe no início
+      // `*Escola Paradiso - {nome}:*` — negrito no WhatsApp. O histórico do
+      // CRM continua com a mensagem ORIGINAL: a bolha interna não repete a
+      // assinatura, o nome do operador já aparece no rodapé dela.
+      //
+      // Bot de IA, cron de reengajamento e respostas automáticas não mandam
+      // a flag e não são assinados. Bot antigo do cliente que já mandava
+      // `sender: 'bot'` também é respeitado: sem assinatura.
+      // ---------------------------------------------------------------------
+      const querAssinatura =
+        (body.assinatura === true || body.assinatura === 'true') &&
+        (body.sender || 'human') !== 'bot'
+      let textoEntregue = message
+      if (querAssinatura) {
+        let nomeOperador = (body.sender_name || '').trim()
+        if (!nomeOperador) {
+          try {
+            if (e.auth && e.auth.id) nomeOperador = (e.auth.get('name') || '').trim()
+          } catch (_) {}
+        }
+        if (!nomeOperador) {
+          try {
+            if (e.auth && e.auth.id) nomeOperador = (e.auth.email || '').split('@')[0].trim()
+          } catch (_) {}
+        }
+        if (nomeOperador) {
+          textoEntregue = '*Escola Paradiso - ' + nomeOperador + ':* ' + message
+        }
+      }
+
       let digits = cleanDigits(rawPhone)
       // Standardize Brazilian numbers with country code 55
       if (digits.length === 10 || digits.length === 11) {
@@ -164,7 +206,7 @@ routerAdd(
         type: 'text',
         text: {
           preview_url: false,
-          body: message,
+          body: textoEntregue,
         },
       }
 
@@ -336,6 +378,9 @@ routerAdd(
               if (Array.isArray(arrM) && arrM[0] && arrM[0].id) wamidMeta = arrM[0].id
             } catch (_) {}
 
+            // Histórico com a mensagem ORIGINAL (sem a assinatura): a bolha do
+            // CRM não repete o "Escola Paradiso - Nome:" — ele já está no
+            // rodapé dela (sender_name) e o contato é quem recebe assinado.
             hist.push({
               sender: quem,
               text: message,
@@ -353,6 +398,8 @@ routerAdd(
             if (hist.length > 60) hist = hist.slice(hist.length - 60)
 
             conv.set('last_message', message)
+            // last_message também sem assinatura: a prévia da lista mostra o
+            // texto como a secretaria o escreveu.
             conv.set('last_message_at', agora)
             conv.set('message_count', hist.length)
             conv.set('messages_history', JSON.stringify(hist))

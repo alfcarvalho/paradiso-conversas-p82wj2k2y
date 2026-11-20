@@ -146,6 +146,7 @@ export function Conversas() {
             conversa={selecionada}
             teamId={teamId}
             senderName={user?.name || ''}
+            senderEmail={user?.email || ''}
             onEnviado={carregar}
           />
         </div>

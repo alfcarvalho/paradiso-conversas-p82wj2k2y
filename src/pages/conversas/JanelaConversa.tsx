@@ -17,12 +17,19 @@ interface JanelaConversaProps {
   conversa: WhatsAppConversa | null
   teamId?: string
   senderName: string
+  senderEmail?: string
   onEnviado: () => Promise<void> | void
 }
 
 /** Coluna direita do inbox: cabeçalho (clicável abre o painel), histórico em
  * bolhas e composer de envio. */
-export function JanelaConversa({ conversa, teamId, senderName, onEnviado }: JanelaConversaProps) {
+export function JanelaConversa({
+  conversa,
+  teamId,
+  senderName,
+  senderEmail,
+  onEnviado,
+}: JanelaConversaProps) {
   const fimRef = useRef<HTMLDivElement>(null)
   const [painelAberto, setPainelAberto] = useState(false)
   const mensagens = useMemo(
@@ -125,6 +132,7 @@ export function JanelaConversa({ conversa, teamId, senderName, onEnviado }: Jane
         conversa={conversa}
         teamId={teamId}
         senderName={senderName}
+        senderEmail={senderEmail}
         onEnviado={onEnviado}
       />
     </>

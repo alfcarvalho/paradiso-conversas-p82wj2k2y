@@ -11,7 +11,16 @@ interface ComposerEnvioProps {
   conversa: WhatsAppConversa
   teamId?: string
   senderName: string
+  /** E-mail do operador: fallback do nome na assinatura (antes do @). */
+  senderEmail?: string
   onEnviado: () => Promise<void> | void
+}
+
+/** Nome de exibição do operador: nome do usuário; se vazio, e-mail antes do @. */
+function nomeDoOperador(nome: string, email?: string): string {
+  const n = (nome || '').trim()
+  if (n) return n
+  return (email || '').trim().split('@')[0]
 }
 
 /** true se a resposta/erro indica que a Meta rejeitou por janela de 24h (131047). */
@@ -29,7 +38,13 @@ function ehErroJanela(texto: string, e?: unknown): boolean {
  * (ex. 131047, fora da janela de 24h) mostra aviso claro em vez de parecer
  * que enviou.
  */
-export function ComposerEnvio({ conversa, teamId, senderName, onEnviado }: ComposerEnvioProps) {
+export function ComposerEnvio({
+  conversa,
+  teamId,
+  senderName,
+  senderEmail,
+  onEnviado,
+}: ComposerEnvioProps) {
   const [texto, setTexto] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [falha, setFalha] = useState<string | null>(null)
@@ -45,6 +60,10 @@ export function ComposerEnvio({ conversa, teamId, senderName, onEnviado }: Compo
         message: mensagem,
         team_id: teamId || undefined,
         name: senderName || undefined,
+        sender_name: nomeDoOperador(senderName, senderEmail) || undefined,
+        // Manual humano pelo inbox: o backend prefixa a assinatura do
+        // operador no texto entregue à Meta (a bolha interna fica limpa).
+        assinatura: true,
       })
       setTexto('')
       await onEnviado()

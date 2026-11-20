@@ -817,6 +817,12 @@ export interface WhatsAppSendMessagePayload {
   sender?: 'bot' | 'human'
   /** Nome de quem enviou de verdade — aparece no inbox (nada de nome fixo). */
   sender_name?: string
+  /**
+   * Assinatura do operador (SÓ envio manual pelo inbox): o backend prefixa
+   * `*Escola Paradiso - {nome}:*` no texto entregue à Meta. Demais chamadores
+   * (bot, cron) não mandam a flag.
+   */
+  assinatura?: boolean
 }
 
 export interface WhatsAppSendMessageResponse {
