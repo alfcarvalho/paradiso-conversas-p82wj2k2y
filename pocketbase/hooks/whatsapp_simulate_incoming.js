@@ -74,6 +74,15 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // usuario logado e a conversa nao esta em atendimento humano.
     const sendWhatsapp = body.send === true || (body.send !== false && body.simulate_send === true)
     let familyName = (body.family_name || '').trim()
+    // NOME DO PERFIL COMO PADRÃO (pedido do dono, 20/11/2026): contato/conversa
+    // NOVOS assumem o nome do perfil do WhatsApp (contacts[0].profile.name, que
+    // o webhook manda em contact_name/profile_name) — não mais rótulo genérico
+    // "Lead WhatsApp +55…". Só preenche o vazio: quando o chamador manda
+    // family_name (ou a conversa já tem um no banco, linha abaixo), esse vence —
+    // contatos e conversas EXISTENTES não são alterados. Nomes da base do CRM
+    // continuam prevalecendo na tela (enriquecimento do frontend, sem gravação).
+    const nomePerfilEntrada = (body.contact_name || body.profile_name || '').trim()
+    if (!familyName && nomePerfilEntrada) familyName = nomePerfilEntrada
 
     // MODO PREVIEW (rota /backend/v1/whatsapp/bot-preview)
     //
@@ -2299,7 +2308,7 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
       conv = new Record(convCol)
       conv.set('team', teamId)
       conv.set('phone_number', e164 ? '+' + e164 : phoneNumber)
-      conv.set('family_name', familyName || 'Lead WhatsApp +' + inputDigits)
+      conv.set('family_name', familyName || nomePerfilEntrada || 'Contato +' + inputDigits)
       conv.set('status', 'bot_active')
     }
     if (familyName) conv.set('family_name', familyName)
@@ -2526,10 +2535,17 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
               ? familyName.indexOf('Família') === 0
                 ? familyName
                 : 'Família ' + familyName.split(' ').pop()
-              : 'Lead WhatsApp +' + inputDigits,
+              : nomePerfilEntrada
+                ? 'Família ' + nomePerfilEntrada.split(' ').pop()
+                : 'Contato +' + inputDigits,
           )
           novo.set('stage', stageId)
           novo.set('contact_phone', e164 ? '+' + e164 : phoneNumber)
+          // Nome COMPLETO do perfil no contato novo: é o que a tela de
+          // conversas mostra (useNomesContatos casa deal ↔ conversa pelo
+          // telefone e prefere o nome da base ao rótulo). Sem perfil, fica
+          // vazio — nunca rótulo inventado.
+          if (nomePerfilEntrada) novo.set('contact_name', nomePerfilEntrada)
 
           // Origem REAL. Antes era 'outro' fixo: todo lead de anúncio entrava
           // como "Outro" e a escola não conseguia medir mídia paga. Se veio

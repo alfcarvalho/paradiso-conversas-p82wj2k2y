@@ -519,14 +519,14 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             text = 'Enviei uma figurinha'
           } else if (msg.type === 'reaction' && msg.reaction) {
             // REAÇÃO (emoji numa mensagem antiga): NÃO é fala do contato — é
-            // resposta a algo que o CRM/a família já trocaram. Registra na
-            // conversa como "Reagiu com {emoji}" e NÃO vai ao motor do bot
-            // (reação não é pergunta, não merece resposta).
-            // REMOÇÃO de reação: a Meta omite o campo emoji no payload quando
-            // o contato tira a reação (mesmo message_id, sem emoji) — o feed
-            // registra "Removeu a reação".
-            const emojiFeed = (msg.reaction.emoji || '').trim()
-            text = emojiFeed ? 'Reagiu com ' + emojiFeed : 'Removeu a reação'
+            // resposta a algo que o CRM/a família já trocaram. NÃO vai ao motor
+            // do bot (reação não é pergunta, não merece resposta).
+            //
+            // NÃO cria mais entrada de feed ("Reagiu com {emoji}" /
+            // "Removeu a reação") — virou ruído: o emoji mora SÓ na bolha
+            // alvo, no campo `reaction` ancorado por reaction.message_id no
+            // bloco de registro logo abaixo. Entradas antigas já gravadas em
+            // conversas existentes NÃO são apagadas aqui.
             naoEnviarAoBot = true
           } else {
             // TIPO DESCONHECIDO: registrar sem inventar fala. O texto antigo
@@ -538,7 +538,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             naoEnviarAoBot = true
           }
 
-          const profileName = profileMap[fromRaw] || profileMap[base] || ''
+          // Nome do perfil do WhatsApp (contatos[0].profile.name): primeiro o
+          // contato que casa com o remetente; sem casamento exato (wa_id
+          // diferente do `from`), cai para o primeiro contato do payload — a
+          // Meta manda um contato por mensagem. É o nome de exibição padrão
+          // para conversa/lead NOVOS; nomes da base do CRM prevalecem na tela
+          // (enriquecimento do frontend, sem gravação aqui).
+          const perfilFallback =
+            contacts.length > 0 && contacts[0].profile && contacts[0].profile.name
+              ? ('' + contacts[0].profile.name).trim()
+              : ''
+          const profileName = profileMap[fromRaw] || profileMap[base] || perfilFallback
 
           // -------------------------------------------------------------
           // Anúncio de origem (Click-to-WhatsApp)
@@ -770,6 +780,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   }
                 }
               } catch (_) {}
+              if (!convReg && msg.type === 'reaction' && msg.reaction) {
+                // Reação de número sem conversa conhecida: não há bolha
+                // alguma para ancorar — não cria conversa vazia.
+                console.log(
+                  'Webhook WhatsApp: reação de número sem conversa — nada para ancorar (' +
+                    telReg +
+                    ').',
+                )
+                processed++
+                continue
+              }
               if (!convReg) {
                 const convColReg = $app.findCollectionByNameOrId('whatsapp_conversations')
                 convReg = new Record(convColReg)
@@ -780,9 +801,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               }
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
-              // REAÇÃO ANCORADA NA MENSAGEM-ALVO (padrão WhatsApp): além do
-              // registro no fim do feed (abaixo), o emoji mora NA bolha que
-              // foi reagida. O payload da Meta traz o id da mensagem-alvo em
+              // REAÇÃO ANCORADA NA MENSAGEM-ALVO (padrão WhatsApp): o emoji
+              // mora NA bolha que foi reagida — e em mais lugar nenhum.
+              // O payload da Meta traz o id da mensagem-alvo em
               // `reaction.message_id` (referência oficial do webhook de
               // reaction) — tolerância para `reaction.key.id`/`wamid`. Regras:
               // a última reação vence; reagir de novo com o MESMO emoji remove;
@@ -850,17 +871,24 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   }
                 }
               }
-              histReg.push({
-                sender: 'family',
-                text: text,
-                timestamp: new Date().toISOString(),
-                direction: 'in',
-                sender_name: profileName || '',
-              })
+              // REAÇÃO: só o campo `reaction` na bolha alvo (gravado acima) —
+              // nenhuma entrada nova no fim do feed e nenhum last_message.
+              const ehReacaoMsg = msg.type === 'reaction' && msg.reaction
+              if (!ehReacaoMsg) {
+                histReg.push({
+                  sender: 'family',
+                  text: text,
+                  timestamp: new Date().toISOString(),
+                  direction: 'in',
+                  sender_name: profileName || '',
+                })
+              }
               const histRegFinal =
                 histReg.length > 60 ? histReg.slice(histReg.length - 60) : histReg
-              convReg.set('last_message', text)
-              convReg.set('last_message_at', new Date().toISOString())
+              if (!ehReacaoMsg) {
+                convReg.set('last_message', text)
+                convReg.set('last_message_at', new Date().toISOString())
+              }
               convReg.set('message_count', histRegFinal.length)
               convReg.set('messages_history', histRegFinal)
               $app.save(convReg)
