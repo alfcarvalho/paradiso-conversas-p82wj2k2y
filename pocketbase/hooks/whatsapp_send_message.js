@@ -38,15 +38,55 @@ routerAdd(
       let phoneNumberId = ''
       try {
         token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-        // Resposta para FAMÍLIA sai pelo CELULAR (61 9888-0026), o número que
-        // ela conhece. Se a conversa registra por qual número a família
-        // escreveu, esse tem prioridade — assim quem escreveu no fixo é
-        // respondido no fixo, e quem escreveu no celular no celular.
-        phoneNumberId =
-          (body.via_phone_number_id || '').trim() ||
-          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
-          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
       } catch (_) {}
+
+      // A janela de 24h da Meta é POR NÚMERO (erro 131047 quando fechada).
+      // Ordem de prioridade do número por onde a resposta SAI:
+      //   a) via_phone_number_id no corpo da chamada (motor do bot);
+      //   b) o phone_number_id registrado na conversa — é o número que
+      //      RECEBEU a última mensagem da família, então é o único em que a
+      //      janela de 24h com certeza está aberta (caso Carvalho 20/11:
+      //      escreveu no fixo e a resposta saía pelo celular → 131047);
+      //   c) fallback atual: secret FAMILIA → secret principal → banco.
+      // O casamento da conversa usa os últimos 9 dígitos, igual ao bloco de
+      // histórico pós-envio (linhas ~150-172).
+      if (!phoneNumberId) {
+        try {
+          const digitsPrioridade = ('' + rawPhone).replace(/\D/g, '')
+          const chavePrioridade =
+            digitsPrioridade.length > 9 ? digitsPrioridade.slice(-9) : digitsPrioridade
+          if (teamId && chavePrioridade) {
+            const convsPrioridade = $app.findRecordsByFilter(
+              'whatsapp_conversations',
+              'team = {:t}',
+              '-created',
+              300,
+              0,
+              { t: teamId },
+            )
+            for (let i = 0; i < convsPrioridade.length; i++) {
+              const telPrioridade = (convsPrioridade[i].getString('phone_number') || '').replace(
+                /\D/g,
+                '',
+              )
+              const chaveTelPrioridade =
+                telPrioridade.length > 9 ? telPrioridade.slice(-9) : telPrioridade
+              if (chaveTelPrioridade && chaveTelPrioridade === chavePrioridade) {
+                const pid = (convsPrioridade[i].getString('phone_number_id') || '').trim()
+                if (pid) phoneNumberId = pid
+                break
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (!phoneNumberId) {
+        try {
+          phoneNumberId =
+            ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+            ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        } catch (_) {}
+      }
       if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
       if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
 
@@ -80,6 +120,16 @@ routerAdd(
           }
         } catch (_) {}
       }
+
+      // Validação por log: qual número de saída esta tentativa está usando.
+      console.log(
+        'send-message: usando phone_number_id=' +
+          phoneNumberId +
+          ' | destinatario ...' +
+          digits.slice(-4) +
+          ' | time=' +
+          (teamId || '-'),
+      )
 
       if (!token || !phoneNumberId) {
         return e.json(400, {

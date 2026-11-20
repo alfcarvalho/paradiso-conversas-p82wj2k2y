@@ -2382,8 +2382,13 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // aqui, a secretaria também passa a ver de qual número veio — e uma
     // mensagem futura dessa conversa continua saindo pelo mesmo caminho.
     const viaNumero = (body.via_phone_number_id || '').trim()
-    if (viaNumero && !conv.getString('phone_number_id')) {
+    // SEMPRE atualiza, não só quando vazio: a família pode migrar de número
+    // (do fixo de campanha para o celular ou vice-versa). Sem isto, uma
+    // conversa antiga gravava o número errado para sempre — e a resposta
+    // saía pelo número em que a janela de 24h já estava fechada (131047).
+    if (viaNumero && conv.getString('phone_number_id') !== viaNumero) {
       conv.set('phone_number_id', viaNumero)
+      console.log('bot: phone_number_id da conversa ' + conv.id + ' atualizado para ' + viaNumero)
     }
     conv.set('last_message', reply)
     conv.set('last_message_at', new Date().toISOString())
