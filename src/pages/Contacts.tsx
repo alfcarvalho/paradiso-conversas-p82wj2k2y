@@ -401,7 +401,7 @@ export const Contacts: React.FC = () => {
 
   const abrirConversa = (contato: ContatoRow) => {
     // Leva para a Central já com o telefone na busca
-    navigate(`/whatsapp?telefone=${encodeURIComponent(contato.telefone)}`)
+    navigate(`/conversas?telefone=${encodeURIComponent(contato.telefone)}`)
   }
 
   const total = contatos.length

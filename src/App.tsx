@@ -43,6 +43,7 @@ import Captacao from '@/pages/Captacao'
 import FamiliasAlunos from '@/pages/FamiliasAlunos'
 import AtendimentoAutomatico from '@/pages/AtendimentoAutomatico'
 import MinhaEquipe from '@/pages/MinhaEquipe'
+import { Conversas } from '@/pages/conversas/Conversas'
 
 /**
  * Guarda de área: além de esconder o item do menu, bloqueia o acesso digitando
@@ -68,7 +69,7 @@ function AreaGuard({
 
   if (!permitido) {
     // Manda para a área que o perfil realmente usa
-    if (canViewConversations) return <Navigate to="/whatsapp" replace />
+    if (canViewConversations) return <Navigate to="/conversas" replace />
     if (canViewCRM) return <Navigate to="/pipeline" replace />
     if (canViewDirection) return <Navigate to="/dashboard" replace />
     return <Navigate to="/entrar" replace />
@@ -87,7 +88,7 @@ function HomeRedirect() {
   // Direção cai na seção com abas (números, relatórios e fundadoras), não no
   // painel sozinho — é o mesmo lugar, com tudo à mão.
   if (canViewDirection) return <Navigate to="/visao-geral" replace />
-  if (canViewConversations) return <Navigate to="/whatsapp" replace />
+  if (canViewConversations) return <Navigate to="/conversas" replace />
   if (canViewCRM) return <Navigate to="/pipeline" replace />
   if (canViewMarketing) return <Navigate to="/marketing" replace />
   return <Navigate to="/entrar" replace />
@@ -179,6 +180,14 @@ export function App() {
               <Route path="/negocios" element={<Navigate to="/familias" replace />} />
 
               {/* ---- CONVERSAS ---- */}
+              <Route
+                path="/conversas"
+                element={
+                  <AreaGuard area="conversas">
+                    <Conversas />
+                  </AreaGuard>
+                }
+              />
               <Route
                 path="/contatos"
                 element={

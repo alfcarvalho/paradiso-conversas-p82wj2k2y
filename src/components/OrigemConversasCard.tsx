@@ -82,7 +82,7 @@ export const OrigemConversasCard: React.FC = () => {
             De onde vieram as conversas de WhatsApp da semana
           </p>
         </div>
-        <Link to="/whatsapp">
+        <Link to="/conversas">
           <span className="text-xs font-semibold text-teal-600 hover:text-teal-700 cursor-pointer">
             Ver inbox →
           </span>

@@ -257,7 +257,7 @@ export const Layout: React.FC = () => {
   // Conversas é o item principal: é o que quase todas as funcionárias usam.
   const directRailItems: NavItemConfig[] = [
     {
-      to: '/whatsapp',
+      to: '/conversas',
       label: 'Conversas',
       icon: MessageSquare,
       badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
@@ -448,7 +448,6 @@ export const Layout: React.FC = () => {
       ],
       '/atendimento-automatico': ['/agentes', '/automacoes', '/knowledge-base'],
       '/minha-equipe': ['/equipe', '/configuracoes'],
-      '/conversas': ['/whatsapp'],
     }
     const irmaos = equivalente[alvo]
     if (irmaos && irmaos.indexOf(location.pathname) !== -1) return true
