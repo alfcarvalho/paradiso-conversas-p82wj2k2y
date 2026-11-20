@@ -72,12 +72,17 @@ export function TemplatesPopover({
     setErro(null)
     try {
       const payload: WhatsAppTemplateInput = {
-        team_id: teamId,
+        team: teamId,
         title,
         body,
         shortcut: limparAtalho(form.shortcut),
       }
-      if (form.id) await whatsappTemplateService.update(form.id, payload)
+      if (form.id)
+        await whatsappTemplateService.update(form.id, {
+          title: payload.title,
+          body: payload.body,
+          shortcut: payload.shortcut,
+        })
       else await whatsappTemplateService.create(payload)
       setForm(null)
       await onRecarregar()

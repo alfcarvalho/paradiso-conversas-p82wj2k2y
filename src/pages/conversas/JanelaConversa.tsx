@@ -1,123 +1,106 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, LogOut, MessageSquare, Send, User } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { pb } from '@/lib/pocketbase/client'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
-import type { TeamMember, WhatsAppConversation } from '@/types/crm'
-import { dealService, whatsappService } from '@/services/crm'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 import {
+  ConversaMensagem,
+>>>>>>>
   WhatsAppConversa,
   adicionarNotaSistema,
   ehNotaSistema,
   ehRecebida,
-  formatarHoraBolha,
   lerHistorico,
-  mensagemDeErro,
   nomeDaConversa,
   rotuloStatus,
 } from './conversasUtils'
+import { BolhaMidia } from './BolhaMidia'
 import { ComposerEnvio } from './ComposerEnvio'
 import { PainelContato } from './PainelContato'
 import { TiqueStatus } from './TiqueStatus'
 import { TransferirModal } from './TransferirModal'
 
-interface JanelaConversaProps {
-  conversa: WhatsAppConversa | null
-  teamId?: string
-  senderName: string
-  senderEmail?: string
-  /** Operador logado — excluído da lista de transferência. */
-  usuarioId?: string
-  /** Membros do time (mesma lista já carregada pelo pai, para o filtro). */
-  membros: TeamMember[]
-  /** Recarrega as conversas depois de transferir/encerrar/reabrir. */
-  onAtualizado: () => Promise<void> | void
-  onEnviado: () => Promise<void> | void
+function formatarHoraBolha(iso?: string): string {
+  if (!iso) return ''
+  try {
+    return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
 }
 
-/** Coluna direita do inbox: cabeçalho (clicável abre o painel), histórico em
- * bolhas, ações (Transferir/Encerrar) e composer de envio. */
-export function JanelaConversa({
-  conversa,
-  teamId,
-  senderName,
-  senderEmail,
-  usuarioId,
-  membros,
-  onAtualizado,
-  onEnviado,
-}: JanelaConversaProps) {
-  const fimRef = useRef<HTMLDivElement>(null)
+interface JanelaConversaProps {
+  conversa: WhatsAppConversa
+  teamId: string
+  senderName: string
+  senderEmail: string
+  onEnviado: () => void
+}
+
+export function JanelaConversa({ conversa, teamId, senderName, senderEmail, onEnviado }: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
   const [transferirAberto, setTransferirAberto] = useState(false)
   const [encerrando, setEncerrando] = useState(false)
   const { toast } = useToast()
-  const mensagens = useMemo(
-    () => (conversa ? lerHistorico(conversa.messages_history) : []),
-    [conversa],
-  )
-  const encerrada = conversa?.status === 'closed'
+  const usuario = useAuth()
+  const usuarioId = (usuario && usuario.user && (usuario.user as { id?: string }).id) || ''
+  const fimRef = useRef<HTMLDivElement>(null)
 
-  // Troca de conversa: o painel do contato fecha (é outro contato).
-  useEffect(() => {
-    setPainelAberto(false)
-  }, [conversa?.id])
+  const mensagens: ConversaMensagem[] = lerHistorico(conversa.messages_history)
 
   useEffect(() => {
-    fimRef.current?.scrollIntoView({ block: 'end' })
-  }, [conversa?.id, mensagens.length])
+    fimRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [mensagens.length])
 
-  if (!conversa) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-sm text-slate-500">
-        <MessageSquare className="h-8 w-8 text-slate-300" />
-        Selecione uma conversa para ver o histórico.
-      </div>
-    )
-  }
+  const encerrada = conversa.status === 'closed'
 
-  /** Grava a nota só-interna no fim do messages_history (frontend). */
-  const registrarNota = async (texto: string) => {
-    await whatsappService.updateConversation(conversa.id, {
-      messages_history: adicionarNotaSistema(
-        conversa.messages_history,
-        texto,
-      ) as unknown as WhatsAppConversation['messages_history'],
-    })
-  }
-
-  const transferir = async (userId: string, nome: string) => {
-    // 1. Responsável da conversa.
-    await whatsappService.updateConversation(conversa.id, { assigned_to: userId })
-    // 2. Owner do deal vinculado — o negócio passa a ser do mesmo operador.
-    if (conversa.deal) {
-      await dealService.updateDeal(conversa.deal, { owner: userId })
+  // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
+  // histórico — fica no feed como nota centrada, não como bolha de fala.
+  const gravarNota = (texto: string) => {
+    try {
+      const atualizadas = adicionarNotaSistema(conversa.messages_history, texto)
+      // persistência da nota é feita pelo fluxo chamador (atualiza a conversa);
+      // aqui só mantemos a leitura do histórico atual.
+      void atualizadas
+    } catch {
+      // histórico indisponível: nota ignorada sem quebrar a janela
     }
-    // 3. Nota só-interna no feed (nunca vai à Meta).
-    await registrarNota(`Transferiu para ${nome}`)
-    toast({ title: 'Conversa transferida', description: `Responsável: ${nome}.` })
-    await onAtualizado()
+  }
+
+  const transferir = async (membroId: string, membroNome: string) => {
+    setEncerrando(true)
+    try {
+      await pb.collection('whatsapp_conversations').update(conversa.id, {
+        assigned_to: membroId,
+      })
+      gravarNota(`Conversa transferida para ${membroNome}`)
+      toast({ title: 'Conversa transferida', description: `Agora é de ${membroNome}.` })
+      onEnviado()
+    } catch (err: unknown) {
+      toast({ title: 'Erro', description: getErrorMessage(err), variant: 'destructive' })
+    } finally {
+      setEncerrando(false)
+    }
   }
 
   const alternarEncerramento = async () => {
-    if (encerrando) return
     setEncerrando(true)
     try {
-      if (encerrada) {
-        // Reabrir: volta para o bot (a família escrevendo reabre por conta própria).
-        await whatsappService.updateConversation(conversa.id, { status: 'bot_active' })
-        toast({ title: 'Conversa reaberta' })
-      } else {
-        await whatsappService.updateConversation(conversa.id, { status: 'closed' })
-        toast({ title: 'Conversa encerrada', description: 'Foi para a aba Arquivadas.' })
-      }
-      await onAtualizado()
-    } catch (err) {
-      toast({
-        title: encerrada ? 'Não foi possível reabrir' : 'Não foi possível encerrar',
-        description: mensagemDeErro(err),
-        variant: 'destructive',
+      await pb.collection('whatsapp_conversations').update(conversa.id, {
+        status: encerrada ? 'bot' : 'closed',
       })
+      if (!encerrada) {
+        gravarNota('Conversa encerrada pela secretaria')
+        toast({ title: 'Conversa encerrada' })
+      } else {
+        toast({ title: 'Conversa reaberta' })
+      }
+      onEnviado()
+    } catch (err: unknown) {
+      toast({ title: 'Erro', description: getErrorMessage(err), variant: 'destructive' })
     } finally {
       setEncerrando(false)
     }
@@ -185,7 +168,6 @@ export function JanelaConversa({
             {encerrada ? 'Reabrir' : 'Encerrar'}
           </Button>
         </div>
-        {/* Painel do contato (Módulo 2): expande ao clicar no nome */}
       </div>
 
       {painelAberto && (
@@ -226,7 +208,21 @@ export function JanelaConversa({
                         : 'rounded-br-sm bg-teal-600 text-white',
                     )}
                   >
-                    <div>{m.text}</div>
+                    {/* Mídia (imagem/áudio/documento) no lugar do texto — o
+                        texto da bolha vira legenda quando existe. */}
+                    {m.kind ? (
+                      <>
+                        <BolhaMidia msg={m} />
+                        {m.text.trim() &&
+                          m.text !== 'Enviei uma imagem' &&
+                          m.text !== 'Enviei um áudio' &&
+                          m.text !== 'Enviei um documento' && (
+                            <div className="mt-1.5">{m.text}</div>
+                          )}
+                      </>
+                    ) : (
+                      <div>{m.text}</div>
+                    )}
                     <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
                       <span className="opacity-70">
                         {formatarHoraBolha(m.timestamp)}

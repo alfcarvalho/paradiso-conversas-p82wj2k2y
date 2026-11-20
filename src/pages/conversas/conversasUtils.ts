@@ -13,6 +13,16 @@ export interface ConversaMensagem {
   wamid?: string
   /** Emoji da reação ancorada nesta bolha (última vence; repetir remove). */
   reaction?: string
+  /** Mídia na bolha: image | audio | document (o texto vira legenda/etiqueta). */
+  kind?: string
+  /** MIME da mídia (ex.: image/jpeg, audio/ogg). */
+  mime?: string
+  /** Nome do arquivo para documento/áudio. */
+  filename?: string
+  /** URL absoluta (ou caminho /api/files/…) do binário salvo em whatsapp_media_files. */
+  media_url?: string
+  /** Id do registro de mídia na coleção whatsapp_media_files. */
+  media_id?: string
 }
 
 export interface WhatsAppConversa {
@@ -174,7 +184,7 @@ export function lerHistorico(raw: unknown): ConversaMensagem[] {
         }
         continue
       }
-      return valor.filter(ehMensagem).filter((m) => m.text.trim() !== '')
+      return valor.filter(ehMensagem).filter((m) => m.text.trim() !== '' || !!m.kind)
     }
     return []
   }
