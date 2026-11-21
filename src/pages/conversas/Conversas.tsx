@@ -126,7 +126,11 @@ export function Conversas() {
 
   // Tags automáticas + manuais (RD) de cada conversa, recalculadas a cada
   // carregamento do inbox. `tagsDe` é sincrônico (fontes em memória).
-  const { tagsDe, tagsDisponiveis } = useTagsConversas(teamId || '', conversasComNome)
+  const {
+    tagsDe,
+    tagsDisponiveis,
+    recarregar: recarregarTags,
+  } = useTagsConversas(teamId || '', conversasComNome)
 
   // Busca local (sem chamada ao banco): casa o nome EFETIVO exibido — já
   // casado com a base de contatos — e os últimos dígitos do telefone,
@@ -196,6 +200,13 @@ export function Conversas() {
     [conversasComNome, carregar, toast],
   )
 
+  // Botão "Atualizar conversas": refaz a leitura das conversas E das fontes de
+  // tags — tags automáticas são recalculadas a cada carregamento, então a
+  // atualização precisa cobrir as duas cargas.
+  const aoAtualizar = useCallback(async () => {
+    await Promise.all([carregar(), recarregarTags()])
+  }, [carregar, recarregarTags])
+
   return (
     <div className="p-4 md:p-6 space-y-4">
       <div>
@@ -221,7 +232,7 @@ export function Conversas() {
             membros={membros}
             busca={busca}
             onBusca={setBusca}
-            onAtualizar={carregar}
+            onAtualizar={aoAtualizar}
             onCriada={aoCriarConversa}
             deals={dealsTime}
             tagsDe={tagsDe}

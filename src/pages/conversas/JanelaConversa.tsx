@@ -18,6 +18,7 @@ import {
 } from './conversasUtils'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
+import { ChipTag } from './ChipTag'
 import { ComposerEnvio } from './ComposerEnvio'
 import { PainelContato } from './PainelContato'
 import { TiqueStatus } from './TiqueStatus'
@@ -80,6 +81,9 @@ export function JanelaConversa({
   }, [mensagens.length])
 
   const encerrada = conversa?.status === 'closed'
+
+  // Tags da conversa no cabeçalho (automáticas + manuais): até 4 chips + "+N".
+  const tags = tagsDe?.(conversa) ?? []
 
   // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
   // histórico — fica no feed como nota centrada, não como bolha de fala.
@@ -172,6 +176,24 @@ export function JanelaConversa({
               )}
             </span>
           </span>
+          {tags.length > 0 && (
+            <span className="hidden shrink-0 items-center gap-1 sm:flex">
+              {tags.slice(0, 4).map((t) => (
+                <ChipTag key={t.nome} tag={t} className="max-w-[9rem]" />
+              ))}
+              {tags.length > 4 && (
+                <span
+                  title={tags
+                    .slice(4)
+                    .map((t) => t.nome)
+                    .join(', ')}
+                  className="inline-flex items-center rounded-full border border-transparent bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+                >
+                  +{tags.length - 4}
+                </span>
+              )}
+            </span>
+          )}
           {painelAberto ? (
             <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
           ) : (
