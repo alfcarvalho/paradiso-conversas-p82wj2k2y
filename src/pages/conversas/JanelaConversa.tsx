@@ -18,7 +18,7 @@ import {
 } from './conversasUtils'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
-import { ChipTag } from './ChipTag'
+import { ChipsCabecalho } from './ChipsCabecalho'
 import { ComposerEnvio } from './ComposerEnvio'
 import { PainelContato } from './PainelContato'
 import { TiqueStatus } from './TiqueStatus'
@@ -243,27 +243,10 @@ export function JanelaConversa({
           </div>
         </div>
         {/* LINHA 2 — chips em linha PRÓPRIA: nunca empilham sobre os botões.
-            Máx. 2 chips (prioridade: Matriculada, Fundadora, Anúncio, Lead
-            novo) + pílula "+N" com tooltip; escondidos antes do nome em telas
-            estreitas. */}
-        {tags.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            {tags.slice(0, 2).map((t) => (
-              <ChipTag key={t.nome} tag={t} className="max-w-[9rem]" />
-            ))}
-            {tags.length > 2 && (
-              <span
-                title={tags
-                  .slice(2)
-                  .map((t) => t.nome)
-                  .join(', ')}
-                className="inline-flex items-center rounded-full border border-transparent bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
-              >
-                +{tags.length - 2}
-              </span>
-            )}
-          </div>
-        )}
+            Até 5 chips (prioridade: Matriculada, Anúncio, Lead novo, turno,
+            turma) + pílula "+N" que AO CLIQUE abre popover com todas as tags
+            (fechar ao clicar fora/Esc). */}
+        <ChipsCabecalho tags={tags} />
       </div>
 
       {painelAberto && (

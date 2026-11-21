@@ -46,6 +46,7 @@ import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
 import { ConfigAgente } from '@/pages/configuracoes/ConfigAgente'
 import { AreaGuardAdmin } from '@/pages/configuracoes/AreaGuardAdmin'
+import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
 
 /**
  * Guarda de área: além de esconder o item do menu, bloqueia o acesso digitando
@@ -434,6 +435,16 @@ export function App() {
               <Route
                 path="/configuracoes/agente"
                 element={<Navigate to="/atendimento-automatico" replace />}
+              />
+              {/* Regras das tags automáticas de conversas — decisão da direção:
+                  só admin. */}
+              <Route
+                path="/configuracoes/regras-tags"
+                element={
+                  <AreaGuard area="direcao">
+                    <RegrasTags />
+                  </AreaGuard>
+                }
               />
             </Route>
 

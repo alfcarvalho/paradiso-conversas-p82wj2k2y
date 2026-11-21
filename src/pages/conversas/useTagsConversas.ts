@@ -9,6 +9,10 @@
  *
  * `tagsDe` é sincrônico (fontes + índice já em memória): lista, janela e
  * painel do contato chamam com a conversa e recebem automáticas + manuais RD.
+ *
+ * `recalcularTags` executa o WRITE-BACK idempotente em deals.tags (usado pelo
+ * botão "Atualizar conversas" e pela tela de regras): grava as automáticas e
+ * remove as que deixaram de valer, para Pipeline/Negócios e contagens.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -17,6 +21,7 @@ import {
   criarIndiceTags,
   ehTagAutomatica,
   NOMES_AUTOMATICAS,
+  recalcularTagsTodos,
   semTagsOcultas,
   tagsDaConversa,
   type FontesTags,
@@ -77,6 +82,26 @@ export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] =
   }, [conversas, tagsDe])
 
   /**
+   * WRITE-BACK: grava as automáticas calculadas em deals.tags de todos os
+   * deals (conversas + casamento por telefone/nome) e devolve quantos deals
+   * foram atualizados. Recarrega as fontes ao final (as manuais podem mudar).
+   */
+  const recalcularTags = useCallback(async (): Promise<number> => {
+    if (!teamId) return 0
+    const f = fontes
+    const i = indice
+    if (f.deals.length === 0) {
+      // Primeira carga pode ainda estar em curso: carrega antes de gravar.
+      const frescas = await carregarFontesTags(teamId)
+      const indiceFresco = criarIndiceTags(frescas)
+      return recalcularTagsTodos(frescas, indiceFresco, conversas)
+    }
+    const atualizados = await recalcularTagsTodos(f, i, conversas)
+    if (atualizados > 0) await carregar()
+    return atualizados
+  }, [teamId, fontes, indice, conversas, carregar])
+
+  /**
    * Lista de tags DISPONÍVEIS para o filtro: as automáticas + as manuais do RD
    * que existem na coleção tags do time, com quantas conversas da lista têm
    * cada uma (para o contador do dropdown). Nenhum nome duplicado.
@@ -111,6 +136,7 @@ export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] =
     carregando,
     pronto: !carregando,
     recarregar: carregar,
+    recalcularTags,
     tagsDe,
     tagsPorConversa,
     tagsDisponiveis,

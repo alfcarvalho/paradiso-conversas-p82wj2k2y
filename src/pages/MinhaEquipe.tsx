@@ -1,5 +1,5 @@
 import React from 'react'
-import { Users, Sliders } from 'lucide-react'
+import { Users, Sliders, Tags } from 'lucide-react'
 
 /**
  * "Minha equipe" — acessos e configurações da escola, em abas.
@@ -17,6 +17,7 @@ import { Users, Sliders } from 'lucide-react'
 
 import Equipe from '@/pages/Team'
 import Configuracoes from '@/pages/Settings'
+import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
 import { SecaoComAbas } from '@/components/SecaoComAbas'
 import { useAuth } from '@/context/AuthContext'
 
@@ -31,6 +32,7 @@ export const MinhaEquipe: React.FC = () => {
     ? [
         { id: 'equipe', label: 'Equipe e acessos', icon: Users, element: <Equipe /> },
         { id: 'config', label: 'Configurações', icon: Sliders, element: <Configuracoes /> },
+        { id: 'regras-tags', label: 'Regras de tags', icon: Tags, element: <RegrasTags /> },
       ]
     : [{ id: 'config', label: 'Configurações', icon: Sliders, element: <Configuracoes /> }]
 
