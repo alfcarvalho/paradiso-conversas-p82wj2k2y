@@ -458,7 +458,7 @@ export function criarIndiceTags(fontes: FontesTags): IndiceTags {
 const STATUS_ALUNO_ATIVO = ['ativo']
 const STATUS_ALUNO_EX = ['transferido', 'concluiu', 'desistente']
 
-function dealDaConversa(
+export function dealDaConversa(
   c: { deal?: string; phone_number: string },
   indice: IndiceTags,
 ): Deal | null {
@@ -749,9 +749,9 @@ export function calcularTagsConversa(
 }
 
 /**
- * Tags COMPLETAS de uma conversa: automáticas calculadas + manuais do RD do
- * deal (as automáticas primeiro; nome de manual que coincide com automática
- * não é repetido). Cada item traz `automatica` para o selo do chip.
+ * Tags COMPLETAS de uma conversa: automáticas calculadas + manuais do deal
+ * (automáticas primeiro; nome de manual que coincide com automática não é
+ * repetido). Cada item traz `automatica` para o selo do chip.
  */
 export interface TagCompleta extends TagAutomatica {
   automatica: boolean

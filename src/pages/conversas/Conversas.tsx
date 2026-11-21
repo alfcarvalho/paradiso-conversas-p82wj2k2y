@@ -127,8 +127,10 @@ export function Conversas() {
   // Tags automáticas + manuais (RD) de cada conversa, recalculadas a cada
   // carregamento do inbox. `tagsDe` é sincrônico (fontes em memória).
   const {
+    fontes: fontesTags,
     tagsDe,
     tagsDisponiveis,
+    indice: indiceTags,
     recarregar: recarregarTags,
   } = useTagsConversas(teamId || '', conversasComNome)
 
@@ -253,6 +255,12 @@ export function Conversas() {
             tagsDe={tagsDe}
             onAtualizado={carregar}
             onEnviado={carregar}
+            // Registro reais da coleção tags (com id/name/team) — é deles que
+            // o popover e o "×" precisam para gravar em deals.tags. A lista
+            // tagsDisponiveis (com contadores) fica só para o FILTRO.
+            tagsDoTime={fontesTags.tags}
+            indiceTags={indiceTags}
+            onTagsAlteradas={recarregarTags}
           />
         </div>
       </div>

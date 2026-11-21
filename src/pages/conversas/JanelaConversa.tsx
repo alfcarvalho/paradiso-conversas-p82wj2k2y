@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
-import type { TeamMember } from '@/types/crm'
+import type { TeamMember, Tag } from '@/types/crm'
 import {
   ConversaMensagem,
   WhatsAppConversa,
@@ -16,7 +16,7 @@ import {
   nomeDaConversa,
   rotuloStatus,
 } from './conversasUtils'
-import type { TagCompleta } from '@/services/tagsAutomaticas'
+import { dealDaConversa, type IndiceTags, type TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
 import { ChipsCabecalho } from './ChipsCabecalho'
 import { ComposerEnvio } from './ComposerEnvio'
@@ -54,6 +54,12 @@ interface JanelaConversaProps {
   /** Recarrega a lista (transferência/encerramento mudam dono/status). */
   onAtualizado?: () => Promise<void> | void
   onEnviado: () => Promise<void> | void
+  /** Catálogo de tags do time (coleção tags) — alimenta o popover de gestão. */
+  tagsDoTime?: Tag[]
+  /** Índice de casamento das tags (fontes em memória) — resolve o deal da conversa. */
+  indiceTags?: IndiceTags
+  /** Recarrega as fontes de tags (chamado após criar/adicionar/remover tag). */
+  onTagsAlteradas?: () => Promise<void> | void
 }
 
 export function JanelaConversa({
@@ -67,6 +73,9 @@ export function JanelaConversa({
   tagsDe,
   onAtualizado,
   onEnviado,
+  tagsDoTime = [],
+  indiceTags,
+  onTagsAlteradas,
 }: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
   const [transferirAberto, setTransferirAberto] = useState(false)
@@ -100,6 +109,11 @@ export function JanelaConversa({
     const ib = ORDEM_CABECALHO.indexOf(b.nome.toLowerCase())
     return (ia === -1 ? ORDEM_CABECALHO.length : ia) - (ib === -1 ? ORDEM_CABECALHO.length : ib)
   })
+
+  // Deal da conversa: alimenta o popover de gestão manual de tags (gravação em
+  // deals.tags). PROTEGIDO: só roda com conversa selecionada — com conversa
+  // null (nenhuma pré-selecionada) devolve null sem tocar em phone_number.
+  const dealId = conversa ? (dealDaConversa(conversa, indiceTags ?? undefined)?.id ?? null) : null
 
   // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
   // histórico — fica no feed como nota centrada, não como bolha de fala.
@@ -245,8 +259,13 @@ export function JanelaConversa({
         {/* LINHA 2 — chips em linha PRÓPRIA: nunca empilham sobre os botões.
             Até 5 chips (prioridade: Matriculada, Anúncio, Lead novo, turno,
             turma) + pílula "+N" que AO CLIQUE abre popover com todas as tags
-            (fechar ao clicar fora/Esc). */}
-        <ChipsCabecalho tags={tags} />
+            (fechar ao clicar fora/Esc) + botão "+" de gestão manual. */}
+        <ChipsCabecalho
+          tags={tags}
+          tagsDoTime={tagsDoTime}
+          dealId={dealId}
+          onTagsAlteradas={onTagsAlteradas}
+        />
       </div>
 
       {painelAberto && (
