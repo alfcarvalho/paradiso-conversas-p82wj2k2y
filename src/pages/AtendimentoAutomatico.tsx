@@ -4,6 +4,7 @@ import AgentsAndSkills from '@/pages/AgentsAndSkills'
 import Automations from '@/pages/Automations'
 import KnowledgeBase from '@/pages/KnowledgeBase'
 import { SecaoComAbas } from '@/components/SecaoComAbas'
+import { PainelEditorArquivos } from '@/pages/atendimento/PainelEditorArquivos'
 
 /**
  * "Atendimento automático" — agentes de IA, automações e base de conhecimento.
@@ -25,6 +26,7 @@ import { SecaoComAbas } from '@/components/SecaoComAbas'
 export const AtendimentoAutomatico: React.FC = () => {
   return (
     <SecaoComAbas
+      topo={<PainelEditorArquivos />}
       abas={[
         {
           id: 'agentes',

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T02:16:49.169Z",
+  "generatedAt": "2026-11-21T02:33:39.237Z",
   "collections": [
     {
       "name": "users",
@@ -1504,7 +1504,13 @@
             "faq",
             "message_templates",
             "handoff_rules",
-            "familia_escola"
+            "familia_escola",
+            "atendente_virtual",
+            "valores_2027",
+            "descontos_pagamento",
+            "horarios_alimentacao",
+            "calendario_matricula",
+            "regras_atendimento"
           ]
         },
         {

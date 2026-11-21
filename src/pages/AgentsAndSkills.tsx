@@ -4,6 +4,8 @@ import { aiAgentService, automationsService, knowledgeService } from '@/services
 import { AiAgent, AgentExitSkill, KnowledgeItem } from '@/types/crm'
 import { useToast } from '@/hooks/use-toast'
 import { FormattedMessageRenderer } from '@/components/FormattedMessageRenderer'
+import { EditorAgenteArquivos } from '@/pages/atendimento/EditorAgenteArquivos'
+import { FolderOpen } from 'lucide-react'
 import {
   Table,
   TableBody,
@@ -49,8 +51,13 @@ import {
 } from 'lucide-react'
 
 export const AgentsAndSkills: React.FC = () => {
-  const { team } = useAuth()
+  const { team, canManageSettingsAndTeam } = useAuth()
   const { toast } = useToast()
+
+  // Editor de bases por ARQUIVOS (Run B 2a) — só admin: em não-admin, abre a
+  // mensagem de acesso restrito no lugar do editor.
+  const [editorArquivosPara, setEditorArquivosPara] = useState<AiAgent | null>(null)
+  const [agenteAtualizado, setAgenteAtualizado] = useState<AiAgent | null>(null)
 
   // Abas estilo RD: "Agentes" e "Habilidades"
   const [activeTab, setActiveTab] = useState<'agents' | 'skills'>('agents')
@@ -101,6 +108,11 @@ export const AgentsAndSkills: React.FC = () => {
       setAgents(agentsData)
       setKnowledgeBases(kbsData)
       setSkills(skillsData)
+      // Mantém o agente aberto no editor de arquivos em sincronia com o reload
+      if (agenteAtualizado) {
+        const recarregado = agentsData.find((a) => a.id === agenteAtualizado.id)
+        if (recarregado) setAgenteAtualizado(recarregado)
+      }
     } catch (err: any) {
       console.error('Erro ao carregar agentes e habilidades:', err)
       toast({
@@ -527,6 +539,19 @@ export const AgentsAndSkills: React.FC = () => {
                                   <span>Editar</span>
                                 </DropdownMenuItem>
 
+                                {canManageSettingsAndTeam && (
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      setEditorArquivosPara(ag)
+                                      setAgenteAtualizado(ag)
+                                    }}
+                                    className="cursor-pointer gap-2"
+                                  >
+                                    <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
+                                    <span>Bases de arquivos</span>
+                                  </DropdownMenuItem>
+                                )}
+
                                 {!ag.is_default && (
                                   <DropdownMenuItem
                                     onClick={() => handleSetDefaultAgent(ag)}
@@ -583,6 +608,23 @@ export const AgentsAndSkills: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* EDITOR DE BASES POR ARQUIVOS (Run B 2a — somente admin)    */}
+      {/* ========================================================= */}
+      {editorArquivosPara && team?.id && (
+        <AreaGuardInline>
+          <EditorAgenteArquivos
+            agente={agenteAtualizado || editorArquivosPara}
+            teamId={team.id}
+            onAgenteAtualizado={(novo) => {
+              setAgenteAtualizado(novo)
+              // Reflete o toggle na lista de agentes
+              setAgents((atual) => atual.map((a) => (a.id === novo.id ? novo : a)))
+            }}
+          />
+        </AreaGuardInline>
       )}
 
       {/* ========================================================= */}
@@ -1153,3 +1195,20 @@ export const AgentsAndSkills: React.FC = () => {
 }
 
 export default AgentsAndSkills
+
+/**
+ * Guarda de admin inline (mesma regra do AreaGuardAdmin, sem redirecionar):
+ * em não-admin mostra a mensagem de acesso restrito no lugar do editor.
+ */
+function AreaGuardInline({ children }: { children: React.ReactNode }) {
+  const { role } = useAuth()
+  if (role !== 'admin') {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
+        <ShieldAlert className="w-6 h-6 text-rose-400" />
+        A gestão de bases por arquivos é exclusiva de administradores.
+      </div>
+    )
+  }
+  return <>{children}</>
+}

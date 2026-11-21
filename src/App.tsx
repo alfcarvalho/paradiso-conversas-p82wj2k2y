@@ -428,17 +428,12 @@ export function App() {
                   </AreaGuard>
                 }
               />
-              {/* Agente de WhatsApp: só admin (guarda dedicada, mais restrita
-                  que as áreas — coordenador/direção sem admin não entra). */}
+              {/* Agente de WhatsApp: a gestão agora vive em /atendimento-automatico
+                  (aba "Agentes de IA"), que já exige a área de direção. A rota antiga
+                  redireciona — ConfigAgente é renderizado DENTRO dela. */}
               <Route
                 path="/configuracoes/agente"
-                element={
-                  <ProtectedRoute>
-                    <AreaGuardAdmin>
-                      <ConfigAgente />
-                    </AreaGuardAdmin>
-                  </ProtectedRoute>
-                }
+                element={<Navigate to="/atendimento-automatico" replace />}
               />
             </Route>
 
