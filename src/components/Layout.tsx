@@ -15,6 +15,7 @@ import {
   Plus,
   ChevronRight,
   Bot,
+  GitMerge,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
