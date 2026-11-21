@@ -39,9 +39,13 @@ export interface AbaSecao {
 
 interface Props {
   abas: AbaSecao[]
+  /** Conteúdo opcional ACIMA das abas (ex.: painel do agente em
+      /atendimento-automatico). Fica fora da troca de aba: permanece na tela
+      enquanto o usuário navega entre as abas. */
+  topo?: React.ReactNode
 }
 
-export const SecaoComAbas: React.FC<Props> = ({ abas }) => {
+export const SecaoComAbas: React.FC<Props> = ({ abas, topo }) => {
   const local = useLocation()
   const navigate = useNavigate()
 
@@ -66,6 +70,7 @@ export const SecaoComAbas: React.FC<Props> = ({ abas }) => {
 
   return (
     <div className="space-y-4">
+      {topo}
       {/* Abas. No celular rolam na horizontal em vez de quebrar linha. */}
       <div className="border-b border-slate-200 overflow-x-auto custom-scrollbar -mt-1">
         <div className="flex items-center gap-1 min-w-max">

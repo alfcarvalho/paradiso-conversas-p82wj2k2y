@@ -93,6 +93,13 @@ export const Automations: React.FC = () => {
   // Create Automation Modal (for RD Header "+ Criar automação")
   const [createModalOpen, setCreateModalOpen] = useState(false)
 
+  // PAUSA GERAL (21/11/2026): a direção pediu ZERO mensagens automáticas.
+  // O campo `automations_enabled` do time é o interruptor que os crons
+  // consultam; quando desligado, NENHUM gatilho dispara — os toggles da
+  // lista continuam mostrando a configuração de cada automação, mas a faixa
+  // avisa que estão suspensas.
+  const [pausaGeral, setPausaGeral] = useState(true)
+
   const loadData = async () => {
     if (!team?.id) return
     setLoading(true)
@@ -107,6 +114,7 @@ export const Automations: React.FC = () => {
       setLogs(lgs)
       setDeals(dls)
       setSkills(skl)
+      setPausaGeral(team.automations_enabled === false)
     } catch (err) {
       console.error('Error loading automations:', err)
       toast({
@@ -415,6 +423,25 @@ export const Automations: React.FC = () => {
       {/* ========================================================= */}
       {activeTab === 'automations' && (
         <div className="space-y-4">
+          {/* Faixa de pausa geral (21/11/2026): com o interruptor do time
+              desligado, o motor NÃO envia nada — os toggles individuais
+              continuam aí, mas suspensos. */}
+          {pausaGeral && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <span className="font-semibold block">
+                  Todas as automações estão pausadas pela direção.
+                </span>
+                <p className="text-[11px] leading-relaxed text-amber-800">
+                  Nenhuma mensagem automática de WhatsApp está sendo enviada. Os interruptores
+                  abaixo mostram a configuração, mas permanecem suspensos até que o envio automático
+                  seja reativado nas Configurações da escola.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Top Search Bar */}
           <div className="relative max-w-md">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -515,19 +542,21 @@ export const Automations: React.FC = () => {
                         {getEditorName(cfg, idx)}
                       </TableCell>
 
-                      {/* Toggle Ativo/Inativo */}
+                      {/* Toggle Ativo/Inativo — com a pausa geral, o interruptor
+                          fica desligado e travado (a direção pediu zero envio). */}
                       <TableCell className="py-4 text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           <Switch
-                            checked={cfg.enabled}
+                            checked={pausaGeral ? false : cfg.enabled}
+                            disabled={pausaGeral}
                             onCheckedChange={(val) => handleToggle(cfg, val)}
                           />
                           <span
                             className={`text-[11px] font-semibold ${
-                              cfg.enabled ? 'text-teal-700' : 'text-slate-400'
+                              pausaGeral || !cfg.enabled ? 'text-slate-400' : 'text-teal-700'
                             }`}
                           >
-                            {cfg.enabled ? 'Ativo' : 'Pausado'}
+                            {pausaGeral ? 'Suspenso' : cfg.enabled ? 'Ativo' : 'Pausado'}
                           </span>
                         </div>
                       </TableCell>
@@ -548,7 +577,11 @@ export const Automations: React.FC = () => {
                             size="sm"
                             variant="outline"
                             onClick={() => handleOpenTest(cfg)}
-                            className="h-8 px-2.5 text-[11px] font-semibold text-teal-700 border-teal-200 hover:bg-teal-50 rounded-lg flex items-center gap-1"
+                            disabled={pausaGeral}
+                            title={
+                              pausaGeral ? 'Automações suspensas pela direção' : 'Testar envio'
+                            }
+                            className="h-8 px-2.5 text-[11px] font-semibold text-teal-700 border-teal-200 hover:bg-teal-50 rounded-lg flex items-center gap-1 disabled:opacity-50"
                           >
                             <Play className="w-3 h-3" />
                             <span>Testar</span>
