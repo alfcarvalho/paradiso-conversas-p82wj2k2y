@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import {
+  Bot,
   Settings as SettingsIcon,
   Plus,
   Trash2,
@@ -967,6 +969,28 @@ export const Settings: React.FC = () => {
           de captação
         </p>
       </div>
+
+      {/* Atalho: Agente de WhatsApp (só admin) */}
+      {isAdmin && (
+        <Link
+          to="/configuracoes/agente"
+          className="flex items-center gap-4 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 shadow-xs transition-colors hover:bg-teal-100/60"
+        >
+          <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shrink-0">
+            <Bot className="w-5 h-5 text-white" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              Agente de WhatsApp
+              <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+            </p>
+            <p className="text-xs text-slate-500">
+              Calibração e bases de conhecimento do atendimento automático
+            </p>
+          </div>
+          <ArrowUp className="w-4 h-4 text-teal-600 -rotate-45" />
+        </Link>
+      )}
 
       <Tabs defaultValue="identity" className="space-y-4">
         <TabsList className="bg-white p-1 rounded-xl border border-slate-200 shadow-2xs">
