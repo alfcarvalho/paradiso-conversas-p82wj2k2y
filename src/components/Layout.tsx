@@ -279,6 +279,13 @@ export const Layout: React.FC = () => {
           visible: canViewConversations,
           description: 'Textos aprovados para enviar às famílias',
         },
+        {
+          to: '/contatos/revisao',
+          label: 'Revisão de contatos',
+          icon: GitMerge,
+          visible: canViewConversations,
+          description: 'Unir duplicatas da base canônica (manual)',
+        },
       ],
     },
 

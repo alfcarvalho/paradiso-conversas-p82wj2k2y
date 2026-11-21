@@ -577,6 +577,20 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           return []
         }
 
+        // Chave canônica de telefone — cópia IDÊNTICA de src/lib/telefone.ts
+        // (regra: 9 opcional no celular; prefixo do país e zeros ignorados).
+        const chaveTelefone = (tel) => {
+          let d = String(tel || '').replace(/\D/g, '')
+          d = d.replace(/^0+/, '')
+          if (d.length >= 12 && d.indexOf('55') === 0) d = d.slice(2)
+          if (d.length === 11 && d.charAt(2) === '9') d = d.slice(0, 2) + d.slice(3)
+          if (d.length === 9 && d.charAt(0) === '9') d = d.slice(1)
+          return d
+        }
+        // Contato antigo gravado sem DDD (8 dígitos) casa pelos 8 últimos dígitos.
+        const casaChave = (kc, k) =>
+          !!kc && !!k && (kc === k || (kc.length === 8 && k.length >= 8 && k.slice(-8) === kc))
+
         const criarContato = (k, nomePerfil) => {
           try {
             // DEFESA DE RECORRÊNCIA: antes de gravar, re-checa a existência por
@@ -591,9 +605,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               for (let i = 0; i < todosDef.length; i++) {
                 const phs = lerPhones(todosDef[i].get('phones'))
                 for (let p = 0; p < phs.length; p++) {
-                  const d = String(phs[p] || '').replace(/\D/g, '')
-                  const kc = d.length >= 8 ? d.slice(-8) : d
-                  if (kc && kc === k) {
+                  const kc = chaveTelefone(phs[p])
+                  if (casaChave(kc, k)) {
                     jaExiste = todosDef[i]
                     break
                   }
@@ -629,7 +642,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         }
 
         const garantirContato = (telBase, nomePerfil) => {
-          const k = telBase.length > 8 ? telBase.slice(-8) : telBase
+          const k = chaveTelefone(telBase)
           if (!k) return null
           if (contatosVistosNestePayload[k] !== undefined) {
             return contatosVistosNestePayload[k]
@@ -651,9 +664,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               const phones = lerPhones(todos[i].get('phones'))
               if (!Array.isArray(phones)) continue
               for (let p = 0; p < phones.length; p++) {
-                const d = String(phones[p] || '').replace(/\D/g, '')
-                const kc = d.length >= 8 ? d.slice(-8) : d
-                if (kc && kc === k) {
+                const kc = chaveTelefone(phones[p])
+                if (casaChave(kc, k)) {
                   achado = todos[i]
                   break
                 }
@@ -677,18 +689,20 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           try {
             let dealsNum = []
             try {
+              // filtro pelos 8 últimos dígitos (tolera DDD ausente); a chave
+              // canônica é conferida depois, linha a linha.
               dealsNum = $app.findRecordsByFilter(
                 'deals',
                 'team = {:t} && contact_phone ~ {:k}',
                 '',
                 0,
                 0,
-                { t: teamId, k: k },
+                { t: teamId, k: k.slice(-8) },
               )
             } catch (_) {}
             for (let i = 0; i < dealsNum.length; i++) {
               const cn = limparNomeContato(dealsNum[i].getString('contact_name'))
-              if (cn) {
+              if (cn && casaChave(chaveTelefone(dealsNum[i].getString('contact_phone')), k)) {
                 nomeMelhor = cn
                 break
               }
@@ -704,10 +718,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                     ['father_phone', 'father_name'],
                   ]
                   for (let n = 0; n < nomes.length; n++) {
-                    const tel = String(st[i].getString(nomes[n][0]) || '').replace(/\D/g, '')
-                    const kc = tel.length >= 8 ? tel.slice(-8) : tel
+                    const kc = chaveTelefone(st[i].getString(nomes[n][0]))
                     const nm = limparNomeContato(st[i].getString(nomes[n][1]))
-                    if (kc && kc === k && nm) {
+                    if (kc && casaChave(kc, k) && nm) {
                       nomeMelhor = nm
                       break
                     }
@@ -727,10 +740,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                     ['father_phone', 'father_name'],
                   ]
                   for (let n = 0; n < pares.length; n++) {
-                    const tel = String(ff[i].getString(pares[n][0]) || '').replace(/\D/g, '')
-                    const kc = tel.length >= 8 ? tel.slice(-8) : tel
+                    const kc = chaveTelefone(ff[i].getString(pares[n][0]))
                     const nm = limparNomeContato(ff[i].getString(pares[n][1]))
-                    if (kc && kc === k && nm) {
+                    if (kc && casaChave(kc, k) && nm) {
                       nomeMelhor = nm
                       break
                     }

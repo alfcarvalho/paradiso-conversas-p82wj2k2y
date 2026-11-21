@@ -31,6 +31,7 @@ import Segments from '@/pages/Segments'
 import Campaigns from '@/pages/Campaigns'
 import Marketing from '@/pages/Marketing'
 import Contacts from '@/pages/Contacts'
+import { ContatosRevisao } from '@/pages/ContatosRevisao'
 import PreMatricula from '@/pages/PreMatricula'
 import AgendarVisita from '@/pages/AgendarVisita'
 import AgendaVisitas from '@/pages/AgendaVisitas'
@@ -190,6 +191,15 @@ export function App() {
                 element={
                   <AreaGuard area="conversas">
                     <Contacts />
+                  </AreaGuard>
+                }
+              />
+              {/* Revisão/merge de duplicatas da base canônica — só direção. */}
+              <Route
+                path="/contatos/revisao"
+                element={
+                  <AreaGuard area="direcao">
+                    <ContatosRevisao />
                   </AreaGuard>
                 }
               />

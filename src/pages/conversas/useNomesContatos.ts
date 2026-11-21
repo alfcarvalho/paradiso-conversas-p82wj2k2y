@@ -19,11 +19,21 @@ import pb from '@/lib/pocketbase/client'
 import { dealService } from '@/services/crm'
 import type { Deal } from '@/types/crm'
 import type { WhatsAppConversa } from './conversasUtils'
+import { chaveTelefone, ultimos8 } from '@/lib/telefone'
 
-/** Chave de casamento: últimos 8 dígitos do telefone (ignora +55 e pontuação). */
+/**
+ * Chave de casamento: DDD + 8 dígitos (regra única em src/lib/telefone.ts —
+ * 9 opcional no celular, prefixo do país e zeros ignorados).
+ */
 export function chaveContato(telefone: string): string {
-  const d = (telefone || '').replace(/\D/g, '')
-  return d.length >= 8 ? d.slice(-8) : d
+  return chaveTelefone(telefone)
+}
+
+/** Casa uma chave canônica com a do contato (contato antigo sem DDD = 8 dígitos). */
+function casaChave(chaveConversa: string, chaveContatoBase: string): boolean {
+  if (!chaveConversa || !chaveContatoBase) return false
+  if (chaveConversa === chaveContatoBase) return true
+  return chaveContatoBase.length === 8 && ultimos8(chaveConversa) === chaveContatoBase
 }
 
 /**
@@ -184,7 +194,8 @@ export function enriquecerComContatos(
   return conversas.map((c) => {
     const editado = (c as WhatsAppConversa & { name_edited?: boolean }).name_edited === true
     const chave = chaveContato(c.phone_number || '')
-    const nome = chave && !editado ? nomes.get(chave) : undefined
+    // contatos antigos sem DDD ficam com 8 dígitos: tenta a chave curta também
+    const nome = chave && !editado ? (nomes.get(chave) ?? nomes.get(ultimos8(chave))) : undefined
     if (!nome || nome === (c.contato_nome || '')) return c
     return { ...c, contato_nome: nome }
   })
