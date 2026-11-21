@@ -83,7 +83,9 @@ export function JanelaConversa({
   const encerrada = conversa?.status === 'closed'
 
   // Tags da conversa no cabeçalho (automáticas + manuais): até 4 chips + "+N".
-  const tags = tagsDe?.(conversa) ?? []
+  // SÓ com conversa selecionada: tagsDe lê phone_number do registro — com
+  // conversa === null (nenhuma pré-selecionada), a chamada crashava a tela.
+  const tags = conversa && tagsDe ? tagsDe(conversa) : []
 
   // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
   // histórico — fica no feed como nota centrada, não como bolha de fala.

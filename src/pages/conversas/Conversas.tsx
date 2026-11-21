@@ -108,7 +108,7 @@ export function Conversas() {
     const chave = chaveTelefone(telefoneUrl)
     if (!chave || conversas.length === 0) return
     if (telefoneAplicado.current === telefoneUrl) return
-    const alvo = conversas.find((c) => chaveTelefone(c.phone_number) === chave)
+    const alvo = conversas.find((c) => chaveTelefone(c.phone_number || '') === chave)
     if (!alvo) return
     telefoneAplicado.current = telefoneUrl
     setAba(ehArquivada(alvo) ? 'arquivadas' : 'abertas')
@@ -140,7 +140,7 @@ export function Conversas() {
     if (!t) return true
     const tSohDigitos = t.replace(/\D/g, '')
     if (tSohDigitos.length >= 3) {
-      const digitos = c.phone_number.replace(/\D/g, '')
+      const digitos = (c.phone_number || '').replace(/\D/g, '')
       if (digitos.endsWith(tSohDigitos)) return true
     }
     return nomeDaConversa(c).toLowerCase().includes(t)
@@ -165,11 +165,11 @@ export function Conversas() {
   // Compartilhado entre a lista e o cabeçalho da janela, para os dois baterem.
   const badgeNumero = useMemo(() => {
     if (!selecionada) return ''
-    const final = finalDoNumero(selecionada.phone_number)
+    const final = finalDoNumero(selecionada.phone_number || '')
     if (!final) return ''
     const todas = aba === 'abertas' ? conversasComNome : [...abertas, ...arquivadas]
     const duplicado = todas.some(
-      (c) => c.id !== selecionada.id && finalDoNumero(c.phone_number) === final,
+      (c) => c.id !== selecionada.id && finalDoNumero(c.phone_number || '') === final,
     )
     return duplicado ? final : ''
   }, [selecionada, aba, abertas, arquivadas, conversasComNome])

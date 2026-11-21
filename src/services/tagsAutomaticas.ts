@@ -399,7 +399,8 @@ export function calcularTagsConversa(
   c: { deal?: string; phone_number: string; ad_id?: string; ctwa_clid?: string },
   indice: IndiceTags,
 ): TagAutomatica[] {
-  const chavesConversa = chavesTelefone(c.phone_number)
+  if (!c) return []
+  const chavesConversa = chavesTelefone(c.phone_number || '')
   const deal = dealDaConversa(c, indice)
   const fontes = indice.fontes
   const saida: TagAutomatica[] = []
@@ -497,6 +498,9 @@ export function tagsDaConversa(
   c: { deal?: string; phone_number: string; ad_id?: string; ctwa_clid?: string },
   indice: IndiceTags,
 ): TagCompleta[] {
+  // Conversa nula/sem registro (nenhuma pré-selecionada via ?telefone=):
+  // devolve vazio em vez de crashar lendo c.phone_number.
+  if (!c) return []
   const automaticas = calcularTagsConversa(c, indice)
   const nomesAutomaticos = new Set(automaticas.map((t) => t.nome.toLowerCase()))
   const deal = dealDaConversa(c, indice)
