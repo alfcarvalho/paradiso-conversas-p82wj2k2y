@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { studentService, schoolStructureService } from '@/services/crm'
+import { pb } from '@/lib/pocketbase/client'
+import { chaveTelefone, ultimos8 } from '@/lib/telefone'
 import {
   type Student,
   type SchoolGrade,
@@ -76,6 +78,9 @@ export const Students: React.FC = () => {
   const [students, setStudents] = useState<Student[]>([])
   const [grades, setGrades] = useState<SchoolGrade[]>([])
   const [classes, setClasses] = useState<SchoolClass[]>([])
+  // Fase 3B: base canônica de contatos — nome do responsável vem daqui quando
+  // o telefone do aluno casa (chaveTelefone), com fallback aos campos crus.
+  const [nomePorChave, setNomePorChave] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
 
   // Filters & Search
@@ -159,14 +164,37 @@ export const Students: React.FC = () => {
     if (!team) return
     setLoading(true)
     try {
-      const [stList, grList, clList] = await Promise.all([
+      const [stList, grList, clList, contatos] = await Promise.all([
         studentService.getStudentsByTeam(team.id),
         schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
         schoolStructureService.getClassesByTeam(team.id).catch(() => [] as SchoolClass[]),
+        // Contatos canônicos (nome + telefones) para casar o responsável.
+        pb
+          .collection('contacts')
+          .getFullList<{ id: string; canonical_name?: string; name?: string; phones?: unknown }>({
+            fields: 'id,canonical_name,name,phones',
+          })
+          .catch(() => []),
       ])
       setStudents(stList)
       setGrades(grList)
       setClasses(clList)
+
+      const mapa = new Map<string, string>()
+      for (const c of contatos) {
+        const nome = (c.canonical_name || c.name || '').trim()
+        if (!nome) continue
+        const phones = Array.isArray(c.phones) ? (c.phones as unknown[]) : []
+        for (const tel of phones) {
+          const k = chaveTelefone(String(tel))
+          if (!k) continue
+          if (!mapa.has(k)) mapa.set(k, nome)
+          // contatos antigos gravados sem DDD (8 dígitos) casam pelo final
+          const k8 = ultimos8(k)
+          if (k8 && !mapa.has(k8)) mapa.set(k8, nome)
+        }
+      }
+      setNomePorChave(mapa)
     } catch {
       toast({
         variant: 'destructive',
@@ -182,17 +210,34 @@ export const Students: React.FC = () => {
     loadData()
   }, [team?.id])
 
+  /**
+   * Nome do responsável do aluno: quando pai/mãe casa com um contato da base
+   * canônica pela chave de telefone, mostra o NOME CANÔNICO (1 registro por
+   * pessoa); senão, fallback atual (pai/mãe crus do registro).
+   */
+  const nomeResponsavel = (s: Student): string | null => {
+    const chaves = [chaveTelefone(s.father_phone || ''), chaveTelefone(s.mother_phone || '')]
+    for (const k of chaves) {
+      if (!k) continue
+      const nome = nomePorChave.get(k) || nomePorChave.get(ultimos8(k))
+      if (nome) return nome
+    }
+    return null
+  }
+
   // Filtered List
   const filteredStudents = useMemo(() => {
     return students.filter((s) => {
       // Search query (student, father, mother)
       const q = searchQuery.toLowerCase().trim()
       if (q) {
+        const responsavelCanonic = (nomeResponsavel(s) || '').toLowerCase()
         const matchesName = (s.full_name || '').toLowerCase().includes(q)
         const matchesFather = (s.father_name || '').toLowerCase().includes(q)
         const matchesMother = (s.mother_name || '').toLowerCase().includes(q)
         const matchesEmail = (s.family_email || '').toLowerCase().includes(q)
-        if (!matchesName && !matchesFather && !matchesMother && !matchesEmail) {
+        const matchesContato = responsavelCanonic.includes(q)
+        if (!matchesName && !matchesFather && !matchesMother && !matchesEmail && !matchesContato) {
           return false
         }
       }
@@ -206,7 +251,16 @@ export const Students: React.FC = () => {
 
       return true
     })
-  }, [students, searchQuery, filterGrade, filterShift, filterStatus, filterPlan, filterOverride])
+  }, [
+    students,
+    searchQuery,
+    filterGrade,
+    filterShift,
+    filterStatus,
+    filterPlan,
+    filterOverride,
+    nomePorChave,
+  ])
 
   // Export Excel (.xlsx)
   const handleExportExcel = () => {
@@ -690,7 +744,10 @@ export const Students: React.FC = () => {
 
                   <TableCell className="py-3 text-xs">
                     <span className="text-slate-800 block truncate">
-                      {student.father_name || student.mother_name || 'Responsável cadastrado'}
+                      {nomeResponsavel(student) ||
+                        student.father_name ||
+                        student.mother_name ||
+                        'Responsável cadastrado'}
                     </span>
                     <span className="text-[10px] text-slate-500 block truncate">
                       {student.family_email || student.father_phone || student.mother_phone || '-'}
@@ -925,6 +982,14 @@ export const Students: React.FC = () => {
                   Família & Responsáveis
                 </span>
                 <div className="space-y-2">
+                  {nomeResponsavel(selectedStudent) && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Responsável (base de contatos):</span>
+                      <span className="font-bold text-teal-700">
+                        {nomeResponsavel(selectedStudent)}
+                      </span>
+                    </div>
+                  )}
                   {selectedStudent.father_name && (
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500">Pai:</span>

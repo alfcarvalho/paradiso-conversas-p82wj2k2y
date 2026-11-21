@@ -171,6 +171,8 @@ export interface StudentFonte {
   shift: string
   status: string
   team: string
+  /** O registro é do ANO LETIVO ATUAL (2026)? — governa turma/turno. */
+  anoLetivoAtual: boolean
 }
 
 export interface FontesTags {
@@ -276,6 +278,9 @@ async function carregarRegras(teamId: string): Promise<Partial<Record<ChaveRegra
  * Carrega TODAS as fontes em paralelo. `teamId` filtra por team; falha de
  * regra/coleção não quebra a tela (retorna vazio).
  */
+/** Ano letivo considerado "atual" para turma/turno (Fase 3B). */
+export const ANO_LETIVO_ATUAL = 2026
+
 export async function carregarFontesTags(teamId: string): Promise<FontesTags> {
   const filtroTeam = `team = "${teamId}"`
   const [tags, deals, students, enrollments, referrals, fundadoras, regras] = await Promise.all([
@@ -295,6 +300,7 @@ export async function carregarFontesTags(teamId: string): Promise<FontesTags> {
       shift?: string
       status: string
       team: string
+      enrollment_year?: number
     }>('students', filtroTeam),
     carregarColecao<{
       contact_phone: string
@@ -325,6 +331,9 @@ export async function carregarFontesTags(teamId: string): Promise<FontesTags> {
       shift: (s.shift || '').trim().toLowerCase(),
       status: s.status,
       team: s.team,
+      // Turma/turno do ANO LETIVO ATUAL: registro de outro ano (ex. 2027,
+      // rematrícula futura) não pode virar tag de turma de hoje.
+      anoLetivoAtual: (s.enrollment_year ?? 0) === ANO_LETIVO_ATUAL,
     })),
     enrollments: enrollments.map((e) => ({
       contact_phone: e.contact_phone,
@@ -702,10 +711,12 @@ export function calcularTagsConversa(
     saida.push({ nome: TAG_INDICACAO, cor: corDaTag(TAG_INDICACAO, fontes.tags, '#EC4899') })
   }
 
-  // 7. Turno — students.shift do(s) aluno(s) casado(s). "Integral" usa a tag
-  // RD "integral" já existente (case-insensitive no corDaTag).
-  if (situacao.alunos.length > 0) {
-    const turnos = new Set(situacao.alunos.map((s) => s.shift).filter(Boolean))
+  // 7. Turno — students.shift do(s) aluno(s) casado(s) DO ANO LETIVO ATUAL.
+  // "Integral" usa a tag RD "integral" já existente (case-insensitive).
+  // Registro de outro ano (ex. rematrícula 2027) não define o turno de hoje.
+  const alunosAnoAtual = situacao.alunos.filter((s) => s.anoLetivoAtual)
+  if (alunosAnoAtual.length > 0) {
+    const turnos = new Set(alunosAnoAtual.map((s) => s.shift).filter(Boolean))
     if (turnos.has('matutino') && regraLigada(indice.regras, 'turno_matutino')) {
       saida.push({
         nome: TAG_MATUTINO,
@@ -727,10 +738,12 @@ export function calcularTagsConversa(
     }
   }
 
-  // 8. Turma — grade + class + shift casando com as 17 tags de turma do RD
-  if (regraLigada(indice.regras, 'turma') && situacao.alunos.length > 0) {
+  // 8. Turma — grade + class + shift casando com as 17 tags de turma do RD,
+  // também só do ANO LETIVO ATUAL: se a base só tem o registro de 2027 e não
+  // existe registro 2026, a tag de turma NÃO é emitida (nunca dado errado).
+  if (regraLigada(indice.regras, 'turma') && alunosAnoAtual.length > 0) {
     const adicionadas = new Set(saida.map((t) => t.nome.toLowerCase()))
-    for (const aluno of situacao.alunos) {
+    for (const aluno of alunosAnoAtual) {
       for (const nomeTurma of nomesTurmaDoAluno(aluno)) {
         // Só entra quando a tag de turma EXISTE na coleção (nunca cria nome novo).
         const existe = fontes.tags.some((t) => (t.name || '').toLowerCase() === nomeTurma)

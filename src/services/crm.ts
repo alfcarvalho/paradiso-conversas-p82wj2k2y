@@ -1,4 +1,9 @@
 import pb from '@/lib/pocketbase/client'
+import {
+  garantirContatoImport,
+  carregarContatos,
+  type ContatoMirror,
+} from '@/services/contatosImport'
 import type {
   Team,
   TeamMember,
@@ -566,6 +571,14 @@ export const dealService = {
 
     const now = new Date().toISOString()
 
+    // Fase 3B: base canônica de contatos para casamento por chave de telefone.
+    let contatosRd: ContatoMirror[] = []
+    try {
+      contatosRd = await carregarContatos(teamId)
+    } catch (err) {
+      console.warn('contacts: não foi possível carregar a base para casamento:', err)
+    }
+
     // Helper to find value in custom_fields by matching normalized key
     const findCustomField = (
       customFields: Record<string, any> | undefined,
@@ -776,6 +789,19 @@ export const dealService = {
 
       try {
         await createRecordWithThrottleAndRetry('deals', dealPayload, 180, 3)
+
+        // Fase 3B: o contato RD vai para a base canônica de contatos
+        // (origin=import, source_refs='rd:...') — o deal é histórico de
+        // negociação, a PESSOA mora em contacts. Best-effort.
+        if (contactName && rawPhone) {
+          await garantirContatoImport(teamId, contatosRd, {
+            name: contactName,
+            phone: rawPhone,
+            email: c.email || undefined,
+            origem: 'rd',
+            refId: contactName,
+          })
+        }
 
         if (digits) {
           existingPhoneSet.add(digits)
@@ -2085,6 +2111,16 @@ export const studentService = {
       console.warn('Não foi possível carregar estudantes existentes para deduplicação:', err)
     }
 
+    // Fase 3B: o responsável (pai/mãe com telefone) vai para a base canônica
+    // de contatos — origin=import, source_refs='sheet:...' — nunca vira
+    // verdade paralela. O casamento é sempre pela chave de telefone.
+    let contatos: ContatoMirror[] = []
+    try {
+      contatos = await carregarContatos(teamId)
+    } catch (err) {
+      console.warn('contacts: não foi possível carregar a base para casamento:', err)
+    }
+
     for (const item of studentsList) {
       const normName = normalizeCrmText(item.full_name)
       const dedupKey = `${normName}::${teamId}`
@@ -2111,6 +2147,20 @@ export const studentService = {
           existingSet.add(dedupKey)
         }
         success++
+
+        // Espelha o responsável em contacts (best-effort — nunca quebra a
+        // importação; o merge/união continua manual em /contatos/revisao).
+        const nomeResp = (item.mother_name || item.father_name || '').trim()
+        const telResp = item.mother_phone || item.father_phone || ''
+        if (nomeResp && telResp) {
+          await garantirContatoImport(teamId, contatos, {
+            name: nomeResp,
+            phone: telResp,
+            email: item.family_email || undefined,
+            origem: 'sheet',
+            refId: item.full_name || undefined,
+          })
+        }
       } catch (err) {
         console.error('Error importing single student:', err)
         errors++
@@ -2229,6 +2279,14 @@ export const foundingFamiliesService = {
     let errors = 0
     let processed = 0
 
+    // Fase 3B: base canônica de contatos para casamento por chave de telefone.
+    let contatos: ContatoMirror[] = []
+    try {
+      contatos = await carregarContatos(teamId)
+    } catch (err) {
+      console.warn('contacts: não foi possível carregar a base para casamento:', err)
+    }
+
     // Deduplicação: mother_name + mother_phone normalizados; se não houver mãe, usar father_name + father_phone
     const existingSet = new Set<string>()
     try {
@@ -2295,6 +2353,19 @@ export const foundingFamiliesService = {
           existingSet.add(dedupKey)
         }
         success++
+
+        // Fase 3B: responsável espelhado na base canônica de contatos
+        // (origin=import, source_refs='founding_families:...') — best-effort.
+        const nomeResp = (item.mother_name || item.father_name || '').trim()
+        const telResp = item.mother_phone || item.father_phone || ''
+        if (nomeResp && telResp) {
+          await garantirContatoImport(teamId, contatos, {
+            name: nomeResp,
+            phone: telResp,
+            origem: 'founding_families',
+            refId: nomeResp,
+          })
+        }
       } catch (err) {
         console.error('Error importing founding family:', err)
         errors++
@@ -2358,6 +2429,14 @@ export const birthdaysService = {
     let errors = 0
     let processed = 0
 
+    // Fase 3B: base canônica de contatos para casamento por chave de telefone.
+    let contatos: ContatoMirror[] = []
+    try {
+      contatos = await carregarContatos(teamId)
+    } catch (err) {
+      console.warn('contacts: não foi possível carregar a base para casamento:', err)
+    }
+
     // Deduplicação: person_name + date_of_birth + team
     const existingSet = new Set<string>()
     try {
@@ -2405,6 +2484,20 @@ export const birthdaysService = {
           existingSet.add(dedupKey)
         }
         success++
+
+        // Fase 3B: o RESPONSÁVEL (quem recebe a comunicação) vai para a base
+        // canônica de contatos (origin=import, source_refs='birthdays:...') —
+        // a criança NUNCA é contato. Best-effort, nunca quebra a importação.
+        const nomeResp = (item.parent_name || '').trim()
+        const telResp = item.contact_phone || ''
+        if (nomeResp && telResp) {
+          await garantirContatoImport(teamId, contatos, {
+            name: nomeResp,
+            phone: telResp,
+            origem: 'birthdays',
+            refId: normName || undefined,
+          })
+        }
       } catch (err) {
         console.error('Error importing birthday record:', err)
         errors++
