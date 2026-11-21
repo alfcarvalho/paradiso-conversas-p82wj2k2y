@@ -5,19 +5,38 @@
 // requisição, vindos do navegador (a tela /carga-2026 lê o arquivo .xlsx local
 // e envia as linhas das abas "Matrícula" e "Cancelamento").
 //
+// DECISÃO DO USUÁRIO (prescritiva): as colunas de MENOR CONFIABILIDADE são
+// IGNORADAS por completo — aba "Matrícula": "Período Integral", "Plano
+// Integral", "Valor"; aba "Cancelamento": "Plano", "Valor". O hook não lê,
+// mapeia nem grava nada delas. `students.plan` é SEMPRE derivado da turma.
+//
 // POST /backend/v1/matriculas/import-2026
 // Body: {
 //   team_id, ano_letivo (default 2026),
-//   matriculas: [{ nome, turma, periodo, plano, valor, mae, tel_mae, pai, tel_pai }],
-//   cancelamentos: [{ nome, turma, observacoes }],
+//   matriculas: [{ nome, turma, mae, tel_mae, pai, tel_pai }],
+//   cancelamentos: [{ nome, turma, observacoes, mae, tel_mae, pai, tel_pai }],
 //   dry_run?: bool
-// }
+// } — periodo/plano/valor podem chegar no body mas são descartados aqui.
+//
+// Schema REAL do banco (respeitado em cada gravação):
+//   students.status: select ativo|transferido|concluiu|desistente (nunca
+//     'matriculado'/'cancelado'); students.plan: select OBRIGATÓRIO
+//     integral|semi_integral|medio|fundamental_1|fundamental_2|infantil,
+//     derivado SEMPRE da turma — nunca blank, nunca texto cru;
+//   students.shift: select OBRIGATÓRIO matutino|vespertino|integral;
+//   students NÃO TEM period nem monthly_fee; contacts NÃO TEM tags
+//     (tag "Ex-aluno" é do motor de tags automáticas — aqui só se APURA a
+//     lista de responsáveis ex-aluno e devolve no relatório).
 //
 // Idempotência: casamento por nome completo normalizado (acentos/espaços)
 // + enrollment_year — nunca duplica aluno. Contatos casam por chaveTelefone
 // (mesma regra de src/lib/telefone.ts: DDD + 8, ignora 9 do celular e 55/zeros;
 // contato antigo sem DDD casa pelos 8 últimos). Nunca sobrescreve
 // canonical_name que já existe (nome da base prevalece).
+//
+// Anti-gravação parcial: cada linha é validada/normalizada ANTES de salvar e
+// processada em try/catch próprio — falha em 1 linha pula a linha e reporta o
+// motivo, nunca derruba a carga inteira com 500.
 
 routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
   try {
@@ -134,16 +153,6 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
     //   "2º ano"          → 2º ano (fundamental), sem turma/shift
     //   "Inf IV A - Mat"  → Infantil IV + turma A + matutino
     // ------------------------------------------------------------------
-    const segmentoDaGrade = (nomeGrade) => {
-      const g = ('' + (nomeGrade || '')).toLowerCase()
-      if (g.indexOf('infantil') === 0 || g.indexOf('berç') === 0) return 'Infantil'
-      if (g.indexOf('fundamental') === 0) {
-        const m = g.match(/(\d+)/)
-        return m && Number(m[1]) <= 5 ? 'Fundamental 1' : 'Fundamental 2'
-      }
-      if (g.indexOf('médio') === 0) return 'Médio'
-      return 'Fundamental 1'
-    }
     const converterTurma = (raw) => {
       const t = ('' + (raw || '')).trim()
       const out = { grade: '', classe: '', shift: '' }
@@ -170,6 +179,42 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       if (claM) out.classe = claM[1]
       return out
     }
+
+    // students.plan (select OBRIGATÓRIO) — SEMPRE derivado da turma. As colunas
+    // de plano da planilha foram descartadas por decisão do usuário.
+    const PLANOS_VALIDOS = [
+      'integral',
+      'semi_integral',
+      'medio',
+      'fundamental_1',
+      'fundamental_2',
+      'infantil',
+    ]
+    const planDaTurma = (rawTurma) => {
+      const g = ('' + (rawTurma || '')).toLowerCase()
+      if (g.indexOf('berç') === 0 || g.indexOf('berc') === 0 || g.indexOf('inf') === 0)
+        return 'infantil'
+      if (g.indexOf('médio') === 0 || g.indexOf('medio') === 0) return 'medio'
+      const m = g.match(/(\d+)\s*[ºo°]?\s*ano/)
+      if (m) return Number(m[1]) <= 5 ? 'fundamental_1' : 'fundamental_2'
+      if (g.indexOf('fundamental') !== -1) {
+        const m2 = g.match(/(\d+)/)
+        if (m2 && Number(m2[1]) >= 6) return 'fundamental_2'
+        return 'fundamental_1'
+      }
+      // Fallback seguro (plan é obrigatório — nunca blank, nunca texto cru)
+      return 'fundamental_1'
+    }
+    const planValido = (v) => PLANOS_VALIDOS.indexOf(('' + (v || '')).trim()) !== -1
+
+    // students.shift (select OBRIGATÓRIO) — sai da turma ("- Mat"/"- Vesp");
+    // sem turno na turma, grava vespertino (turno predominante da planilha)
+    // em vez de falhar por blank.
+    const shiftValido = (v) => v === 'matutino' || v === 'vespertino' || v === 'integral'
+    const SHIFT_PADRAO = 'vespertino'
+
+    // status válido — nunca 'matriculado'/'cancelado'/'rematriculado'
+    const STATUS_ATIVO = 'ativo'
 
     // ------------------------------------------------------------------
     // Cache de alunos existentes do ano (por nome normalizado)
@@ -221,9 +266,11 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       contatos_criados: 0,
       contatos_enriquecidos: 0,
       contatos_casados_por_telefone: 0,
+      linhas_ignoradas: [],
       nao_casados: [],
     }
     const naoCasados = stats.nao_casados
+    const linhasIgnoradas = stats.linhas_ignoradas
     let contador_contatos_criados = 0
     let contador_contatos_enriquecidos = 0
     let contador_contatos_casados = 0
@@ -234,13 +281,13 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
     // ------------------------------------------------------------------
     const resolverContato = (nome, tel, papel) => {
       if (!nome && !tel) return [null, 'sem_dados', '']
-      const chave = chaveTelefone(tel)
-      if (!nome && !chave) return [null, 'sem_dados', '']
+      const chaveNum = chaveTelefone(tel)
+      if (!nome && !chaveNum) return [null, 'sem_dados', '']
 
       let contato = null
-      if (chave) {
+      if (chaveNum) {
         for (const [kc, c] of contatosPorChave) {
-          if (casaChave(kc, chave)) {
+          if (casaChave(kc, chaveNum)) {
             contato = c
             contador_contatos_casados++
             break
@@ -255,8 +302,8 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         // Enriquecer: só ADD de telefone novo + source_refs. Nome NUNCA muda.
         let mudou = false
         const phonesAtuais = lerJson(contato.get('phones')) || []
-        if (chave) {
-          const jaTem = phonesAtuais.some((p) => casaChave(chaveTelefone(p), chave))
+        if (chaveNum) {
+          const jaTem = phonesAtuais.some((p) => casaChave(chaveTelefone(p), chaveNum))
           if (!jaTem) {
             phonesAtuais.push(('' + tel).trim())
             contato.set('phones', phonesAtuais)
@@ -274,7 +321,7 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
           mudou = true
         }
         if (mudou && !dryRun) $app.save(contato)
-        contador_contatos_enriquecidos++
+        if (mudou) contador_contatos_enriquecidos++
         return [contato, mudou ? 'enriquecido' : 'ja_casado', '']
       }
 
@@ -290,7 +337,8 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       novo.set('origin', 'import')
       novo.set('source_refs', ['matriculas-' + ANO])
       $app.save(novo)
-      contatosPorChave.set(chave, novo)
+      const kv = chaveNum || chaveTelefone(tel)
+      if (kv && !contatosPorChave.has(kv)) contatosPorChave.set(kv, novo)
       const nChave = normalizarNome(nome)
       if (!contatosPorNome.has(nChave)) contatosPorNome.set(nChave, novo)
       contador_contatos_criados++
@@ -298,308 +346,284 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
     }
 
     // ------------------------------------------------------------------
-    // Passada 1 — Matrícula (criar/atualizar students 2026 + contatos)
+    // Passada 1 — Matrícula (criar/atualizar students 2026 + contatos).
     // Nomes que estão na aba Cancelamento — a passada 1 NÃO reativa esses
     // (senão a 2ª execução conta "atualizado" para quem já foi cancelado).
+    // ------------------------------------------------------------------
     const nomesCancelados = new Set()
     for (const linha of cancelamentos) {
       const n = normalizarNome(linha && linha.nome)
       if (n) nomesCancelados.add(n)
     }
 
-    // ------------------------------------------------------------------
-    for (const linha of matriculas) {
-      const nome = ('' + (linha.nome || '')).trim()
+    for (let i = 0; i < matriculas.length; i++) {
+      const linha = matriculas[i]
+      const nome = ('' + (linha && linha.nome ? linha.nome : '')).trim()
       const chaveNome = normalizarNome(nome)
       if (!chaveNome) continue
+      try {
+        const conv = converterTurma(linha.turma)
+        const telMae = ('' + (linha.tel_mae || '')).trim()
+        const telPai = ('' + (linha.tel_pai || '')).trim()
+        const mae = ('' + (linha.mae || '')).trim()
+        const pai = ('' + (linha.pai || '')).trim()
 
-      const conv = converterTurma(linha.turma)
-      const telMae = ('' + (linha.tel_mae || '')).trim()
-      const telPai = ('' + (linha.tel_pai || '')).trim()
-      const mae = ('' + (linha.mae || '')).trim()
-      const pai = ('' + (linha.pai || '')).trim()
+        // Contatos primeiro (o student liga neles)
+        const [contatoMae, stMae, motivoMae] = resolverContato(mae, telMae, 'mãe')
+        const [contatoPai, stPai, motivoPai] = resolverContato(pai, telPai, 'pai')
+        if (stMae === 'nao_criado' || stPai === 'nao_criado') {
+          naoCasados.push({
+            nome,
+            motivo: 'responsável sem contato: ' + (motivoMae || motivoPai),
+          })
+        }
 
-      // Contatos primeiro (o student liga neles)
-      const [contatoMae, stMae, motivoMae] = resolverContato(mae, telMae, 'mãe')
-      const [contatoPai, stPai, motivoPai] = resolverContato(pai, telPai, 'pai')
-      if (stMae === 'nao_criado' || stPai === 'nao_criado') {
-        naoCasados.push({
-          nome,
-          motivo: 'responsável sem contato: ' + (motivoMae || motivoPai),
-        })
-      }
-
-      const existente = alunosPorNome.get(chaveNome)
-      if (existente) {
-        // Atualização idempotente: só campos que mudaram de valor.
-        let mudou = false
-        if (conv.grade && existente.getString('grade') !== conv.grade) {
-          existente.set('grade', conv.grade)
-          mudou = true
-        }
-        if (conv.classe && existente.getString('class') !== conv.classe) {
-          existente.set('class', conv.classe)
-          mudou = true
-        }
-        if (conv.shift && existente.getString('shift') !== conv.shift) {
-          existente.set('shift', conv.shift)
-          mudou = true
-        }
-        if (mae && existente.getString('mother_name') !== mae) {
-          existente.set('mother_name', mae)
-          mudou = true
-        }
-        if (telMae && existente.getString('mother_phone') !== telMae) {
-          existente.set('mother_phone', telMae)
-          mudou = true
-        }
-        if (pai && existente.getString('father_name') !== pai) {
-          existente.set('father_name', pai)
-          mudou = true
-        }
-        if (telPai && existente.getString('father_phone') !== telPai) {
-          existente.set('father_phone', telPai)
-          mudou = true
-        }
-        if (contatoMae && existente.getString('parent_contact') !== contatoMae.id) {
-          existente.set('parent_contact', contatoMae.id)
-          mudou = true
-        }
-        // periodo/plano/valor: menor confiabilidade → gravam, nunca propagam p/ tags
-        if (linha.periodo && existente.getString('period') !== ('' + linha.periodo).trim()) {
-          existente.set('period', ('' + linha.periodo).trim())
-          mudou = true
-        }
-        if (
-          linha.plano !== undefined &&
-          ('' + linha.plano).trim() &&
-          existente.getString('plan') !== ('' + linha.plano).trim()
-        ) {
-          existente.set('plan', ('' + linha.plano).trim())
-          mudou = true
-        }
-        if (
-          linha.valor !== undefined &&
-          linha.valor !== null &&
-          ('' + linha.valor).trim() !== '' &&
-          Number(existente.get('monthly_fee')) !== Number(linha.valor)
-        ) {
-          existente.set('monthly_fee', Number(linha.valor))
-          mudou = true
-        }
-        // status: se antes era cancelado e agora voltou à Matrícula, reativa
-        // (exceto se estiver na aba Cancelamento desta mesma carga).
-        const statusAtual = existente.getString('status')
-        const naListaCancelamento = nomesCancelados.has(chaveNome)
-        if (
-          !naListaCancelamento &&
-          (statusAtual === 'cancelado' ||
-            statusAtual === 'desistente' ||
-            statusAtual === 'transferido')
-        ) {
-          existente.set('status', 'matriculado')
-          mudou = true
-        }
-        if (mudou && !dryRun) $app.save(existente)
-        if (mudou) stats.alunos_atualizados++
-      } else {
-        if (dryRun) {
+        const existente = alunosPorNome.get(chaveNome)
+        if (existente) {
+          // Atualização idempotente: só campos que mudaram de valor.
+          let mudou = false
+          const gradeNova = conv.grade || ('' + (linha.turma || '')).trim()
+          if (gradeNova && existente.getString('grade') !== gradeNova) {
+            existente.set('grade', gradeNova)
+            mudou = true
+          }
+          if (conv.classe && existente.getString('class') !== conv.classe) {
+            existente.set('class', conv.classe)
+            mudou = true
+          }
+          if (conv.shift && existente.getString('shift') !== conv.shift) {
+            existente.set('shift', conv.shift)
+            mudou = true
+          }
+          // plan obrigatório: deriva da turma (colunas de plano descartadas)
+          if (!planValido(existente.getString('plan'))) {
+            existente.set('plan', planDaTurma(linha.turma))
+            mudou = true
+          }
+          // shift obrigatório: nunca deixa blank
+          if (!shiftValido(existente.getString('shift'))) {
+            existente.set('shift', conv.shift || SHIFT_PADRAO)
+            mudou = true
+          }
+          if (mae && existente.getString('mother_name') !== mae) {
+            existente.set('mother_name', mae)
+            mudou = true
+          }
+          if (telMae && existente.getString('mother_phone') !== telMae) {
+            existente.set('mother_phone', telMae)
+            mudou = true
+          }
+          if (pai && existente.getString('father_name') !== pai) {
+            existente.set('father_name', pai)
+            mudou = true
+          }
+          if (telPai && existente.getString('father_phone') !== telPai) {
+            existente.set('father_phone', telPai)
+            mudou = true
+          }
+          if (contatoMae && existente.getString('parent_contact') !== contatoMae.id) {
+            existente.set('parent_contact', contatoMae.id)
+            mudou = true
+          }
+          // status: se antes era cancelado e agora voltou à Matrícula, reativa
+          // (exceto se estiver na aba Cancelamento desta mesma carga).
+          const statusAtual = existente.getString('status')
+          const naListaCancelamento = nomesCancelados.has(chaveNome)
+          if (
+            !naListaCancelamento &&
+            statusAtual !== STATUS_ATIVO &&
+            (statusAtual === 'transferido' ||
+              statusAtual === 'desistente' ||
+              statusAtual === 'concluiu')
+          ) {
+            existente.set('status', STATUS_ATIVO)
+            mudou = true
+          }
+          if (mudou && !dryRun) $app.save(existente)
+          if (mudou) stats.alunos_atualizados++
+        } else {
+          if (dryRun) {
+            stats.alunos_criados++
+            continue
+          }
+          const novo = new Record(colStudents)
+          novo.set('team', teamId)
+          novo.set('full_name', nome)
+          novo.set('enrollment_year', ANO)
+          novo.set('status', STATUS_ATIVO)
+          novo.set('grade', conv.grade || ('' + (linha.turma || '')).trim() || 'A classificar')
+          novo.set('plan', planDaTurma(linha.turma))
+          novo.set('shift', shiftValido(conv.shift) ? conv.shift : SHIFT_PADRAO)
+          if (conv.classe) novo.set('class', conv.classe)
+          if (mae) novo.set('mother_name', mae)
+          if (telMae) novo.set('mother_phone', telMae)
+          if (pai) novo.set('father_name', pai)
+          if (telPai) novo.set('father_phone', telPai)
+          if (contatoMae) novo.set('parent_contact', contatoMae.id)
+          $app.save(novo)
+          alunosPorNome.set(chaveNome, novo)
           stats.alunos_criados++
-          continue
         }
-        const novo = new Record(colStudents)
-        novo.set('team', teamId)
-        novo.set('full_name', nome)
-        novo.set('enrollment_year', ANO)
-        novo.set('status', 'matriculado')
-        novo.set('grade', conv.grade)
-        if (conv.classe) novo.set('class', conv.classe)
-        if (conv.shift) novo.set('shift', conv.shift)
-        if (mae) novo.set('mother_name', mae)
-        if (telMae) novo.set('mother_phone', telMae)
-        if (pai) novo.set('father_name', pai)
-        if (telPai) novo.set('father_phone', telPai)
-        if (contatoMae) novo.set('parent_contact', contatoMae.id)
-        if (linha.periodo) novo.set('period', ('' + linha.periodo).trim())
-        if (linha.plano && ('' + linha.plano).trim()) novo.set('plan', ('' + linha.plano).trim())
-        if (linha.valor !== undefined && linha.valor !== null && ('' + linha.valor).trim() !== '')
-          novo.set('monthly_fee', Number(linha.valor))
-        $app.save(novo)
-        alunosPorNome.set(chaveNome, novo)
-        stats.alunos_criados++
+      } catch (errLinha) {
+        linhasIgnoradas.push({
+          linha: i + 1,
+          nome,
+          motivo: errLinha && errLinha.message ? errLinha.message : String(errLinha),
+        })
       }
     }
 
     // ------------------------------------------------------------------
-    // Passada 2 — Cancelamento (status por ALUNO, nunca por família)
+    // Passada 2 — Cancelamento (status por ALUNO, nunca por família).
+    // Sem registro 2026: CRIAR o aluno já como transferido/desistente
+    // (a planilha é a fonte da verdade do ano letivo 2026).
     // ------------------------------------------------------------------
     const statusPelaObservacao = (obs) => {
       const o = ('' + (obs || '')).toLowerCase()
+      if (o.indexOf('conclu') !== -1) return 'concluiu'
       if (o.indexOf('conseguiu vaga') !== -1 || o.indexOf('transfer') !== -1) return 'transferido'
       return 'desistente'
     }
-    for (const linha of cancelamentos) {
-      const nome = ('' + (linha.nome || '')).trim()
+    for (let i = 0; i < cancelamentos.length; i++) {
+      const linha = cancelamentos[i]
+      const nome = ('' + (linha && linha.nome ? linha.nome : '')).trim()
       const chaveNome = normalizarNome(nome)
       if (!chaveNome) continue
-      const aluno = alunosPorNome.get(chaveNome)
-      if (!aluno) {
-        // Sem registro 2026: CRIAR o aluno já como transferido/desistente
-        // (a planilha é a fonte da verdade do ano letivo 2026).
-        if (dryRun) {
+      try {
+        const aluno = alunosPorNome.get(chaveNome)
+        if (!aluno) {
+          if (dryRun) {
+            stats.cancelamentos_aplicados++
+            continue
+          }
+          const convC = converterTurma(linha.turma)
+          const maeC = ('' + (linha.mae || '')).trim()
+          const telMaeC = ('' + (linha.tel_mae || '')).trim()
+          const paiC = ('' + (linha.pai || '')).trim()
+          const telPaiC = ('' + (linha.tel_pai || '')).trim()
+          const [contatoMaeC, , motivoMaeC] = resolverContato(maeC, telMaeC, 'mãe')
+          const [contatoPaiC, , motivoPaiC] = resolverContato(paiC, telPaiC, 'pai')
+          if ((!maeC || !telMaeC) && (!paiC || !telPaiC)) {
+            naoCasados.push({
+              nome,
+              motivo: 'cancelamento criado sem contato de responsável (sem nome+telefone)',
+            })
+          } else if (motivoMaeC === 'nao_criado' || motivoPaiC === 'nao_criado') {
+            naoCasados.push({
+              nome,
+              motivo: 'responsável do cancelamento sem par nome+telefone',
+            })
+          }
+          const novo = new Record(colStudents)
+          novo.set('team', teamId)
+          novo.set('full_name', nome)
+          novo.set('enrollment_year', ANO)
+          novo.set('status', statusPelaObservacao(linha.observacoes))
+          novo.set('grade', convC.grade || ('' + (linha.turma || '')).trim() || 'A classificar')
+          novo.set('plan', planDaTurma(linha.turma))
+          novo.set('shift', shiftValido(convC.shift) ? convC.shift : SHIFT_PADRAO)
+          if (convC.classe) novo.set('class', convC.classe)
+          if (maeC) novo.set('mother_name', maeC)
+          if (telMaeC) novo.set('mother_phone', telMaeC)
+          if (paiC) novo.set('father_name', paiC)
+          if (telPaiC) novo.set('father_phone', telPaiC)
+          if (contatoMaeC) novo.set('parent_contact', contatoMaeC.id)
+          const obsC = ('' + (linha.observacoes || '')).trim()
+          if (obsC) novo.set('notes', obsC)
+          $app.save(novo)
+          alunosPorNome.set(chaveNome, novo)
           stats.cancelamentos_aplicados++
           continue
         }
-        const convC = converterTurma(linha.turma)
-        const maeC = ('' + (linha.mae || '')).trim()
-        const telMaeC = ('' + (linha.tel_mae || '')).trim()
-        const paiC = ('' + (linha.pai || '')).trim()
-        const telPaiC = ('' + (linha.tel_pai || '')).trim()
-        const [contatoMaeC, , motivoMaeC] = resolverContato(maeC, telMaeC, 'mãe')
-        const [contatoPaiC, , motivoPaiC] = resolverContato(paiC, telPaiC, 'pai')
-        if ((!maeC || !telMaeC) && (!paiC || !telPaiC)) {
-          naoCasados.push({
-            nome,
-            motivo: 'cancelamento criado sem contato de responsável (sem nome+telefone)',
-          })
-        } else if (motivoMaeC === 'nao_criado' || motivoPaiC === 'nao_criado') {
-          naoCasados.push({
-            nome,
-            motivo: 'responsável do cancelamento sem par nome+telefone',
-          })
-        }
-        const novo = new Record(colStudents)
-        novo.set('team', teamId)
-        novo.set('full_name', nome)
-        novo.set('enrollment_year', ANO)
-        novo.set('status', statusPelaObservacao(linha.observacoes))
-        if (convC.grade) novo.set('grade', convC.grade)
-        if (convC.classe) novo.set('class', convC.classe)
-        if (convC.shift) novo.set('shift', convC.shift)
-        if (maeC) novo.set('mother_name', maeC)
-        if (telMaeC) novo.set('mother_phone', telMaeC)
-        if (paiC) novo.set('father_name', paiC)
-        if (telPaiC) novo.set('father_phone', telPaiC)
-        if (contatoMaeC) novo.set('parent_contact', contatoMaeC.id)
-        const obsC = ('' + (linha.observacoes || '')).trim()
-        if (obsC) novo.set('notes', obsC)
-        $app.save(novo)
-        alunosPorNome.set(chaveNome, novo)
-        stats.cancelamentos_aplicados++
-        continue
-      }
-      const status = statusPelaObservacao(linha.observacoes)
-      let mudou = false
-      if (aluno.getString('status') !== status) {
-        aluno.set('status', status)
-        mudou = true
-      }
-      const obs = ('' + (linha.observacoes || '')).trim()
-      if (obs) {
-        const notasAtuais = ('' + (aluno.getString('notes') || '')).trim()
-        if (notasAtuais.indexOf(obs) === -1) {
-          aluno.set('notes', notasAtuais ? notasAtuais + '\n' + obs : obs)
+        const status = statusPelaObservacao(linha.observacoes)
+        let mudou = false
+        if (aluno.getString('status') !== status) {
+          aluno.set('status', status)
           mudou = true
         }
+        const obs = ('' + (linha.observacoes || '')).trim()
+        if (obs) {
+          const notasAtuais = ('' + (aluno.getString('notes') || '')).trim()
+          if (notasAtuais.indexOf(obs) === -1) {
+            aluno.set('notes', notasAtuais ? notasAtuais + '\n' + obs : obs)
+            mudou = true
+          }
+        }
+        if (mudou && !dryRun) $app.save(aluno)
+        if (mudou) stats.cancelamentos_aplicados++
+      } catch (errLinha) {
+        linhasIgnoradas.push({
+          linha: i + 1,
+          nome,
+          motivo: errLinha && errLinha.message ? errLinha.message : String(errLinha),
+        })
       }
-      if (mudou && !dryRun) $app.save(aluno)
-      if (mudou) stats.cancelamentos_aplicados++
     }
 
     // ------------------------------------------------------------------
-    // Passada 3 — Tag "Ex-aluno" (família cujo ÚLTIMO aluno ativo saiu).
-    // Ativo = registro 2026/2027 em status matriculado/rematriculado.
+    // Passada 3 — APURAR famílias ex-aluno (SÓ relatório — contacts NÃO TEM
+    // tags; a tag "Ex-aluno" é do motor de tags automáticas, nunca daqui).
+    // Família ex-aluno = TODOS os filhos 2026/2027 em status
+    // transferido/desistente/concluiu (nenhum ativo).
     // ------------------------------------------------------------------
-    const tagExAluno = (() => {
-      const tags = $app.findRecordsByFilter(
-        'tags',
-        'team = {:team} && name = "Ex-aluno"',
-        '',
-        1,
-        0,
-        {
-          team: teamId,
-        },
-      )
-      return tags.length ? tags[0] : null
-    })()
-
-    let tagAplicadas = 0
-    let tagRemovidas = 0
-    if (tagExAluno) {
-      // Pega todos os alunos (2026 e 2027) e agrupa por parent_contact (ou por
-      // par mãe+telefone quando não tem contato ligado).
-      const chavesAtivos = new Map() // chave da família → tem ativo?
-      const alunosGeral = $app.findRecordsByFilter(
-        'students',
-        'enrollment_year >= 2026 && enrollment_year <= 2027',
-        '',
-        0,
-        0,
-      )
-      const familias = new Map() // chave → [student]
-      for (const s of alunosGeral) {
+    const STATUS_SAIU = ['transferido', 'desistente', 'concluiu']
+    const alunosGeral = $app.findRecordsByFilter(
+      'students',
+      'enrollment_year >= 2026 && enrollment_year <= 2027',
+      '',
+      0,
+      0,
+    )
+    const familias = new Map() // chave → { temAtivo, temSaida, nomeResp, contatoId }
+    for (const s of alunosGeral) {
+      try {
         const ano = Number(s.get('enrollment_year') || 0)
         if (ano !== 2026 && ano !== 2027) continue
         const contatoId = s.getString('parent_contact') || ''
-        const k = contatoId
-          ? 'c:' + contatoId
-          : 'n:' + normalizarNome(s.getString('mother_name') || s.getString('father_name'))
+        const nomeResp = s.getString('mother_name') || s.getString('father_name') || ''
+        const k = contatoId ? 'c:' + contatoId : 'n:' + normalizarNome(nomeResp)
         if (!k || k === 'n:') continue
-        if (!familias.has(k)) familias.set(k, [])
-        familias.get(k).push(s)
+        if (!familias.has(k))
+          familias.set(k, { temAtivo: false, temSaida: false, nomeResp, contatoId })
+        const f = familias.get(k)
         const st = s.getString('status')
-        const ativo = st === 'matriculado' || st === 'rematriculado'
-        chavesAtivos.set(k, chavesAtivos.get(k) || false || ativo)
-      }
-
-      for (const [k, temAtivo] of chavesAtivos) {
-        const alunosDaFamilia = familias.get(k) || []
-        const algumCancelado = alunosDaFamilia.some((s) => {
-          const st = s.getString('status')
-          return st === 'transferido' || st === 'desistente' || st === 'concluido'
-        })
-        if (!algumCancelado) continue
-
-        // Descobrir o contato responsável pela família
-        let contato = null
-        if (k.startsWith('c:')) {
-          try {
-            contato = $app.findRecordById('contacts', k.slice(2))
-          } catch (_) {
-            contato = null
-          }
-        }
-        if (!contato) {
-          // tentar casar por nome do responsável no cache de contatos
-          const nomeResp =
-            alunosDaFamilia[0].getString('mother_name') ||
-            alunosDaFamilia[0].getString('father_name')
-          contato = nomeResp ? contatosPorNome.get(normalizarNome(nomeResp)) || null : null
-        }
-        if (!contato) continue
-
-        const tagsDoContato = lerJson(contato.get('tags')) || []
-        const temTag = tagsDoContato.includes(tagExAluno.id)
-        if (!temAtivo && !temTag) {
-          tagsDoContato.push(tagExAluno.id)
-          if (!dryRun) {
-            contato.set('tags', tagsDoContato)
-            $app.save(contato)
-          }
-          tagAplicadas++
-        } else if (temAtivo && temTag) {
-          const novas = tagsDoContato.filter((t) => t !== tagExAluno.id)
-          if (!dryRun) {
-            contato.set('tags', novas)
-            $app.save(contato)
-          }
-          tagRemovidas++
-        }
+        if (st === STATUS_ATIVO) f.temAtivo = true
+        if (STATUS_SAIU.indexOf(st) !== -1) f.temSaida = true
+        if (!f.nomeResp && nomeResp) f.nomeResp = nomeResp
+        if (!f.contatoId && contatoId) f.contatoId = contatoId
+      } catch (_) {
+        // aluno fora do padrão não derruba a apuração
       }
     }
-    stats.exaluno_tag_aplicadas = tagAplicadas
-    stats.exaluno_tag_removidas = tagRemovidas
+    const exAlunoResponsaveis = []
+    for (const [k, f] of familias) {
+      if (f.temAtivo || !f.temSaida) continue
+      let nomeExibicao = f.nomeResp
+      let telefones = []
+      if (f.contatoId) {
+        try {
+          const c = $app.findRecordById('contacts', f.contatoId)
+          nomeExibicao = c.getString('canonical_name') || nomeExibicao
+          telefones = lerJson(c.get('phones')) || []
+        } catch (_) {
+          // contato sumiu — mantém o nome do responsável do student
+        }
+      } else {
+        const c = f.nomeResp ? contatosPorNome.get(normalizarNome(f.nomeResp)) : null
+        if (c) {
+          nomeExibicao = c.getString('canonical_name') || nomeExibicao
+          telefones = lerJson(c.get('phones')) || []
+        }
+      }
+      exAlunoResponsaveis.push({
+        familia: k,
+        responsavel: nomeExibicao || '(responsável não identificado)',
+        telefone: telefones.length > 0 ? String(telefones[0]) : '',
+      })
+    }
+    exAlunoResponsaveis.sort((a, b) => (a.responsavel || '').localeCompare(b.responsavel || ''))
+    stats.ex_aluno_familias = exAlunoResponsaveis.length
+    stats.ex_aluno_responsaveis = exAlunoResponsaveis
 
     console.log(
       'import-2026: ' +
@@ -613,10 +637,10 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         stats.contatos_criados +
         ', enriquecidos=' +
         stats.contatos_enriquecidos +
-        ', tag ex-aluno +' +
-        tagAplicadas +
-        '/-' +
-        tagRemovidas +
+        ', ex-aluno (relatório)=' +
+        exAlunoResponsaveis.length +
+        ', linhas ignoradas=' +
+        linhasIgnoradas.length +
         ', não casados=' +
         naoCasados.length +
         (dryRun ? ' [DRY RUN]' : ''),
