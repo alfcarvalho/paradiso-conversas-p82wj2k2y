@@ -97,16 +97,22 @@ export function useNomesContatos(teamId?: string): {
     // (antes: deals primeiro, contatos depois → o nome da base chegava tarde
     // e o inbox piscava o sobrenome do perfil do WhatsApp a cada F5).
     const promessaDeals = dealService.getDealsByTeam(teamId).catch(() => [] as Deal[])
+
+    // SEM LIMITE DE 500: a base passou de 500 contatos e a última página
+    // simplesmente não aparecia — contatos reais caíam no fallback (sobrenome,
+    // emoji, branco). Pagina até esgotar (batches de 500, getFullList). O sort
+    // por `created` foi REMOVIDO: registros antigos ficaram sem data na 0084 e
+    // a ordenação não é necessária para o casamento (Map por chave de telefone).
     const promessaContatos = pb
       .collection('contacts')
-      .getList<ContatoRegistro>(1, 500, {
+      .getFullList<ContatoRegistro>({
         filter: `team = "${teamId}"`,
-        // $autores não existe; ordena por criação para casamento estável.
-        sort: 'created',
+        batch: 500,
+        // sem sort: o casamento é por chave, não por ordem
       })
-      .then((pagina) => {
+      .then((itens) => {
         const mapa = new Map<string, string>()
-        for (const c of pagina.items) {
+        for (const c of itens) {
           const nome = nomeUtil(c.canonical_name || '')
           if (!nome) continue
           const phones = lerJson<string[]>(c.phones) || []

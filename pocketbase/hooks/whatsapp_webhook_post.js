@@ -503,8 +503,108 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             .replace(/\s{2,}/g, ' ')
             .trim()
 
+        // Mesmo decodificador de lerHistConv (bytes → string UTF-8). É preciso
+        // uma cópia no escopo do callback: lerHistConv é um closure e os hooks
+        // abaixo não a enxergam. Sem ele, o array de números do campo json é
+        // confundido com a lista de telefones e o casamento falha — era a fonte
+        // das duplicatas de contato (cada mensagem criava um contato novo).
+        const decodificarBytesContatos = (bytes) => {
+          let s = ''
+          for (let i = 0; i < bytes.length; i++) {
+            const b = bytes[i]
+            if (b < 0x80) s += String.fromCharCode(b)
+            else if (b >= 0xc0 && b < 0xe0 && i + 1 < bytes.length) {
+              s += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f))
+              i += 1
+            } else if (b >= 0xe0 && b < 0xf0 && i + 2 < bytes.length) {
+              s += String.fromCharCode(
+                ((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f),
+              )
+              i += 2
+            } else if (b >= 0xf0 && i + 3 < bytes.length) {
+              const cp =
+                ((b & 0x07) << 18) |
+                ((bytes[i + 1] & 0x3f) << 12) |
+                ((bytes[i + 2] & 0x3f) << 6) |
+                (bytes[i + 3] & 0x3f)
+              const c2 = cp - 0x10000
+              s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+              i += 3
+            } else i += 1
+          }
+          return s
+        }
+        /** Lê o campo json `phones` em qualquer forma que chegue (a JSVM entrega
+         * BYTES — array de números —, nunca confiar no valor cru). */
+        const lerPhones = (valor) => {
+          if (valor === null || valor === undefined) return []
+          if (typeof valor === 'string') {
+            try {
+              const p = JSON.parse(valor)
+              return Array.isArray(p) ? p : []
+            } catch (_) {
+              return []
+            }
+          }
+          if (valor instanceof ArrayBuffer) {
+            try {
+              const p = JSON.parse(new TextDecoder('utf-8').decode(valor))
+              return Array.isArray(p) ? p : []
+            } catch (_) {
+              return []
+            }
+          }
+          if (Array.isArray(valor)) {
+            let soNumeros = valor.length > 0
+            for (let i = 0; i < valor.length; i++) {
+              if (typeof valor[i] !== 'number') {
+                soNumeros = false
+                break
+              }
+            }
+            if (soNumeros) {
+              try {
+                const p = JSON.parse(decodificarBytesContatos(valor))
+                return Array.isArray(p) ? p : []
+              } catch (_) {
+                return []
+              }
+            }
+            return valor.filter(function (x) {
+              return typeof x === 'string'
+            })
+          }
+          return []
+        }
+
         const criarContato = (k, nomePerfil) => {
           try {
+            // DEFESA DE RECORRÊNCIA: antes de gravar, re-checa a existência por
+            // chave de 8 dígitos com a leitura CORRETA de phones (lerPhones). Se
+            // outro caminho criou o contato entre a checagem de cima e aqui,
+            // reusa em vez de duplicar.
+            let jaExiste = null
+            try {
+              const todosDef = $app.findRecordsByFilter('contacts', 'team = {:t}', '', 0, 0, {
+                t: teamId,
+              })
+              for (let i = 0; i < todosDef.length; i++) {
+                const phs = lerPhones(todosDef[i].get('phones'))
+                for (let p = 0; p < phs.length; p++) {
+                  const d = String(phs[p] || '').replace(/\D/g, '')
+                  const kc = d.length >= 8 ? d.slice(-8) : d
+                  if (kc && kc === k) {
+                    jaExiste = todosDef[i]
+                    break
+                  }
+                }
+                if (jaExiste) break
+              }
+            } catch (_) {}
+            if (jaExiste) {
+              contatosVistosNestePayload[k] = jaExiste
+              return jaExiste
+            }
             const colC = $app.findCollectionByNameOrId('contacts')
             const recC = new Record(colC)
             recC.set('team', teamId)
@@ -537,21 +637,18 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           let achado = null
           try {
             // findRecordsByFilter + length — o padrão seguro deste projeto
-            // (findFirstRecordByData é não-confiável nesta JSVM).
-            const todos = $app.findRecordsByFilter('contacts', '', '', 0, 0)
+            // (findFirstRecordByData é não-confiável nesta JSVM). Filtro por
+            // team: escopo da escola e varredura menor.
+            const todos = $app.findRecordsByFilter('contacts', 'team = {:t}', '', 0, 0, {
+              t: teamId,
+            })
             for (let i = 0; i < todos.length; i++) {
-              let phones = []
-              try {
-                const raw = todos[i].get('phones')
-                if (typeof raw === 'string') phones = JSON.parse(raw)
-                else if (raw instanceof ArrayBuffer) {
-                  phones = JSON.parse(new TextDecoder('utf-8').decode(raw))
-                } else if (Array.isArray(raw)) {
-                  phones = raw
-                }
-              } catch (_) {
-                phones = []
-              }
+              // BUG CORRIGIDO (fonte das duplicatas): o campo json chega como
+              // BYTES (array de números). O ramo antigo `Array.isArray(raw)
+              // → phones = raw` entregava os BYTES como "telefones", o
+              // casamento nunca casava e cada mensagem criava um contato novo
+              // para o mesmo número. lerPhones decodifica bytes UTF-8.
+              const phones = lerPhones(todos[i].get('phones'))
               if (!Array.isArray(phones)) continue
               for (let p = 0; p < phones.length; p++) {
                 const d = String(phones[p] || '').replace(/\D/g, '')

@@ -66,12 +66,40 @@ export function finalDoNumero(telefone: string): string {
   return d.length >= 5 ? '…' + d.slice(-5) : d ? '…' + d : ''
 }
 
-/** Nome mostrado no título: display_name (nome real restaurado no banco) com fallbacks. */
+/**
+ * Nome genérico que não vale como identificação: só sobrenome/título de lead
+ * ("Família Carvalho", "Lead WhatsApp…", "Contato +55…"). Usado para que o
+ * profile_name REAL do WhatsApp ganhe de um display_name genérico.
+ */
+export function ehNomeGenerico(nome: string): boolean {
+  const n = (nome || '').trim()
+  if (!n) return true
+  if (/^Contato \+/i.test(n)) return true
+  if (/^Lead WhatsApp/i.test(n)) return true
+  if (/^Família \S+$/.test(n)) return true // "Família Silva" = sobrenome só
+  return false
+}
+
+/**
+ * Nome mostrado no título. Ordem:
+ *   1. contato_nome — nome canônico da base `contacts` (casado por telefone);
+ *   2. profile_name — nome real do perfil do WhatsApp, quando o display_name é
+ *      só sobrenome/título genérico ("Família X"): o perfil é mais específico;
+ *   3. display_name / family_name — o que a conversa traz;
+ *   4. profile_name (genérico ou não) e, por fim, o próprio número.
+ * Só usados quando o contato não existe ou não tem nome — nunca escondem a
+ * base canônica.
+ */
 export function nomeDaConversa(c: WhatsAppConversa): string {
-  return (
-    (c.contato_nome || c.display_name || c.family_name || c.profile_name || '').trim() ||
-    c.phone_number
-  )
+  const contato = (c.contato_nome || '').trim()
+  if (contato) return contato
+  const display = (c.display_name || '').trim()
+  const family = (c.family_name || '').trim()
+  const perfil = (c.profile_name || '').trim()
+  const displayReal = [display, family].find((n) => n && !ehNomeGenerico(n)) || ''
+  if (displayReal) return displayReal
+  if (perfil) return perfil
+  return display || family || c.phone_number
 }
 
 export function ehArquivada(c: WhatsAppConversa): boolean {
