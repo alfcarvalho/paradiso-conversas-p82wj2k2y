@@ -490,6 +490,44 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         // automações e entrega ao motor seguem exatamente como estavam.
         // ---------------------------------------------------------------
         const contatosVistosNestePayload = {}
+
+        // Nome canônico NUNCA leva emoji (variações/ZWJ incluídos) — perfil do
+        // WhatsApp tipo "Marcia👩‍👧‍👧" entra limpo ("Marcia").
+        const RE_EMOJI_CONTATO = new RegExp(
+          '[\\u203C-\\u3299\\u{1F000}-\\u{1FAFF}\\u{FE00}-\\u{FE0F}\\u{1F1E6}-\\u{1F1FF}]|\\u200D',
+          'gu',
+        )
+        const limparNomeContato = (s) =>
+          String(s || '')
+            .replace(RE_EMOJI_CONTATO, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+
+        const criarContato = (k, nomePerfil) => {
+          try {
+            const colC = $app.findCollectionByNameOrId('contacts')
+            const recC = new Record(colC)
+            recC.set('team', teamId)
+            recC.set('phones', [k])
+            recC.set('canonical_name', limparNomeContato(nomePerfil || ''))
+            recC.set('origin', 'whatsapp')
+            recC.set('source_refs', [])
+            $app.save(recC)
+            console.log(
+              'Webhook WhatsApp: contato criado em contacts (' +
+                k +
+                (nomePerfil ? ' — ' + nomePerfil : ' — sem perfil, só número') +
+                ').',
+            )
+            contatosVistosNestePayload[k] = recC
+            return recC
+          } catch (errC) {
+            console.log('Webhook WhatsApp: falha ao criar contato (' + k + '): ' + errC.message)
+            contatosVistosNestePayload[k] = null
+            return null
+          }
+        }
+
         const garantirContato = (telBase, nomePerfil) => {
           const k = telBase.length > 8 ? telBase.slice(-8) : telBase
           if (!k) return null
@@ -527,31 +565,86 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             }
           } catch (_) {}
           if (achado) {
+            // Base canônica prevalece sobre o perfil do WhatsApp: o nome do
+            // contato existente NUNCA é rebaixado aqui (enriquecimento de
+            // deals/students/fundadoras acontece na migração de reparo e no
+            // frontend — aqui só cria quando não existe).
             contatosVistosNestePayload[k] = achado
             return achado
           }
+          // CONTATO NOVO: mesma prioridade do reparo (0085) — o nome do perfil
+          // do WhatsApp é a ÚLTIMA fonte, não a primeira. Antes de gravá-lo,
+          // procura deals.contact_name → students (mãe/pai) → founding_families
+          // pelo mesmo número; título de deal ("Família X") NUNCA vira nome.
+          let nomeMelhor = ''
           try {
-            const colC = $app.findCollectionByNameOrId('contacts')
-            const recC = new Record(colC)
-            recC.set('team', teamId)
-            recC.set('phones', [k])
-            recC.set('canonical_name', ('' + (nomePerfil || '')).trim())
-            recC.set('origin', 'whatsapp')
-            recC.set('source_refs', [])
-            $app.save(recC)
-            console.log(
-              'Webhook WhatsApp: contato criado em contacts (' +
-                k +
-                (nomePerfil ? ' — ' + nomePerfil : ' — sem perfil, só número') +
-                ').',
-            )
-            contatosVistosNestePayload[k] = recC
-            return recC
-          } catch (errC) {
-            console.log('Webhook WhatsApp: falha ao criar contato (' + k + '): ' + errC.message)
-            contatosVistosNestePayload[k] = null
-            return null
-          }
+            let dealsNum = []
+            try {
+              dealsNum = $app.findRecordsByFilter(
+                'deals',
+                'team = {:t} && contact_phone ~ {:k}',
+                '',
+                0,
+                0,
+                { t: teamId, k: k },
+              )
+            } catch (_) {}
+            for (let i = 0; i < dealsNum.length; i++) {
+              const cn = limparNomeContato(dealsNum[i].getString('contact_name'))
+              if (cn) {
+                nomeMelhor = cn
+                break
+              }
+            }
+            if (!nomeMelhor) {
+              try {
+                const st = $app.findRecordsByFilter('students', 'team = {:t}', '', 0, 0, {
+                  t: teamId,
+                })
+                for (let i = 0; i < st.length; i++) {
+                  const nomes = [
+                    ['mother_phone', 'mother_name'],
+                    ['father_phone', 'father_name'],
+                  ]
+                  for (let n = 0; n < nomes.length; n++) {
+                    const tel = String(st[i].getString(nomes[n][0]) || '').replace(/\D/g, '')
+                    const kc = tel.length >= 8 ? tel.slice(-8) : tel
+                    const nm = limparNomeContato(st[i].getString(nomes[n][1]))
+                    if (kc && kc === k && nm) {
+                      nomeMelhor = nm
+                      break
+                    }
+                  }
+                  if (nomeMelhor) break
+                }
+              } catch (_) {}
+            }
+            if (!nomeMelhor) {
+              try {
+                const ff = $app.findRecordsByFilter('founding_families', 'team = {:t}', '', 0, 0, {
+                  t: teamId,
+                })
+                for (let i = 0; i < ff.length; i++) {
+                  const pares = [
+                    ['mother_phone', 'mother_name'],
+                    ['father_phone', 'father_name'],
+                  ]
+                  for (let n = 0; n < pares.length; n++) {
+                    const tel = String(ff[i].getString(pares[n][0]) || '').replace(/\D/g, '')
+                    const kc = tel.length >= 8 ? tel.slice(-8) : tel
+                    const nm = limparNomeContato(ff[i].getString(pares[n][1]))
+                    if (kc && kc === k && nm) {
+                      nomeMelhor = nm
+                      break
+                    }
+                  }
+                  if (nomeMelhor) break
+                }
+              } catch (_) {}
+            }
+          } catch (_) {}
+          if (!nomeMelhor) nomeMelhor = limparNomeContato(nomePerfil || '')
+          return criarContato(k, nomeMelhor)
         }
 
         for (let m = 0; m < messages.length; m++) {
