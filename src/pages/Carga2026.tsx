@@ -107,10 +107,12 @@ function acharAba(wb: XLSX.WorkBook, chave: string): { nome: string; ws: XLSX.Wo
 
 /**
  * Lê uma aba a partir da linha de cabeçalho detectada dinamicamente (primeira
- * linha das 15 primeiras que contém o título de referência). Cada campo casa a
- * PRIMEIRA coluna livre cujo título (normalizado) é igual ou contém um dos
- * sinônimos — e a coluna é CONSUMIDA: por isso duas colunas "Telefone"
- * resolvem certo (a 1ª vai para a mãe, a 2ª para o pai, pela ordem no arquivo).
+ * linha das 15 primeiras que contém o título de referência). O mapeamento
+ * campo→coluna é computado UMA vez por aba (nunca dentro do loop de linhas):
+ * cada campo casa a PRIMEIRA coluna livre cujo título (normalizado) é igual ou
+ * contém um dos sinônimos — e a coluna é CONSUMIDA (some do pool). Por isso
+ * duas colunas "Telefone" resolvem certo (a 1ª vai para a mãe, a 2ª para o
+ * pai, pela ordem no arquivo) e TODAS as linhas usam o mesmo mapeamento.
  */
 function lerAba<T>(
   ws: XLSX.WorkSheet,
@@ -145,32 +147,41 @@ function lerAba<T>(
     return v === undefined || v === null ? '' : String(v).trim()
   }
 
+  // ---- mapeamento campo→coluna, UMA vez por aba (fora do loop de linhas) ----
+  // Bug já cometido aqui: criar o Set de colunas usadas dentro (ou antes) do
+  // loop de linhas consumindo colunas linha a linha — a 2ª linha já não tinha
+  // nenhuma coluna livre e todas as linhas saíam com campos vazios.
+  const mapaCampoColuna = new Map<string, number>()
+  const disponiveis = new Set<number>(titulos.map((_, ci) => ci))
+  for (const { campo, sinonimos } of campos) {
+    let achou = -1
+    for (const sin of sinonimos) {
+      const alvo = norma(sin)
+      for (let ci = 0; ci < titulos.length; ci++) {
+        if (!disponiveis.has(ci)) continue
+        const t = norma(titulos[ci])
+        if (t === alvo || (alvo.length >= 4 && t.includes(alvo))) {
+          achou = ci
+          break
+        }
+      }
+      if (achou >= 0) break
+    }
+    if (achou >= 0) {
+      mapaCampoColuna.set(campo, achou)
+      disponiveis.delete(achou) // consome a coluna (1ª/2ª "Telefone")
+    }
+  }
+
+  // ---- cada linha só extrai valores das colunas já mapeadas ----
   const linhas: T[] = []
-  const usados = new Set<number>() // cada coluna vira no máx. 1 campo
   for (let i = linhaCab + 1; i < matriz.length; i++) {
     const arr = matriz[i] || []
     if (arr.every((c) => norma(c) === '')) continue // linha totalmente vazia
     const linhaNova = {} as Record<string, string>
-    for (const { campo, sinonimos } of campos) {
-      let valor = ''
-      for (const sin of sinonimos) {
-        const alvo = norma(sin)
-        let achou = -1
-        for (let ci = 0; ci < titulos.length; ci++) {
-          if (usados.has(ci)) continue
-          const t = norma(titulos[ci])
-          if (t === alvo || (alvo.length >= 4 && t.includes(alvo))) {
-            achou = ci
-            break
-          }
-        }
-        if (achou >= 0) {
-          usados.add(achou)
-          valor = cel(arr, achou)
-          break
-        }
-      }
-      linhaNova[campo] = valor
+    for (const { campo } of campos) {
+      const ci = mapaCampoColuna.get(campo)
+      linhaNova[campo] = ci === undefined ? '' : cel(arr, ci)
     }
     linhas.push(linhaNova as unknown as T)
   }
