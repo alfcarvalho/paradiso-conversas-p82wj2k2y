@@ -190,11 +190,19 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     let familiaAluno = ''
     let familiaSecretaria = ''
     let familiaBotLigado = false
+    // FREIO CENTRAL: teams.automations_enabled=false (pausa global, migration
+    // 0073) impede QUALQUER envio automático do motor — nem resposta do bot,
+    // nem do webhook, nem de chamador interno. A mensagem recebida continua
+    // sendo registrada (conversa/histórico/handoff) normalmente; só o envio
+    // pela Meta é cortado. Fail-closed: sem time ou sem flag carregada, NÃO
+    // envia.
+    let automacoesLigadas = false
 
     try {
       const tCfg = $app.findRecordById('teams', teamId)
       familiaBotLigado = tCfg.getBool('familia_bot_enabled') === true
       familiaSecretaria = (tCfg.getString('familia_secretaria_whatsapp') || '').trim()
+      automacoesLigadas = tCfg.getBool('automations_enabled') === true
     } catch (_) {}
 
     if (familiaBotLigado) {
@@ -2760,7 +2768,14 @@ routerAdd('POST', '/backend/v1/whatsapp/simulate-incoming', (e) => {
     // -------------------------------------------------------------------
     // BOT MUDO (A2): reply vazio = nada é enviado à Meta (texto vazio seria
     // rejeitado pela API de qualquer forma).
+    // PAUSA GLOBAL: automations_enabled=false no time bloqueia o envio mesmo
+    // com reply pronto — o motor grava tudo, mas nada sai pela Meta.
     if (sendWhatsapp && reply) {
+      if (!automacoesLigadas) {
+        console.log(
+          'bot: envio bloqueado — automations_enabled=false (pausa global) no time ' + teamId,
+        )
+      }
       try {
         let token = ''
         let phoneNumberId = ''

@@ -361,6 +361,26 @@ cronAdd('acompanhamento_visitas', '*/10 * * * *', () => {
     }
     if (escolaEmTeste) continue
 
+    // PAUSA GLOBAL DE AUTOMAÇÕES (0073): com automations_enabled=false NADA
+    // sai — nem véspera, nem lembrete de 1h, nem pós-visita. Fail-closed: se
+    // o time não existir ou a flag não carregar, também não envia. Marcadores
+    // de envio NÃO são gravados (o corte acontece antes), então quando a
+    // pausa terminar a rodada seguinte envia normalmente.
+    let automacoesLigadas = false
+    try {
+      automacoesLigadas =
+        $app.findRecordById('teams', teamId).getBool('automations_enabled') === true
+    } catch (_) {
+      automacoesLigadas = false
+    }
+    if (!automacoesLigadas) {
+      console.log(
+        'acompanhamento_visitas: envio pulado — automations_enabled=false (pausa global) no time ' +
+          teamId,
+      )
+      continue
+    }
+
     const nome = (d.getString('contact_name') || '').split(' ')[0]
     const crianca = d.getString('child_name') || 'criança'
 

@@ -619,203 +619,223 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
 
     // ------------------------------------- mensagem de confirmação (inline)
     let confirmacao = 'pendente'
+    // PAUSA GLOBAL DE AUTOMAÇÕES (0073): enquanto automations_enabled=false no
+    // time, a confirmação de visita NÃO sai pela Meta — mesmo caminho do modo
+    // teste (`confirmacao: 'nao_enviado'`). O agendamento em si continua
+    // gravando negócio, criança e conversa; só o envio é cortado.
+    let automacoesLigadas = false
     try {
-      let token = ''
-      let phoneId = ''
+      automacoesLigadas =
+        $app.findRecordById('teams', teamId).getBool('automations_enabled') === true
+    } catch (_) {
+      automacoesLigadas = false
+    }
+    if (!automacoesLigadas) {
+      confirmacao = 'nao_enviado'
+      console.log(
+        'agendar-visita: confirmação não enviada — automations_enabled=false (pausa global) no time ' +
+          teamId,
+      )
+    }
+    if (confirmacao === 'pendente') {
       try {
-        token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-        // A confirmação de visita vai para a FAMÍLIA: sai pelo celular
-        // (61 9888-0026), o número que ela conhece e reconhece.
-        phoneId =
-          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
-          ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-      } catch (_) {}
-      if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
-      if (!phoneId) phoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        let token = ''
+        let phoneId = ''
+        try {
+          token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+          // A confirmação de visita vai para a FAMÍLIA: sai pelo celular
+          // (61 9888-0026), o número que ela conhece e reconhece.
+          phoneId =
+            ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+            ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        } catch (_) {}
+        if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+        if (!phoneId) phoneId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
 
-      if (!token || !phoneId) {
-        confirmacao = 'sem credencial da Meta'
-      } else {
-        const primeiro = (nomeContato || '').split(' ')[0]
-        const texto =
-          'Olá, ' +
-          primeiro +
-          '! Sua visita à ' +
-          (teamName || 'nossa escola') +
-          ' está marcada para ' +
-          dataBr +
-          ' às ' +
-          hora +
-          '. A visita dura cerca de 40 minutos e é acompanhada pela nossa equipe. ' +
-          'Endereço: QE 26, Conjunto A, casa 1 — Guará II. ' +
-          'Se precisar remarcar, é só responder aqui.'
+        if (!token || !phoneId) {
+          confirmacao = 'sem credencial da Meta'
+        } else {
+          const primeiro = (nomeContato || '').split(' ')[0]
+          const texto =
+            'Olá, ' +
+            primeiro +
+            '! Sua visita à ' +
+            (teamName || 'nossa escola') +
+            ' está marcada para ' +
+            dataBr +
+            ' às ' +
+            hora +
+            '. A visita dura cerca de 40 minutos e é acompanhada pela nossa equipe. ' +
+            'Endereço: QE 26, Conjunto A, casa 1 — Guará II. ' +
+            'Se precisar remarcar, é só responder aqui.'
 
-        const res = $http.send({
-          url: 'https://graph.facebook.com/v21.0/' + phoneId + '/messages',
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + token,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: telefone,
-            type: 'text',
-            text: { preview_url: false, body: texto },
-          }),
-          timeout: 20,
-        })
+          const res = $http.send({
+            url: 'https://graph.facebook.com/v21.0/' + phoneId + '/messages',
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + token,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: telefone,
+              type: 'text',
+              text: { preview_url: false, body: texto },
+            }),
+            timeout: 20,
+          })
 
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          confirmacao = 'enviada'
-          // grava no histórico da conversa, para a secretaria ver na Central
-          try {
-            const ck = telefone.length > 9 ? telefone.slice(-9) : telefone
-            let conv = null
-            const achadas = $app.findRecordsByFilter(
-              'whatsapp_conversations',
-              'team = {:t}',
-              '-created',
-              300,
-              0,
-              { t: teamId },
-            )
-            for (let i = 0; i < achadas.length; i++) {
-              const tel = (achadas[i].getString('phone_number') || '').replace(/\D/g, '')
-              const c = tel.length > 9 ? tel.slice(-9) : tel
-              if (c && c === ck) {
-                conv = achadas[i]
-                break
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            confirmacao = 'enviada'
+            // grava no histórico da conversa, para a secretaria ver na Central
+            try {
+              const ck = telefone.length > 9 ? telefone.slice(-9) : telefone
+              let conv = null
+              const achadas = $app.findRecordsByFilter(
+                'whatsapp_conversations',
+                'team = {:t}',
+                '-created',
+                300,
+                0,
+                { t: teamId },
+              )
+              for (let i = 0; i < achadas.length; i++) {
+                const tel = (achadas[i].getString('phone_number') || '').replace(/\D/g, '')
+                const c = tel.length > 9 ? tel.slice(-9) : tel
+                if (c && c === ck) {
+                  conv = achadas[i]
+                  break
+                }
               }
-            }
-            if (!conv) {
-              const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
-              conv = new Record(convCol)
-              conv.set('team', teamId)
-              conv.set('phone_number', '+' + telefone)
-              conv.set('family_name', 'Contato +' + telefone)
-              // O select `status` só aceita bot_active / human_takeover /
-              // closed / waiting_family. Aqui estava 'bot', que NÃO existe:
-              // o save estourava "Invalid value bot" e o histórico da
-              // confirmação nunca era gravado — a visita ficava no funil, mas
-              // a Central de Conversas não mostrava que a família foi avisada.
-              conv.set('status', 'bot_active')
-            }
-            // ---------------------------------------------------------------
-            // LEITURA CORRETA DO HISTÓRICO (corrigido 17/11/2026)
-            //
-            // O campo json chega como BYTES. `JSON.parse(JSON.stringify(raw))`
-            // com bytes devolve array de NÚMEROS; gravar isso inflava a
-            // conversa a cada confirmação de visita, enchendo a tela de
-            // bolhas vazias com tique.
-            // ---------------------------------------------------------------
-            const decodificarBytesUtf8 = (h) => {
-              let s = ''
-              for (let i = 0; i < h.length; i++) {
-                const b = h[i]
-                if (b < 0x80) s += String.fromCharCode(b)
-                else if (b >= 0xc0 && b < 0xe0 && i + 1 < h.length) {
-                  s += String.fromCharCode(((b & 0x1f) << 6) | (h[i + 1] & 0x3f))
-                  i += 1
-                } else if (b >= 0xe0 && b < 0xf0 && i + 2 < h.length) {
-                  s += String.fromCharCode(
-                    ((b & 0x0f) << 12) | ((h[i + 1] & 0x3f) << 6) | (h[i + 2] & 0x3f),
-                  )
-                  i += 2
-                } else if (b >= 0xf0 && i + 3 < h.length) {
-                  const cp =
-                    ((b & 0x07) << 18) |
-                    ((h[i + 1] & 0x3f) << 12) |
-                    ((h[i + 2] & 0x3f) << 6) |
-                    (h[i + 3] & 0x3f)
-                  const c2 = cp - 0x10000
-                  s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
-                  i += 3
-                } else i += 1
+              if (!conv) {
+                const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
+                conv = new Record(convCol)
+                conv.set('team', teamId)
+                conv.set('phone_number', '+' + telefone)
+                conv.set('family_name', 'Contato +' + telefone)
+                // O select `status` só aceita bot_active / human_takeover /
+                // closed / waiting_family. Aqui estava 'bot', que NÃO existe:
+                // o save estourava "Invalid value bot" e o histórico da
+                // confirmação nunca era gravado — a visita ficava no funil, mas
+                // a Central de Conversas não mostrava que a família foi avisada.
+                conv.set('status', 'bot_active')
               }
-              return s
-            }
-            const lerHistorico = (bruto) => {
-              const saida = []
-              const absorver = (valor) => {
-                if (valor === null || valor === undefined) return
-                if (typeof valor === 'string') {
-                  try {
-                    absorver(JSON.parse(valor))
-                  } catch (_) {}
-                  return
+              // ---------------------------------------------------------------
+              // LEITURA CORRETA DO HISTÓRICO (corrigido 17/11/2026)
+              //
+              // O campo json chega como BYTES. `JSON.parse(JSON.stringify(raw))`
+              // com bytes devolve array de NÚMEROS; gravar isso inflava a
+              // conversa a cada confirmação de visita, enchendo a tela de
+              // bolhas vazias com tique.
+              // ---------------------------------------------------------------
+              const decodificarBytesUtf8 = (h) => {
+                let s = ''
+                for (let i = 0; i < h.length; i++) {
+                  const b = h[i]
+                  if (b < 0x80) s += String.fromCharCode(b)
+                  else if (b >= 0xc0 && b < 0xe0 && i + 1 < h.length) {
+                    s += String.fromCharCode(((b & 0x1f) << 6) | (h[i + 1] & 0x3f))
+                    i += 1
+                  } else if (b >= 0xe0 && b < 0xf0 && i + 2 < h.length) {
+                    s += String.fromCharCode(
+                      ((b & 0x0f) << 12) | ((h[i + 1] & 0x3f) << 6) | (h[i + 2] & 0x3f),
+                    )
+                    i += 2
+                  } else if (b >= 0xf0 && i + 3 < h.length) {
+                    const cp =
+                      ((b & 0x07) << 18) |
+                      ((h[i + 1] & 0x3f) << 12) |
+                      ((h[i + 2] & 0x3f) << 6) |
+                      (h[i + 3] & 0x3f)
+                    const c2 = cp - 0x10000
+                    s += String.fromCharCode(0xd800 + (c2 >> 10), 0xdc00 + (c2 & 0x3ff))
+                    i += 3
+                  } else i += 1
                 }
-                if (!Array.isArray(valor)) {
-                  if (typeof valor === 'object' && (valor.text || valor.sender)) saida.push(valor)
-                  return
-                }
-                let bloco = []
-                const despejar = () => {
-                  if (!bloco.length) return
-                  const copia = bloco
-                  bloco = []
-                  try {
-                    absorver(JSON.parse(decodificarBytesUtf8(copia)))
-                  } catch (_) {}
-                }
-                for (let i = 0; i < valor.length; i++) {
-                  const item = valor[i]
-                  if (typeof item === 'number') {
-                    bloco.push(item)
-                    continue
+                return s
+              }
+              const lerHistorico = (bruto) => {
+                const saida = []
+                const absorver = (valor) => {
+                  if (valor === null || valor === undefined) return
+                  if (typeof valor === 'string') {
+                    try {
+                      absorver(JSON.parse(valor))
+                    } catch (_) {}
+                    return
+                  }
+                  if (!Array.isArray(valor)) {
+                    if (typeof valor === 'object' && (valor.text || valor.sender)) saida.push(valor)
+                    return
+                  }
+                  let bloco = []
+                  const despejar = () => {
+                    if (!bloco.length) return
+                    const copia = bloco
+                    bloco = []
+                    try {
+                      absorver(JSON.parse(decodificarBytesUtf8(copia)))
+                    } catch (_) {}
+                  }
+                  for (let i = 0; i < valor.length; i++) {
+                    const item = valor[i]
+                    if (typeof item === 'number') {
+                      bloco.push(item)
+                      continue
+                    }
+                    despejar()
+                    if (item && typeof item === 'object' && !Array.isArray(item)) saida.push(item)
+                    else if (typeof item === 'string') {
+                      try {
+                        absorver(JSON.parse(item))
+                      } catch (_) {}
+                    } else if (Array.isArray(item)) absorver(item)
                   }
                   despejar()
-                  if (item && typeof item === 'object' && !Array.isArray(item)) saida.push(item)
-                  else if (typeof item === 'string') {
-                    try {
-                      absorver(JSON.parse(item))
-                    } catch (_) {}
-                  } else if (Array.isArray(item)) absorver(item)
                 }
-                despejar()
-              }
-              absorver(bruto)
+                absorver(bruto)
 
-              const limpo = []
-              for (let i = 0; i < saida.length; i++) {
-                const m = saida[i]
-                if (!m || typeof m !== 'object') continue
-                const txt = ('' + (m.text || '')).trim()
-                if (!txt) continue
-                const quem = m.sender === 'family' || m.sender === 'bot' ? m.sender : 'human'
-                const anterior = limpo.length ? limpo[limpo.length - 1] : null
-                if (anterior && anterior.text === txt && anterior.sender === quem) continue
-                limpo.push({ sender: quem, text: txt, timestamp: m.timestamp || '' })
+                const limpo = []
+                for (let i = 0; i < saida.length; i++) {
+                  const m = saida[i]
+                  if (!m || typeof m !== 'object') continue
+                  const txt = ('' + (m.text || '')).trim()
+                  if (!txt) continue
+                  const quem = m.sender === 'family' || m.sender === 'bot' ? m.sender : 'human'
+                  const anterior = limpo.length ? limpo[limpo.length - 1] : null
+                  if (anterior && anterior.text === txt && anterior.sender === quem) continue
+                  limpo.push({ sender: quem, text: txt, timestamp: m.timestamp || '' })
+                }
+                return limpo
               }
-              return limpo
+
+              const hist = lerHistorico(conv.get('messages_history'))
+              const agoraHist = new Date().toISOString()
+              hist.push({ sender: 'bot', text: texto, timestamp: agoraHist })
+              const cortadoHist = hist.length > 60 ? hist.slice(hist.length - 60) : hist
+              conv.set('last_message', texto)
+              conv.set('last_message_at', agoraHist)
+              conv.set('message_count', cortadoHist.length)
+              // Array de objetos: formato correto do campo json.
+              conv.set('messages_history', cortadoHist)
+              try {
+                conv.set('deal', deal.id)
+              } catch (_) {}
+              $app.save(conv)
+            } catch (errHist) {
+              console.log('agendar-visita: histórico falhou: ' + errHist.message)
             }
-
-            const hist = lerHistorico(conv.get('messages_history'))
-            const agoraHist = new Date().toISOString()
-            hist.push({ sender: 'bot', text: texto, timestamp: agoraHist })
-            const cortadoHist = hist.length > 60 ? hist.slice(hist.length - 60) : hist
-            conv.set('last_message', texto)
-            conv.set('last_message_at', agoraHist)
-            conv.set('message_count', cortadoHist.length)
-            // Array de objetos: formato correto do campo json.
-            conv.set('messages_history', cortadoHist)
-            try {
-              conv.set('deal', deal.id)
-            } catch (_) {}
-            $app.save(conv)
-          } catch (errHist) {
-            console.log('agendar-visita: histórico falhou: ' + errHist.message)
+          } else {
+            const j = res.json || {}
+            const motivo = (j.error && j.error.message) || 'falha na Meta'
+            confirmacao = 'falhou: ' + motivo
           }
-        } else {
-          const j = res.json || {}
-          const motivo = (j.error && j.error.message) || 'falha na Meta'
-          confirmacao = 'falhou: ' + motivo
         }
+      } catch (errMsg) {
+        confirmacao = 'falhou: ' + errMsg.message
       }
-    } catch (errMsg) {
-      confirmacao = 'falhou: ' + errMsg.message
     }
 
     // ------------------------------------- avisa a equipe dentro do CRM

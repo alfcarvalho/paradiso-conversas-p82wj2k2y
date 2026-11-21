@@ -445,6 +445,29 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           continue
         }
 
+        // ---------------------------------------------------------------
+        // DEFESA EM PROFUNDIDADE — pausa global de automações (0073)
+        //
+        // Com teams.automations_enabled=false o webhook NÃO chama o motor do
+        // bot: a mensagem recebida é apenas REGISTRADA na conversa (mesmo
+        // caminho de registro de reação/tipo desconhecido), sem resposta
+        // automática. O motor já tem o freio próprio
+        // (whatsapp_simulate_incoming.js); este é o segundo nível. Fail-closed
+        // no motor: sem registro do time, nada sai.
+        // ---------------------------------------------------------------
+        let automacoesPausada = false
+        try {
+          const tPausa = $app.findRecordById('teams', teamId)
+          automacoesPausada = tPausa.getBool('automations_enabled') !== true
+        } catch (_) {}
+        if (automacoesPausada) {
+          console.log(
+            'Webhook WhatsApp: automações suspensas (automations_enabled=false) no time ' +
+              teamId +
+              ' — mensagem apenas registrada, sem resposta automática.',
+          )
+        }
+
         const profileMap = {}
         for (let k = 0; k < contacts.length; k++) {
           const ct = contacts[k]
@@ -796,7 +819,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           // REAÇÃO / TIPO DESCONHECIDO: só registro, sem resposta automática.
           // Grava a etiqueta no histórico da conversa e segue para a próxima
           // mensagem, sem chamar o motor do bot.
-          if (naoEnviarAoBot) {
+          if (naoEnviarAoBot || automacoesPausada) {
             try {
               const telReg = toE164(base)
               let convReg = null

@@ -128,7 +128,26 @@ routerAdd(
       const temTelefone = Boolean(recipientContact.replace(/\D/g, ''))
       const canalWhats = channel === 'whatsapp'
 
-      if (canalWhats && temTelefone) {
+      // PAUSA GLOBAL DE AUTOMAÇÕES (0073): mesmo sendo disparo manual do botão
+      // "Testar", com automations_enabled=false NADA sai pela Meta — o teste
+      // fica `status: 'simulado'` com o motivo registrado. Fail-closed: time
+      // inexistente/flag não carregada também não envia.
+      let automacoesLigadas = false
+      try {
+        automacoesLigadas =
+          $app.findRecordById('teams', teamId).getBool('automations_enabled') === true
+      } catch (_) {
+        automacoesLigadas = false
+      }
+      if (!automacoesLigadas) {
+        status = 'simulado'
+        statusDetalhe =
+          'Automações suspensas (automations_enabled=false): nenhuma mensagem foi enviada à Meta.'
+        console.log(
+          'automations_test_trigger: teste em modo simulado — automations_enabled=false no time ' +
+            teamId,
+        )
+      } else if (canalWhats && temTelefone) {
         let token = ''
         let phoneNumberId = ''
         try {

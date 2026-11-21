@@ -414,6 +414,30 @@ routerAdd('POST', '/backend/v1/campaigns/start', (e) => {
     }
     // No modo simulação não precisa de credencial: o objetivo é só mostrar
     // quantos contatos seriam atingidos antes de qualquer envio real.
+    // PAUSA GLOBAL DE AUTOMAÇÕES (0073): com automations_enabled=false no time,
+    // campanha NÃO dispara — nem real, nem modo dry-run "de verdade". dry_run
+    // (simulação de contagem) continua permitida: não chama a Meta.
+    if (!dryRun) {
+      let automacoesLigadas = false
+      try {
+        automacoesLigadas =
+          $app.findRecordById('teams', teamId).getBool('automations_enabled') === true
+      } catch (_) {
+        automacoesLigadas = false
+      }
+      if (!automacoesLigadas) {
+        console.log(
+          'campaigns/start bloqueado — automations_enabled=false (pausa global) no time ' + teamId,
+        )
+        return e.json(403, {
+          success: false,
+          code: 'AUTOMATIONS_PAUSED',
+          error:
+            'Automações suspensas (automations_enabled=false): nenhuma campanha foi disparada.',
+        })
+      }
+    }
+
     if (dryRun) {
       // segue para montar os destinatários
     } else if (!token || !phoneNumberId) {
@@ -859,6 +883,26 @@ routerAdd('POST', '/backend/v1/campaigns/test', (e) => {
 
     let tel = phone
     if (tel.length === 10 || tel.length === 11) tel = '55' + tel
+
+    // PAUSA GLOBAL DE AUTOMAÇÕES (0073): com automations_enabled=false no time,
+    // o teste de template NÃO sai pela Meta. Fail-closed.
+    let automacoesLigadasTeste = false
+    try {
+      automacoesLigadasTeste =
+        $app.findRecordById('teams', teamId).getBool('automations_enabled') === true
+    } catch (_) {
+      automacoesLigadasTeste = false
+    }
+    if (!automacoesLigadasTeste) {
+      console.log(
+        'campaigns/test bloqueado — automations_enabled=false (pausa global) no time ' + teamId,
+      )
+      return e.json(403, {
+        success: false,
+        code: 'AUTOMATIONS_PAUSED',
+        error: 'Automações suspensas (automations_enabled=false): nenhuma mensagem foi enviada.',
+      })
+    }
 
     const componentes = []
     let vals = []
