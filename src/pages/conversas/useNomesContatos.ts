@@ -14,7 +14,8 @@
 // final do número — sem segundo fetch.
 
 import { useEffect, useState } from 'react'
-import { pb } from '@/lib/pocketbase/client'
+// client.ts exporta o PocketBase como DEFAULT (padrão dos serviços do projeto).
+import pb from '@/lib/pocketbase/client'
 import { dealService } from '@/services/crm'
 import type { Deal } from '@/types/crm'
 import type { WhatsAppConversa } from './conversasUtils'

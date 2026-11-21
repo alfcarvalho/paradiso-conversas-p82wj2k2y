@@ -17,6 +17,7 @@ type TagsDe = (
 
 interface PainelContatoProps {
   conversa: WhatsAppConversa
+  teamId?: string
   tagsDe?: TagsDe
   /** Chamado após o nome canônico mudar — recarrega nomes da lista/janela. */
   onNomeAlterado?: () => Promise<void> | void
@@ -28,15 +29,17 @@ interface PainelContatoProps {
  * `contacts.canonical_name`. Como o inbox resolve nomes por `contacts` no
  * carregamento, o nome persiste após F5.
  */
-export function PainelContato({ conversa, tagsDe, onNomeAlterado }: PainelContatoProps) {
+export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: PainelContatoProps) {
   const [editando, setEditando] = useState(false)
   const [valor, setValor] = useState('')
   const [salvando, setSalvando] = useState(false)
   const { toast } = useToast()
 
-  // Nome canônico (contacts) tem prioridade sobre o que hoje é exibido; sem
-  // contato casado, cai no nome atual da conversa.
-  const nomeAtual = conversa.canonical_name?.trim() || nomeDaConversa(conversa)
+  // Nome canônico (contacts): chega já enriquecido na conversa como
+  // `contato_nome` (casamento por telefone feito pelo useNomesContatos do pai)
+  // e é o primeiro fallback de nomeDaConversa. Sem contato casado, cai no que
+  // a conversa traz hoje (display_name/family_name/profile_name).
+  const nomeAtual = (conversa.contato_nome || '').trim() || nomeDaConversa(conversa)
 
   useEffect(() => {
     setEditando(false)
@@ -55,11 +58,13 @@ export function PainelContato({ conversa, tagsDe, onNomeAlterado }: PainelContat
     setSalvando(true)
     try {
       const chave = chaveContato(conversa.phone_number || '')
-      if (chave) {
-        // Contato existente por telefone (findRecordsByFilter + length —
-        // padrão do projeto; findFirstRecordByData é não-confiável aqui).
+      if (chave && teamId) {
+        // Contato existente por telefone: getFullList do time + casamento pelos
+        // últimos 8 dígitos do phones (o campo é json de strings — a API não
+        // consulta dentro do array no filtro). O filtro `team` no servidor
+        // evita baixar contatos de outra escola.
         const porTelefone = await pb.collection('contacts').getFullList({
-          filter: `team = "${conversa.team}"`,
+          filter: `team = "${teamId}"`,
           sort: '-created',
           batch: 500,
         })
@@ -71,7 +76,7 @@ export function PainelContato({ conversa, tagsDe, onNomeAlterado }: PainelContat
           await pb.collection('contacts').update(existente.id, { canonical_name: novo })
         } else {
           await pb.collection('contacts').create({
-            team: conversa.team,
+            team: teamId,
             canonical_name: novo,
             phones: [chave],
             origin: 'whatsapp',
@@ -165,7 +170,7 @@ export function PainelContato({ conversa, tagsDe, onNomeAlterado }: PainelContat
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {tags.map((t) => (
-            <ChipTag key={t.id || t.nome} tag={t} />
+            <ChipTag key={t.nome} tag={t} />
           ))}
         </div>
       )}

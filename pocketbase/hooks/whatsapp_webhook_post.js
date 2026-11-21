@@ -690,6 +690,19 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               : ''
           const profileName = profileMap[fromRaw] || profileMap[base] || perfilFallback
 
+          // CONTATO CANÔNICO: toda mensagem recebida garante o contato na base
+          // `contacts` — cobre o ramo de REGISTRO e o ramo do MOTOR do bot
+          // (ambos seguem abaixo deste ponto). Try/catch próprio: o webhook é
+          // crítico — falha na criação do contato JAMAIS quebra o processamento
+          // da mensagem (o motor/registro seguem normalmente sem o contato).
+          try {
+            garantirContato(base, profileName)
+          } catch (errContato) {
+            console.log(
+              'Webhook WhatsApp: garantirContato falhou (' + base + '): ' + errContato.message,
+            )
+          }
+
           // -------------------------------------------------------------
           // Anúncio de origem (Click-to-WhatsApp)
           //

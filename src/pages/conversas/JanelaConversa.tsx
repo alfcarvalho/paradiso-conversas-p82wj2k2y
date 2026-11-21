@@ -273,7 +273,12 @@ export function JanelaConversa({
 
       {painelAberto && (
         <div className="max-h-64 shrink-0 overflow-y-auto border-b border-slate-200 bg-slate-50">
-          <PainelContato conversa={conversa} tagsDe={tagsDe} onNomeAlterado={onNomeAlterado} />
+          <PainelContato
+            conversa={conversa}
+            teamId={teamId}
+            tagsDe={tagsDe}
+            onNomeAlterado={onNomeAlterado}
+          />
         </div>
       )}
 
