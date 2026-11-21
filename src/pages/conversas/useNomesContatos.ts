@@ -26,7 +26,14 @@ export function chaveContato(telefone: string): string {
   return d.length >= 8 ? d.slice(-8) : d
 }
 
-/** json do PocketBase pode chegar como BYTES (array de números): decodifica. */
+/**
+ * json do PocketBase chega de duas formas:
+ * - no BACKEND (JSVM): bytes UTF-8 (array de NÚMEROS) → decodificar e parsear;
+ * - no FRONTEND (SDK do navegador): já parseado (array de strings/objetos) →
+ *   devolver direto. Tratar array de strings como bytes faz o TextDecoder
+ *   lançar (ou corromper), o catch devolve null e o Map de nomes fica vazio —
+ *   todo o inbox caía no fallback de nomes por causa disso.
+ */
 function lerJson<T>(valor: unknown): T | null {
   if (valor === null || valor === undefined) return null
   if (typeof valor === 'string') {
@@ -36,9 +43,19 @@ function lerJson<T>(valor: unknown): T | null {
       return null
     }
   }
-  if (valor instanceof Uint8Array || Array.isArray(valor)) {
+  if (valor instanceof Uint8Array) {
     try {
-      return JSON.parse(new TextDecoder('utf-8').decode(valor as Uint8Array)) as T
+      return JSON.parse(new TextDecoder('utf-8').decode(valor)) as T
+    } catch {
+      return null
+    }
+  }
+  if (Array.isArray(valor)) {
+    // array de números (não vazio) = bytes UTF-8 do backend; senão, já é o JSON
+    const soBytes = valor.length > 0 && valor.every((n) => typeof n === 'number')
+    if (!soBytes) return valor as T
+    try {
+      return JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(valor as number[]))) as T
     } catch {
       return null
     }
@@ -112,18 +129,32 @@ export function useNomesContatos(teamId?: string): {
       })
       .then((itens) => {
         const mapa = new Map<string, string>()
+        let telefonesLidos = 0
         for (const c of itens) {
           const nome = nomeUtil(c.canonical_name || '')
           if (!nome) continue
           const phones = lerJson<string[]>(c.phones) || []
           for (const tel of phones) {
+            telefonesLidos++
             const chave = chaveContato(tel)
             if (chave && !mapa.has(chave)) mapa.set(chave, nome)
           }
         }
+        // Guarda de sanidade: Map vazio COM registros na base nunca é normal —
+        // sinaliza (não falha em silêncio de novo).
+        if (mapa.size === 0 && itens.length > 0) {
+          console.warn(
+            `[useNomesContatos] ${itens.length} contatos carregados mas 0 telefones casaram ` +
+              `(telefonesLidos=${telefonesLidos}). Verificar formato de contacts.phones:`,
+            itens.slice(0, 3).map((c) => ({ id: c.id, phones: c.phones })),
+          )
+        }
         return mapa
       })
-      .catch(() => new Map<string, string>())
+      .catch((erro) => {
+        console.warn('[useNomesContatos] falha ao carregar contacts:', erro)
+        return new Map<string, string>()
+      })
 
     Promise.all([promessaDeals, promessaContatos]).then(([listaDeals, mapaContatos]) => {
       if (!ativo) return
