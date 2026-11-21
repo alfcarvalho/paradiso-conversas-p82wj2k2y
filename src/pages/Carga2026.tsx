@@ -55,6 +55,25 @@ type ResultadoImport = {
   erro?: string
 }
 
+/**
+ * ATENÇÃO (bug já visto): `parent_contact` é campo RELAÇÃO — filtrar
+ * `parent_contact != ''` na API do PocketBase devolve 400. Nunca filtre
+ * relação vazia assim; traga `parent_contact = null` (vazio) ou sem filtro
+ * e verifique a relação aqui no frontend (verificarPosCarga).
+ */
+const contarAlunosAno = async (ano: number): Promise<number> => {
+  try {
+    const res = await pb.collection('students').getList(1, 1, {
+      filter: `enrollment_year = ${ano}`,
+    })
+    return res.totalItems
+  } catch {
+    return -1
+  }
+}
+
+const ALUNOS_2026_RELCAMPOS = 'id,full_name,status,grade,mother_phone,father_phone'
+
 /** Sem acento, minúsculo, só letras/números — para casar nomes de aba/título. */
 const norma = (v: unknown) =>
   String(v ?? '')
@@ -194,6 +213,7 @@ export default function Carga2026() {
   const [resultado, setResultado] = useState<ResultadoImport | null>(null)
   const [errosLeitura, setErrosLeitura] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [alunosAnoTotal, setAlunosAnoTotal] = useState<number | null>(null)
 
   const podeEnviar = Boolean(teamId && linhasProntas && !loading)
 
@@ -277,6 +297,10 @@ export default function Carga2026() {
           ? `${res.alunos_criados ?? 0} alunos seriam criados`
           : `${res.alunos_criados ?? 0} criados, ${res.alunos_atualizados ?? 0} atualizados`,
       })
+      // Pós-carga: confere no banco o total real de alunos 2026 (sem filtro
+      // de relação vazio — `parent_contact != ''` dá 400; ver nota no topo).
+      const total = await contarAlunosAno(2026)
+      if (total >= 0) setAlunosAnoTotal(total)
     } catch (err) {
       toast({
         title: 'Erro na carga',
@@ -290,7 +314,7 @@ export default function Carga2026() {
 
   const resumoNaTela = useMemo(() => {
     if (!resultado) return null
-    return [
+    const linhas = [
       { label: 'Alunos 2026 criados', v: resultado.alunos_criados },
       { label: 'Alunos 2026 atualizados', v: resultado.alunos_atualizados },
       { label: 'Cancelamentos aplicados', v: resultado.cancelamentos_aplicados },
@@ -298,7 +322,14 @@ export default function Carga2026() {
       { label: 'Contatos enriquecidos', v: resultado.contatos_enriquecidos },
       { label: 'Contatos casados por telefone', v: resultado.contatos_casados_por_telefone },
     ]
-  }, [resultado])
+    if (alunosAnoTotal !== null) {
+      linhas.push({
+        label: 'Total de alunos 2026 no banco (conferido após a carga)',
+        v: alunosAnoTotal,
+      })
+    }
+    return linhas
+  }, [resultado, alunosAnoTotal])
 
   return (
     <div className="container mx-auto max-w-3xl space-y-6 p-6">

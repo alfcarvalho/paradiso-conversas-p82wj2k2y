@@ -5,6 +5,13 @@
 // requisição, vindos do navegador (a tela /carga-2026 lê o arquivo .xlsx local
 // e envia as linhas das abas "Matrícula" e "Cancelamento").
 //
+// ⚠ JSVM (goja): este arquivo é JS PURO, escrito para NÃO gerar auxiliares de
+// transpilação (__spreadValues / __spreadArrays / __assign etc.), que NÃO
+// existem na JSVM e derrubam a carga com "ReferenceError" no meio da execução.
+// Regras do arquivo: NENHUM spread de objeto/array ({...a, ...b}), NENHUMA
+// desestruturação (const [a, b] = ...), nenhum parâmetro rest. Objetos são
+// montados campo a campo com Object.assign simples.
+//
 // DECISÃO DO USUÁRIO (prescritiva): as colunas de MENOR CONFIABILIDADE são
 // IGNORADAS por completo — aba "Matrícula": "Período Integral", "Plano
 // Integral", "Valor"; aba "Cancelamento": "Plano", "Valor". O hook não lê,
@@ -46,6 +53,11 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
 
     // Só a equipe logada (ou a chave interna usada pelas telas do app) importa.
     const keyConf = (() => {
+      // Regra do projeto: segredo via $os.getenv (não $secrets.get)
+      try {
+        const v = $os.getenv('BOT_INTERNAL_KEY')
+        if (v) return v
+      } catch (_) {}
       try {
         return $secrets.get('BOT_INTERNAL_KEY') || ''
       } catch (_) {
@@ -277,22 +289,23 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
 
     // ------------------------------------------------------------------
     // Responsável: casa/cria contato (nunca sobrescreve canonical_name).
-    // Devolve [contato, 'casado'|'enriquecido'|'criado'|'nao_criado', motivo]
+    // Devolve { contato, status, motivo } — SEM desestruturação (JSVM).
     // ------------------------------------------------------------------
     const resolverContato = (nome, tel, papel) => {
-      if (!nome && !tel) return [null, 'sem_dados', '']
+      const semNada = { contato: null, status: 'sem_dados', motivo: '' }
+      if (!nome && !tel) return semNada
       const chaveNum = chaveTelefone(tel)
-      if (!nome && !chaveNum) return [null, 'sem_dados', '']
+      if (!nome && !chaveNum) return semNada
 
       let contato = null
       if (chaveNum) {
-        for (const [kc, c] of contatosPorChave) {
-          if (casaChave(kc, chaveNum)) {
+        // Map.forEach em vez de for..of com desestruturação (JSVM).
+        contatosPorChave.forEach((c, kc) => {
+          if (!contato && casaChave(kc, chaveNum)) {
             contato = c
-            contador_contatos_casados++
-            break
           }
-        }
+        })
+        if (contato) contador_contatos_casados++
       }
       if (!contato && nome) {
         contato = contatosPorNome.get(normalizarNome(nome)) || null
@@ -302,34 +315,28 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         // Enriquecer: só ADD de telefone novo + source_refs. Nome NUNCA muda.
         let mudou = false
         const phonesAtuais = lerJson(contato.get('phones')) || []
-        if (chaveNum) {
-          const jaTem = phonesAtuais.some((p) => casaChave(chaveTelefone(p), chaveNum))
-          if (!jaTem) {
-            phonesAtuais.push(('' + tel).trim())
-            contato.set('phones', phonesAtuais)
-            mudou = true
-          }
+        if (chaveNum && !phonesJaTem(phonesAtuais, chaveNum)) {
+          phonesAtuais.push(('' + tel).trim())
+          contato.set('phones', phonesAtuais)
+          mudou = true
         }
         const refs = lerJson(contato.get('source_refs')) || []
         const refTxt = 'matriculas-' + ANO
-        const jaTemRef = refs.some((r) =>
-          typeof r === 'string' ? r === refTxt : (r && r.ref) === refTxt,
-        )
-        if (!jaTemRef) {
+        if (!refsJaTem(refs, refTxt)) {
           refs.push(refTxt)
           contato.set('source_refs', refs)
           mudou = true
         }
         if (mudou && !dryRun) $app.save(contato)
         if (mudou) contador_contatos_enriquecidos++
-        return [contato, mudou ? 'enriquecido' : 'ja_casado', '']
+        return { contato: contato, status: mudou ? 'enriquecido' : 'ja_casado', motivo: '' }
       }
 
       // Não existe — criar contato novo (só se tiver nome E telefone).
       if (!nome || !tel) {
-        return [null, 'nao_criado', 'sem par nome+telefone completo']
+        return { contato: null, status: 'nao_criado', motivo: 'sem par nome+telefone completo' }
       }
-      if (dryRun) return [null, 'criaria', '']
+      if (dryRun) return { contato: null, status: 'criaria', motivo: '' }
       const novo = new Record(colContacts)
       novo.set('team', teamId)
       novo.set('canonical_name', ('' + nome).trim())
@@ -342,7 +349,22 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       const nChave = normalizarNome(nome)
       if (!contatosPorNome.has(nChave)) contatosPorNome.set(nChave, novo)
       contador_contatos_criados++
-      return [novo, 'criado', '']
+      return { contato: novo, status: 'criado', motivo: '' }
+    }
+
+    // Auxiliares HOISTED (function declaration) — usados dentro de resolverContato.
+    function phonesJaTem(phones, chaveNum) {
+      for (let i = 0; i < phones.length; i++) {
+        if (casaChave(chaveTelefone(phones[i]), chaveNum)) return true
+      }
+      return false
+    }
+    function refsJaTem(refs, refTxt) {
+      for (let i = 0; i < refs.length; i++) {
+        const r = refs[i]
+        if (typeof r === 'string' ? r === refTxt : !!(r && r.ref === refTxt)) return true
+      }
+      return false
     }
 
     // ------------------------------------------------------------------
@@ -369,12 +391,14 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         const pai = ('' + (linha.pai || '')).trim()
 
         // Contatos primeiro (o student liga neles)
-        const [contatoMae, stMae, motivoMae] = resolverContato(mae, telMae, 'mãe')
-        const [contatoPai, stPai, motivoPai] = resolverContato(pai, telPai, 'pai')
-        if (stMae === 'nao_criado' || stPai === 'nao_criado') {
+        const respMae = resolverContato(mae, telMae, 'mãe')
+        const respPai = resolverContato(pai, telPai, 'pai')
+        const contatoMae = respMae.contato
+        const contatoPai = respPai.contato
+        if (respMae.status === 'nao_criado' || respPai.status === 'nao_criado') {
           naoCasados.push({
-            nome,
-            motivo: 'responsável sem contato: ' + (motivoMae || motivoPai),
+            nome: nome,
+            motivo: 'responsável sem contato: ' + (respMae.motivo || respPai.motivo),
           })
         }
 
@@ -467,7 +491,7 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       } catch (errLinha) {
         linhasIgnoradas.push({
           linha: i + 1,
-          nome,
+          nome: nome,
           motivo: errLinha && errLinha.message ? errLinha.message : String(errLinha),
         })
       }
@@ -501,16 +525,17 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
           const telMaeC = ('' + (linha.tel_mae || '')).trim()
           const paiC = ('' + (linha.pai || '')).trim()
           const telPaiC = ('' + (linha.tel_pai || '')).trim()
-          const [contatoMaeC, , motivoMaeC] = resolverContato(maeC, telMaeC, 'mãe')
-          const [contatoPaiC, , motivoPaiC] = resolverContato(paiC, telPaiC, 'pai')
+          const respMaeC = resolverContato(maeC, telMaeC, 'mãe')
+          const respPaiC = resolverContato(paiC, telPaiC, 'pai')
+          const contatoMaeC = respMaeC.contato
           if ((!maeC || !telMaeC) && (!paiC || !telPaiC)) {
             naoCasados.push({
-              nome,
+              nome: nome,
               motivo: 'cancelamento criado sem contato de responsável (sem nome+telefone)',
             })
-          } else if (motivoMaeC === 'nao_criado' || motivoPaiC === 'nao_criado') {
+          } else if (respMaeC.status === 'nao_criado' || respPaiC.status === 'nao_criado') {
             naoCasados.push({
-              nome,
+              nome: nome,
               motivo: 'responsável do cancelamento sem par nome+telefone',
             })
           }
@@ -554,7 +579,7 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       } catch (errLinha) {
         linhasIgnoradas.push({
           linha: i + 1,
-          nome,
+          nome: nome,
           motivo: errLinha && errLinha.message ? errLinha.message : String(errLinha),
         })
       }
@@ -584,7 +609,12 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         const k = contatoId ? 'c:' + contatoId : 'n:' + normalizarNome(nomeResp)
         if (!k || k === 'n:') continue
         if (!familias.has(k))
-          familias.set(k, { temAtivo: false, temSaida: false, nomeResp, contatoId })
+          familias.set(k, {
+            temAtivo: false,
+            temSaida: false,
+            nomeResp: nomeResp,
+            contatoId: contatoId,
+          })
         const f = familias.get(k)
         const st = s.getString('status')
         if (st === STATUS_ATIVO) f.temAtivo = true
@@ -596,8 +626,8 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
       }
     }
     const exAlunoResponsaveis = []
-    for (const [k, f] of familias) {
-      if (f.temAtivo || !f.temSaida) continue
+    familias.forEach((f, k) => {
+      if (f.temAtivo || !f.temSaida) return
       let nomeExibicao = f.nomeResp
       let telefones = []
       if (f.contatoId) {
@@ -620,7 +650,7 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         responsavel: nomeExibicao || '(responsável não identificado)',
         telefone: telefones.length > 0 ? String(telefones[0]) : '',
       })
-    }
+    })
     exAlunoResponsaveis.sort((a, b) => (a.responsavel || '').localeCompare(b.responsavel || ''))
     stats.ex_aluno_familias = exAlunoResponsaveis.length
     stats.ex_aluno_responsaveis = exAlunoResponsaveis
@@ -634,9 +664,9 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
         ', cancelamentos=' +
         stats.cancelamentos_aplicados +
         ', contatos criados=' +
-        stats.contatos_criados +
+        contador_contatos_criados +
         ', enriquecidos=' +
-        stats.contatos_enriquecidos +
+        contador_contatos_enriquecidos +
         ', ex-aluno (relatório)=' +
         exAlunoResponsaveis.length +
         ', linhas ignoradas=' +
@@ -650,7 +680,24 @@ routerAdd('POST', '/backend/v1/matriculas/import-2026', (e) => {
     stats.contatos_enriquecidos = contador_contatos_enriquecidos
     stats.contatos_casados_por_telefone = contador_contatos_casados
 
-    return e.json(200, { ok: true, dry_run: dryRun, ano: ANO, ...stats })
+    // Resposta montada campo a campo — SEM spread ({...stats} viraria
+    // __spreadValues na JSVM e derrubava a carga com 500).
+    const resposta = {
+      ok: true,
+      dry_run: dryRun,
+      ano: ANO,
+      alunos_criados: stats.alunos_criados,
+      alunos_atualizados: stats.alunos_atualizados,
+      cancelamentos_aplicados: stats.cancelamentos_aplicados,
+      contatos_criados: stats.contatos_criados,
+      contatos_enriquecidos: stats.contatos_enriquecidos,
+      contatos_casados_por_telefone: stats.contatos_casados_por_telefone,
+      linhas_ignoradas: stats.linhas_ignoradas,
+      nao_casados: stats.nao_casados,
+      ex_aluno_familias: stats.ex_aluno_familias,
+      ex_aluno_responsaveis: stats.ex_aluno_responsaveis,
+    }
+    return e.json(200, resposta)
   } catch (err) {
     console.log('import-2026: ERRO: ' + (err && err.message ? err.message : err))
     return e.json(500, { ok: false, erro: err && err.message ? err.message : String(err) })
