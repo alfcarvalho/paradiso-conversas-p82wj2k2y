@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import Layout from '@/components/Layout'
+import { EmManutencao } from '@/pages/EmManutencao'
 import Login from '@/pages/Login'
 import Dashboard from '@/pages/Dashboard'
 import Pipeline from '@/pages/Pipeline'
@@ -73,7 +74,7 @@ function AreaGuard({
   if (!permitido) {
     // Manda para a área que o perfil realmente usa
     if (canViewConversations) return <Navigate to="/conversas" replace />
-    if (canViewCRM) return <Navigate to="/pipeline" replace />
+    if (canViewCRM) return <Navigate to="/agenda-visitas" replace />
     if (canViewDirection) return <Navigate to="/dashboard" replace />
     return <Navigate to="/entrar" replace />
   }
@@ -81,21 +82,8 @@ function AreaGuard({
   return <>{children}</>
 }
 
-/**
- * Raiz "/": manda cada perfil para a primeira área que ele realmente usa.
- * Sem isso, um Atendente cairia em /dashboard e veria a guarda de Direção.
- */
-function HomeRedirect() {
-  const { canViewConversations, canViewCRM, canViewDirection, canViewMarketing } = useAuth()
-
-  // Direção cai na seção com abas (números, relatórios e fundadoras), não no
-  // painel sozinho — é o mesmo lugar, com tudo à mão.
-  if (canViewDirection) return <Navigate to="/visao-geral" replace />
-  if (canViewConversations) return <Navigate to="/conversas" replace />
-  if (canViewCRM) return <Navigate to="/pipeline" replace />
-  if (canViewMarketing) return <Navigate to="/marketing" replace />
-  return <Navigate to="/entrar" replace />
-}
+// Raiz "/": a comunicação é a função principal do sistema — todo mundo cai
+// direto em /conversas (decisão 21/11/2026; antes /painel).
 
 function ProtectedRoute({
   children,
@@ -178,9 +166,15 @@ export function App() {
               }
             >
               {/* Cada rota é protegida pela área a que pertence. */}
-              <Route path="/" element={<HomeRedirect />} />
-              <Route path="/painel" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/negocios" element={<Navigate to="/familias" replace />} />
+              <Route path="/" element={<Navigate to="/conversas" replace />} />
+              {/* CRM FECHADO (reversível — nada apagado): painel, funil,
+                  negócios e follow-ups mostram "Em manutenção". O código das
+                  telas continua no projeto; para reabrir, basta voltar os
+                  elementos originais aqui. */}
+              <Route path="/painel" element={<EmManutencao titulo="Painel" />} />
+              <Route path="/pipeline" element={<EmManutencao titulo="Funil de matrículas" />} />
+              <Route path="/negocios" element={<EmManutencao titulo="Negócios" />} />
+              <Route path="/followups" element={<EmManutencao titulo="Follow-ups" />} />
 
               {/* ---- CONVERSAS ---- */}
               <Route
@@ -200,14 +194,6 @@ export function App() {
                 }
               />
               <Route
-                path="/followups"
-                element={
-                  <AreaGuard area="conversas">
-                    <Followups />
-                  </AreaGuard>
-                }
-              />
-              <Route
                 path="/templates"
                 element={
                   <AreaGuard area="conversas">
@@ -217,14 +203,6 @@ export function App() {
               />
 
               {/* ---- CRM E FUNIL ---- */}
-              <Route
-                path="/pipeline"
-                element={
-                  <AreaGuard area="crm">
-                    <Pipeline />
-                  </AreaGuard>
-                }
-              />
               <Route
                 path="/familias"
                 element={
