@@ -129,6 +129,10 @@ export interface Deal extends RecordModel {
   tags?: string[]
   wallet?: string
 
+  // Resultado do funil (deals.outcome): em_andamento | ganho | perdido.
+  // "ganho" = família matriculada — usada pelo casamento de tags automáticas.
+  outcome?: 'em_andamento' | 'ganho' | 'perdido'
+
   expand?: {
     stage?: PipelineStage
     owner?: User
