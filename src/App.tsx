@@ -32,6 +32,7 @@ import Campaigns from '@/pages/Campaigns'
 import Marketing from '@/pages/Marketing'
 import Contacts from '@/pages/Contacts'
 import { ContatosRevisao } from '@/pages/ContatosRevisao'
+import Carga2026 from '@/pages/Carga2026'
 import PreMatricula from '@/pages/PreMatricula'
 import AgendarVisita from '@/pages/AgendarVisita'
 import AgendaVisitas from '@/pages/AgendaVisitas'
@@ -200,6 +201,15 @@ export function App() {
                 element={
                   <AreaGuard area="direcao">
                     <ContatosRevisao />
+                  </AreaGuard>
+                }
+              />
+              {/* Carga 2026 — execução única, área da direção. */}
+              <Route
+                path="/carga-2026"
+                element={
+                  <AreaGuard area="direcao">
+                    <Carga2026 />
                   </AreaGuard>
                 }
               />
