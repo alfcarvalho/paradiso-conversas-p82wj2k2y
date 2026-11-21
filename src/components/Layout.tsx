@@ -2,38 +2,17 @@ import React, { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
-  LayoutDashboard,
-  Kanban,
   Users2,
-  CalendarCheck2,
-  CalendarDays,
-  CalendarOff,
   Users,
-  Settings as SettingsIcon,
   MessageSquare,
-  GraduationCap,
-  FileCheck2,
-  HeartHandshake,
   BarChart3,
-  BookOpen,
-  Zap,
-  Crown,
-  Cake,
-  Tags,
-  Wallet as WalletIcon,
   MessageSquareText,
-  Filter as FilterIcon,
-  Send,
-  Megaphone,
-  Upload,
   LogOut,
   Bell,
   Menu,
   ChevronDown,
   Building2,
   Plus,
-  Briefcase,
-  Sliders,
   ChevronRight,
   Bot,
 } from 'lucide-react'
@@ -81,16 +60,10 @@ export const Layout: React.FC = () => {
     userTeams,
     switchTeam,
     logout,
-    pendingFollowupCount,
     role,
-    canViewAssignedWhatsApp,
     canManageSettingsAndTeam,
-    canManageKnowledgeBase,
     canConfigureAutomations,
-    canEditPipeline,
     canViewConversations,
-    canViewCRM,
-    canViewMarketing,
     canViewDirection,
   } = useAuth()
   const navigate = useNavigate()
@@ -250,6 +223,9 @@ export const Layout: React.FC = () => {
     }
   }
 
+  // CRM em manutenção: as telas antigas continuam acessíveis por URL
+  // (mostram "Em manutenção"), mas o menu não as lista mais. Sem contagem
+  // de follow-ups no menu; a lista de pendências segue na tela /followups.
   const roleKey = (role || 'member') as UserRole
   const roleBadge = ROLE_INFO[roleKey] || ROLE_INFO.member
 
@@ -260,57 +236,23 @@ export const Layout: React.FC = () => {
       to: '/conversas',
       label: 'Conversas',
       icon: MessageSquare,
-      badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
       visible: canViewConversations,
       description: 'Atendimento no WhatsApp com as famílias',
-    },
-    {
-      to: '/pipeline',
-      label: 'Funil de vendas',
-      icon: Kanban,
-      visible: canViewCRM,
-      description: 'Etapas da matrícula, do primeiro contato ao fechamento',
-    },
-    {
-      // Aponta para a seção com abas (números, relatórios e famílias
-      // fundadoras), e não só para o painel de números. Assim o clique no rail
-      // abre o assunto inteiro.
-      to: '/visao-geral',
-      label: 'Visão geral',
-      icon: LayoutDashboard,
-      visible: canViewDirection,
-      description: 'Números, relatórios e famílias fundadoras',
     },
   ]
 
   // 2. Grupos de MENUS SUSPENSOS (Estilo RD Conversas: ícone no rail -> painel flutuante navy)
-  // - Pessoas: Alunos, Famílias Fundadoras, Aniversários
-  // - Captação: Pipeline, Negócios, Importação
-  // - WhatsApp: Central WhatsApp, Automações
-  // - Gestão: Painel, Relatórios, Rematrícula, Fidelização, Base de Conhecimento
-  // - Configuração: Equipe, Configurações (só admin)
-  // ---------------------------------------------------------------------
-  // 4 ÁREAS DO SISTEMA — a navegação inteira cabe aqui.
-  // Antes eram 5 grupos com 21 itens; agora são 4 grupos com o essencial,
-  // e cada perfil vê só o que precisa.
+  // - Conversas: Contatos, Mensagens prontas
+  // - Direção: Atendimento automático, Equipe e configurações
   // ---------------------------------------------------------------------
   // ---------------------------------------------------------------------
-  // NAVEGAÇÃO — 4 áreas, no máximo 3 itens cada (pedido do Alfredo, 18/11)
-  //
-  // ANTES: 24 destinos. "Direção" sozinha tinha 8 itens e o painel flutuante
-  // cortava a lista no meio — ele não conseguia ver até o fim.
-  //
-  // AGORA: cada área tem no máximo 3 itens. As telas que são "o mesmo assunto"
-  // viraram ABAS dentro de uma seção (ver src/pages/VisaoGeral.tsx,
-  // Captacao.tsx, FamiliasAlunos.tsx, AtendimentoAutomatico.tsx e
-  // MinhaEquipe.tsx). Nada foi apagado: as rotas antigas continuam valendo.
-  //
-  // O que ficou de fora do menu e por quê:
-  //   • /pipeline  → já está no rail, com 1 clique (trabalho diário)
-  //   • /dashboard → já está no rail, com 1 clique
-  //   • abas internas (alunos, etiquetas, carteiras, relatórios, fundadoras,
-  //     agentes, automações, base de conhecimento, equipe) → abertas pelas
-  //     abas da seção a que pertencem
+  // NAVEGAÇÃO — REESTRUTURAÇÃO (21/11/2026): comunicação é a função
+  // principal, CRM é secundário. Os grupos de CRM saíram do menu
+  // ("Famílias e alunos", "Captação", "Visão geral" e "Retornos
+  // pendentes"); as ROTAS continuam valendo — digitá-las mostra a página
+  // "Em manutenção" (App.tsx). O menu fica com o essencial:
+  // Conversas (rail), grupo Conversas (Contatos, Mensagens prontas) e
+  // grupo Direção (Atendimento automático, Equipe e configurações).
   // ---------------------------------------------------------------------
   const navGroups: NavGroupConfig[] = [
     // ---------------- CONVERSAS ----------------
@@ -331,64 +273,11 @@ export const Layout: React.FC = () => {
           description: 'Toda a base da escola — buscar e iniciar conversa',
         },
         {
-          to: '/followups',
-          label: 'Retornos pendentes',
-          icon: CalendarCheck2,
-          badge: pendingFollowupCount > 0 ? pendingFollowupCount : null,
-          visible: canViewConversations,
-          description: 'Quem ficou de responder e ainda não respondeu',
-        },
-        {
           to: '/templates',
           label: 'Mensagens prontas',
           icon: MessageSquareText,
           visible: canViewConversations,
           description: 'Textos aprovados para enviar às famílias',
-        },
-      ],
-    },
-
-    // ---------------- FAMÍLIAS E ALUNOS (cadastro) ----------------
-    {
-      id: 'cadastro',
-      label: 'Famílias e alunos',
-      icon: Briefcase,
-      visible: canViewCRM,
-      items: [
-        {
-          to: '/cadastro?aba=familias',
-          label: 'Famílias e alunos',
-          icon: Users2,
-          visible: canViewCRM,
-          description: 'Cadastro: famílias, alunos, rematrícula, etiquetas',
-        },
-        {
-          to: '/agenda-visitas',
-          label: 'Agenda de visitas',
-          icon: CalendarDays,
-          // Pedido do Alfredo (14/11): "todos podem acessar os horários de
-          // agendamento das visitas". Antes era canViewCRM, e o financeiro
-          // também vê CRM — mas o atendente (member) ficava de fora, e é ele
-          // quem mais precisa saber se o horário está livre.
-          visible: true,
-          description: 'Horários e bloqueios que a família vê no link',
-        },
-      ],
-    },
-
-    // ---------------- CAPTAÇÃO (marketing) ----------------
-    {
-      id: 'captacao',
-      label: 'Captação',
-      icon: Megaphone,
-      visible: canViewMarketing,
-      items: [
-        {
-          to: '/captacao?aba=acoes',
-          label: 'Captação',
-          icon: Megaphone,
-          visible: canViewMarketing,
-          description: 'Ações, públicos, campanhas, indicações e aniversários',
         },
       ],
     },

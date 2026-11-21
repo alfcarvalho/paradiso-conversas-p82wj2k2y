@@ -1,18 +1,20 @@
-// Casamento conversa ↔ contato do CRM pelo telefone, em tempo de leitura.
+// Casamento conversa ↔ contato pelo telefone, em tempo de leitura.
 //
-// O banco de contatos do CRM (deals) tem nomes completos de vários contatos,
-// mas o inbox mostrava só o display_name do WhatsApp (perfil, às vezes só um
-// apelido). Aqui cada conversa é casada com o deal do mesmo telefone —
-// comparando os ÚLTIMOS 8 dígitos (tolera +55, máscara e números sem o nono
-// dígito). O nome da base passa a ser o título da conversa; o display_name
-// segue como fallback. NADA é gravado no banco: é enriquecimento só de exibição.
+// A base canônica é a coleção `contacts` (1 registro por pessoa: nome canônico
+// único, 1+ telefones). Aqui cada conversa é casada com o contato do mesmo
+// telefone — comparando os ÚLTIMOS 8 dígitos (tolera +55, máscara e números sem
+// o nono dígito). O nome canônico da base passa a ser o título da conversa; o
+// display_name do WhatsApp segue como fallback. NADA é gravado no banco aqui:
+// enriquecimento só de exibição.
 //
 // O hook devolve `pronto` = false enquanto a base não carregou: a lista espera
-// por ele, para que o primeiro render já mostre o nome da base (sem flash).
-// Devolve também a própria lista de deals: é ela que dá o agrupamento REAL por
-// família (mesmo deal/telefone) e o badge do final do número — sem segundo fetch.
+// por ele, para que o primeiro render já mostre o nome da base (sem flash do
+// sobrenome/perfil do WhatsApp). Devolve também a lista de deals do time: é ela
+// que dá o agrupamento REAL por família (mesmo deal/telefone) e o badge do
+// final do número — sem segundo fetch.
 
 import { useEffect, useState } from 'react'
+import { pb } from '@/lib/pocketbase/client'
 import { dealService } from '@/services/crm'
 import type { Deal } from '@/types/crm'
 import type { WhatsAppConversa } from './conversasUtils'
@@ -23,18 +25,56 @@ export function chaveContato(telefone: string): string {
   return d.length >= 8 ? d.slice(-8) : d
 }
 
+/** json do PocketBase pode chegar como BYTES (array de números): decodifica. */
+function lerJson<T>(valor: unknown): T | null {
+  if (valor === null || valor === undefined) return null
+  if (typeof valor === 'string') {
+    try {
+      return JSON.parse(valor) as T
+    } catch {
+      return null
+    }
+  }
+  if (valor instanceof Uint8Array || Array.isArray(valor)) {
+    try {
+      return JSON.parse(new TextDecoder('utf-8').decode(valor as Uint8Array)) as T
+    } catch {
+      return null
+    }
+  }
+  return valor as T
+}
+
+interface ContatoRegistro {
+  id: string
+  team: string
+  canonical_name: string
+  phones: unknown
+}
+
+/** Nome canônico válido (não genérico de lead/conversa automática). */
+function nomeUtil(nome: string): string {
+  const n = (nome || '').trim()
+  if (!n) return ''
+  if (/^Contato \+/i.test(n)) return '' // criado pelo webhook sem perfil
+  if (/^Lead WhatsApp/i.test(n)) return '' // título genérico de deal
+  if (/^Família \S+$/.test(n)) return '' // "Família Silva" = sobrenome só
+  return n
+}
+
 /**
- * Carrega os deals do time uma única vez e devolve um Map de
- * chave de 8 dígitos → nome completo do contato, além de `pronto`.
+ * Carrega os contatos canônicos do time UMA vez e devolve um Map de chave de 8
+ * dígitos → nome canônico, além de `pronto` (false enquanto carrega — o inbox
+ * espera por ele para não dar flash do nome de perfil do WhatsApp).
  *
- * Consolidado por telefone igual à tela de Contatos: o bot cria um deal
- * próprio ("Lead WhatsApp …") para cada número que escreve, mesmo quando a
- * pessoa já existe na base importada — fica o cadastro com nome real.
+ * Consolidado por telefone: a mesma pessoa com dois números resolve para o
+ * MESMO contato (qualquer um dos telefones casa), e o nome da base prevalece
+ * sobre o profile name do WhatsApp.
  */
 export function useNomesContatos(teamId?: string): {
   nomes: Map<string, string>
-  /** Deals do time (a mesma leitura que dá os nomes): alimenta o agrupamento
-   * real por família e o badge do final do número, sem segundo fetch. */
+  /** Deals do time (carregados em paralelo): alimenta o agrupamento real por
+   * família e o badge do final do número, sem segundo fetch sequencial. */
   deals: Deal[]
   pronto: boolean
 } {
@@ -51,34 +91,40 @@ export function useNomesContatos(teamId?: string): {
       return
     }
     setPronto(false)
-    dealService
-      .getDealsByTeam(teamId)
-      .then((lista: Deal[]) => {
-        if (!ativo) return
-        setDeals(lista)
+
+    // As duas leituras em PARALELO: o gate de render espera só a mais lenta
+    // (antes: deals primeiro, contatos depois → o nome da base chegava tarde
+    // e o inbox piscava o sobrenome do perfil do WhatsApp a cada F5).
+    const promessaDeals = dealService.getDealsByTeam(teamId).catch(() => [] as Deal[])
+    const promessaContatos = pb
+      .collection('contacts')
+      .getList<ContatoRegistro>(1, 500, {
+        filter: `team = "${teamId}"`,
+        // $autores não existe; ordena por criação para casamento estável.
+        sort: 'created',
+      })
+      .then((pagina) => {
         const mapa = new Map<string, string>()
-        for (let i = 0; i < lista.length; i++) {
-          const d = lista[i]
-          const chave = chaveContato(d.contact_phone || '')
-          if (!chave) continue
-          const nome = (d.contact_name || '').trim()
+        for (const c of pagina.items) {
+          const nome = nomeUtil(c.canonical_name || '')
           if (!nome) continue
-          const atual = mapa.get(chave)
-          const atualGenerico = !atual || /^Lead WhatsApp/i.test(atual)
-          if (!atual || atualGenerico) mapa.set(chave, nome)
+          const phones = lerJson<string[]>(c.phones) || []
+          for (const tel of phones) {
+            const chave = chaveContato(tel)
+            if (chave && !mapa.has(chave)) mapa.set(chave, nome)
+          }
         }
-        setNomes(mapa)
+        return mapa
       })
-      .catch(() => {
-        // Sem nomes, a tela mostra o display_name de sempre — nunca erro.
-        if (ativo) {
-          setNomes(new Map())
-          setDeals([])
-        }
-      })
-      .finally(() => {
-        if (ativo) setPronto(true)
-      })
+      .catch(() => new Map<string, string>())
+
+    Promise.all([promessaDeals, promessaContatos]).then(([listaDeals, mapaContatos]) => {
+      if (!ativo) return
+      setDeals(listaDeals)
+      setNomes(mapaContatos)
+      setPronto(true)
+    })
+
     return () => {
       ativo = false
     }
@@ -88,7 +134,7 @@ export function useNomesContatos(teamId?: string): {
 }
 
 /**
- * Enriquece as conversas com o nome completo do contato casado pelo telefone.
+ * Enriquece as conversas com o nome canônico do contato casado pelo telefone.
  * Conversas com nome editado manualmente (name_edited) não são sobrescritas.
  * Devolve NOVOS objetos (mesma ordem) — o estado original não é mutado.
  */

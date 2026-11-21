@@ -1,126 +1,187 @@
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ExternalLink, Loader2, User } from 'lucide-react'
-import { dealService } from '@/services/crm'
-import type { Deal } from '@/types/crm'
-import { WhatsAppConversa } from './conversasUtils'
+import { Check, ExternalLink, Loader2, Pencil, Phone, User } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import pb from '@/lib/pocketbase/client'
+import { useToast } from '@/hooks/use-toast'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { chaveContato } from './useNomesContatos'
+import { nomeDaConversa } from './conversasUtils'
 import { ChipTag } from './ChipTag'
-import { TAG_FUNDADORA, type TagCompleta } from '@/services/tagsAutomaticas'
+import type { WhatsAppConversa } from './conversasUtils'
+import type { TagCompleta } from '@/services/tagsAutomaticas'
+
+type TagsDe = (
+  c: Pick<WhatsAppConversa, 'deal' | 'phone_number' | 'ad_id' | 'ctwa_clid'>,
+) => TagCompleta[]
 
 interface PainelContatoProps {
   conversa: WhatsAppConversa
-  /** Tags da conversa (automáticas + manuais) — PainelContato mostra com tier. */
-  tagsDe?: (
-    c: Pick<WhatsAppConversa, 'deal' | 'phone_number' | 'ad_id' | 'ctwa_clid'>,
-  ) => TagCompleta[]
-}
-
-/** Rótulo legível da etapa do aluno (grade) do deal. */
-function rotuloEtapa(grade?: string): string {
-  if (!grade) return '—'
-  if (grade.startsWith('fund')) return `Fundamental ${grade.replace('fund', '')}`
-  return grade
+  tagsDe?: TagsDe
+  /** Chamado após o nome canônico mudar — recarrega nomes da lista/janela. */
+  onNomeAlterado?: () => Promise<void> | void
 }
 
 /**
- * Painel do contato dentro da janela de conversa: dados da família vindos do
- * deal relacionado (nome do responsável, aluno, etapa, telefone) + link
- * "Abrir negócio" para o pipeline.
+ * Painel de detalhe do contato (cabeçalho da janela da conversa). Mostra o nome
+ * canônico (base `contacts`) e o telefone, e permite RENOMEAR — gravando em
+ * `contacts.canonical_name`. Como o inbox resolve nomes por `contacts` no
+ * carregamento, o nome persiste após F5.
  */
-export function PainelContato({ conversa, tagsDe }: PainelContatoProps) {
-  const tags = tagsDe ? tagsDe(conversa) : []
-  const fundadora = tags.find((t) => t.nome === TAG_FUNDADORA)
-  const [deal, setDeal] = useState<Deal | null>(null)
-  const [carregando, setCarregando] = useState(false)
-  const [erro, setErro] = useState(false)
+export function PainelContato({ conversa, tagsDe, onNomeAlterado }: PainelContatoProps) {
+  const [editando, setEditando] = useState(false)
+  const [valor, setValor] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const { toast } = useToast()
 
-  const dealId = conversa.deal
+  // Nome canônico (contacts) tem prioridade sobre o que hoje é exibido; sem
+  // contato casado, cai no nome atual da conversa.
+  const nomeAtual = conversa.canonical_name?.trim() || nomeDaConversa(conversa)
 
   useEffect(() => {
-    setDeal(null)
-    setErro(false)
-    if (!dealId) return
-    setCarregando(true)
-    dealService
-      .getDeal(dealId)
-      .then(setDeal)
-      .catch(() => setErro(true))
-      .finally(() => setCarregando(false))
-  }, [dealId])
+    setEditando(false)
+    setSalvando(false)
+  }, [conversa.id])
 
-  if (!dealId) {
-    return (
-      <div className="flex flex-col items-center gap-2 p-6 text-center text-sm text-slate-500">
-        <User className="h-6 w-6 text-slate-300" />
-        {/* Nome completo casado pelo telefone (useNomesContatos), quando houver. */}
-        {conversa.contato_nome ? (
-          <span className="text-sm font-semibold text-slate-800">{conversa.contato_nome}</span>
-        ) : null}
-        Sem negócio vinculado a esta conversa.
-      </div>
-    )
+  /**
+   * Grava o novo nome em `contacts.canonical_name` do contato casado por
+   * telefone (últimos 8 dígitos). Cria o contato quando ele ainda não existe —
+   * renomear também é cadastrar. O que hoje é atualizado (family_name /
+   * display_name da conversa) continua sendo atualizado em conjunto.
+   */
+  const renomear = async () => {
+    const novo = valor.trim()
+    if (!novo || salvando) return
+    setSalvando(true)
+    try {
+      const chave = chaveContato(conversa.phone_number || '')
+      if (chave) {
+        // Contato existente por telefone (findRecordsByFilter + length —
+        // padrão do projeto; findFirstRecordByData é não-confiável aqui).
+        const porTelefone = await pb.collection('contacts').getFullList({
+          filter: `team = "${conversa.team}"`,
+          sort: '-created',
+          batch: 500,
+        })
+        const existente = porTelefone.find((contato) => {
+          const phones = Array.isArray(contato.phones) ? contato.phones : []
+          return phones.some((tel) => chaveContato(String(tel)) === chave)
+        })
+        if (existente) {
+          await pb.collection('contacts').update(existente.id, { canonical_name: novo })
+        } else {
+          await pb.collection('contacts').create({
+            team: conversa.team,
+            canonical_name: novo,
+            phones: [chave],
+            origin: 'whatsapp',
+            source_refs: [{ type: 'conversa', id: conversa.id }],
+          })
+        }
+      }
+      // Continua atualizando o que hoje é atualizado (conversa).
+      await pb.collection('whatsapp_conversations').update(conversa.id, {
+        family_name: novo,
+        display_name: novo,
+        name_edited: true,
+      })
+      toast({ title: 'Contato renomeado', description: `Agora é “${novo}”.` })
+      setEditando(false)
+      await onNomeAlterado?.()
+    } catch (err: unknown) {
+      toast({
+        title: 'Erro ao renomear',
+        description: getErrorMessage(err),
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvando(false)
+    }
   }
 
-  if (carregando) {
-    return (
-      <div className="flex items-center justify-center gap-2 p-6 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" /> Carregando contato…
-      </div>
-    )
-  }
-
-  if (erro || !deal) {
-    return (
-      <div className="p-6 text-center text-sm text-slate-500">
-        Não foi possível carregar os dados do negócio.
-      </div>
-    )
-  }
-
-  const linhas: { rotulo: string; valor: string }[] = [
-    { rotulo: 'Responsável', valor: deal.contact_name || deal.title || '—' },
-    { rotulo: 'Aluno', valor: deal.child_name || '—' },
-    { rotulo: 'Etapa', valor: rotuloEtapa(deal.grade) },
-    { rotulo: 'Telefone', valor: deal.contact_phone || conversa.phone_number },
-  ]
+  const tags = tagsDe ? tagsDe(conversa) : []
 
   return (
-    <div className="space-y-3 p-4">
-      {(tags.length > 0 || fundadora) && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {fundadora && <ChipTag tag={fundadora} comTier />}
-          {tags
-            .filter((t) => t !== fundadora)
-            .map((t) => (
-              <ChipTag key={t.nome} tag={t} comTier={false} />
-            ))}
-        </div>
-      )}
-      <div className="rounded-lg border border-teal-100 bg-teal-50 p-3">
-        <div className="text-xs font-medium uppercase tracking-wide text-teal-700">
-          {deal.expand?.stage?.name || 'Funil'}
-        </div>
-        <div className="mt-0.5 truncate text-sm font-semibold text-slate-900">{deal.title}</div>
+    <div className="space-y-3 p-4 text-sm">
+      {/* Nome do contato — clicar no lápis abre a edição inline. */}
+      <div className="flex items-center gap-2">
+        <User className="h-4 w-4 shrink-0 text-slate-400" />
+        {editando ? (
+          <form
+            className="flex min-w-0 flex-1 items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void renomear()
+            }}
+          >
+            <Input
+              autoFocus
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              placeholder="Nome do contato"
+              className="h-8 text-sm"
+              disabled={salvando}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              className="h-8 px-2.5"
+              disabled={salvando || !valor.trim()}
+            >
+              {salvando ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
+              <span className="sr-only">Salvar nome</span>
+            </Button>
+          </form>
+        ) : (
+          <>
+            <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{nomeAtual}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0 text-slate-400 hover:text-slate-600"
+              onClick={() => {
+                setValor(nomeAtual === conversa.phone_number ? '' : nomeAtual)
+                setEditando(true)
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span className="sr-only">Renomear contato</span>
+            </Button>
+          </>
+        )}
       </div>
 
-      <dl className="space-y-2.5">
-        {linhas.map((l) => (
-          <div key={l.rotulo}>
-            <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-              {l.rotulo}
-            </dt>
-            <dd className="text-sm text-slate-800">{l.valor}</dd>
-          </div>
-        ))}
-      </dl>
+      {/* Telefone: único identificador do contato na base canônica. */}
+      <div className="flex items-center gap-2 text-slate-600">
+        <Phone className="h-4 w-4 shrink-0 text-slate-400" />
+        <span className="truncate">{conversa.phone_number}</span>
+      </div>
 
-      <Link
-        to={`/pipeline?deal=${deal.id}`}
-        className="flex items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-700"
-      >
-        <ExternalLink className="h-4 w-4" />
-        Abrir negócio
-      </Link>
+      {tags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tags.map((t) => (
+            <ChipTag key={t.id || t.nome} tag={t} />
+          ))}
+        </div>
+      )}
+
+      {conversa.deal && (
+        <div className="flex items-center gap-2">
+          <ExternalLink className="h-4 w-4 shrink-0 text-slate-400" />
+          <a
+            href={`/negocios/${conversa.deal}`}
+            className="truncate text-teal-700 hover:underline"
+            onClick={(e) => e.preventDefault()}
+          >
+            Ver família na base (deal {conversa.deal})
+          </a>
+        </div>
+      )}
     </div>
   )
 }

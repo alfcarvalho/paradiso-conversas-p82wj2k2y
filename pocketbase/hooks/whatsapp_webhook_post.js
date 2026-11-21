@@ -476,6 +476,84 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           }
         }
 
+        // ---------------------------------------------------------------
+        // CONTATO CANÔNICO (coleção contacts)
+        //
+        // Toda mensagem recebida garante que o número tem um contato na base
+        // canônica: cria quando não existe (canonical_name = profile name do
+        // WhatsApp, vazio quando não há perfil — a tela mostra o número),
+        // phones = [últimos 8 dígitos, formato do casamento do inbox],
+        // origin = whatsapp, team = time da conversa. Se o telefone JÁ tem
+        // contato (mesma pessoa em outra conversa, ou +55/máscara diferente),
+        // NÃO duplica — o existente é reusado.
+        // Nada mais do webhook é tocado: registro de mensagem, pausa de
+        // automações e entrega ao motor seguem exatamente como estavam.
+        // ---------------------------------------------------------------
+        const contatosVistosNestePayload = {}
+        const garantirContato = (telBase, nomePerfil) => {
+          const k = telBase.length > 8 ? telBase.slice(-8) : telBase
+          if (!k) return null
+          if (contatosVistosNestePayload[k] !== undefined) {
+            return contatosVistosNestePayload[k]
+          }
+          let achado = null
+          try {
+            // findRecordsByFilter + length — o padrão seguro deste projeto
+            // (findFirstRecordByData é não-confiável nesta JSVM).
+            const todos = $app.findRecordsByFilter('contacts', '', '', 0, 0)
+            for (let i = 0; i < todos.length; i++) {
+              let phones = []
+              try {
+                const raw = todos[i].get('phones')
+                if (typeof raw === 'string') phones = JSON.parse(raw)
+                else if (raw instanceof ArrayBuffer) {
+                  phones = JSON.parse(new TextDecoder('utf-8').decode(raw))
+                } else if (Array.isArray(raw)) {
+                  phones = raw
+                }
+              } catch (_) {
+                phones = []
+              }
+              if (!Array.isArray(phones)) continue
+              for (let p = 0; p < phones.length; p++) {
+                const d = String(phones[p] || '').replace(/\D/g, '')
+                const kc = d.length >= 8 ? d.slice(-8) : d
+                if (kc && kc === k) {
+                  achado = todos[i]
+                  break
+                }
+              }
+              if (achado) break
+            }
+          } catch (_) {}
+          if (achado) {
+            contatosVistosNestePayload[k] = achado
+            return achado
+          }
+          try {
+            const colC = $app.findCollectionByNameOrId('contacts')
+            const recC = new Record(colC)
+            recC.set('team', teamId)
+            recC.set('phones', [k])
+            recC.set('canonical_name', ('' + (nomePerfil || '')).trim())
+            recC.set('origin', 'whatsapp')
+            recC.set('source_refs', [])
+            $app.save(recC)
+            console.log(
+              'Webhook WhatsApp: contato criado em contacts (' +
+                k +
+                (nomePerfil ? ' — ' + nomePerfil : ' — sem perfil, só número') +
+                ').',
+            )
+            contatosVistosNestePayload[k] = recC
+            return recC
+          } catch (errC) {
+            console.log('Webhook WhatsApp: falha ao criar contato (' + k + '): ' + errC.message)
+            contatosVistosNestePayload[k] = null
+            return null
+          }
+        }
+
         for (let m = 0; m < messages.length; m++) {
           const msg = messages[m]
           const fromRaw = msg.from || ''

@@ -245,7 +245,9 @@ export function Conversas() {
         </div>
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
           <JanelaConversa
-            conversa={selecionada}
+            // MESMO gate da lista: sem nomes carregados, nada renderiza — o
+            // nome da base aparece desde o primeiro paint (sem flash).
+            conversa={nomesProntos ? selecionada : null}
             teamId={teamId}
             senderName={user?.name || ''}
             senderEmail={user?.email || ''}
@@ -261,6 +263,8 @@ export function Conversas() {
             tagsDoTime={fontesTags.tags}
             indiceTags={indiceTags}
             onTagsAlteradas={recarregarTags}
+            // Renomear no painel grava em contacts: nomes são relidos aqui.
+            onNomeAlterado={aoAtualizar}
           />
         </div>
       </div>

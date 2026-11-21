@@ -60,6 +60,8 @@ interface JanelaConversaProps {
   indiceTags?: IndiceTags
   /** Recarrega as fontes de tags (chamado após criar/adicionar/remover tag). */
   onTagsAlteradas?: () => Promise<void> | void
+  /** Chamado após renomear o contato (grava em contacts): recarrega os nomes. */
+  onNomeAlterado?: () => Promise<void> | void
 }
 
 export function JanelaConversa({
@@ -76,6 +78,7 @@ export function JanelaConversa({
   tagsDoTime = [],
   indiceTags,
   onTagsAlteradas,
+  onNomeAlterado,
 }: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
   const [transferirAberto, setTransferirAberto] = useState(false)
@@ -270,7 +273,7 @@ export function JanelaConversa({
 
       {painelAberto && (
         <div className="max-h-64 shrink-0 overflow-y-auto border-b border-slate-200 bg-slate-50">
-          <PainelContato conversa={conversa} tagsDe={tagsDe} />
+          <PainelContato conversa={conversa} tagsDe={tagsDe} onNomeAlterado={onNomeAlterado} />
         </div>
       )}
 
