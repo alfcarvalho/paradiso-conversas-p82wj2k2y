@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T16:23:43.132Z",
+  "generatedAt": "2026-11-21T17:26:06.035Z",
   "collections": [
     {
       "name": "users",
@@ -4022,6 +4022,59 @@
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_tags_regras_team_regra ON tags_regras (team, regra)"]
+    },
+    {
+      "name": "contacts",
+      "type": "base",
+      "apiRules": {
+        "list": "team.team_members_via_team.user ?= @request.auth.id",
+        "view": "team.team_members_via_team.user ?= @request.auth.id",
+        "create": "team.team_members_via_team.user ?= @request.auth.id",
+        "update": "team.team_members_via_team.user ?= @request.auth.id",
+        "delete": "team.team_members_via_team.user ?= @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "canonical_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "phones",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origin",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["whatsapp", "import", "manual"]
+        },
+        {
+          "name": "source_refs",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "deal",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "deals"
+        },
+        {
+          "name": "team",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "teams"
+        }
+      ],
+      "indexes": []
     }
   ]
 }
