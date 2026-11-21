@@ -45,6 +45,9 @@ export interface WhatsAppConversa {
   messages_history?: unknown
   /** Deal (negócio/família) vinculado a esta conversa. */
   deal?: string
+  /** Anúncio Click-to-WhatsApp que iniciou a conversa (usado pela tag "Anúncio (Meta)"). */
+  ad_id?: string
+  ctwa_clid?: string
   /** Atendente responsável (id do usuário). */
   assigned_to?: string
   /**

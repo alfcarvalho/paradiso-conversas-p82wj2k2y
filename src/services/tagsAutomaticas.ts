@@ -6,7 +6,7 @@
  * usuário: sem congelar, sem crons). O selo visual (raio) diferencia a
  * automática da manual no chip.
  */
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import type { Deal, Enrollment, Referral, Tag } from '@/types/crm'
 
 // ---------------------------------------------------------------------------
@@ -149,7 +149,7 @@ function dealDaConversa(c: { deal?: string; phone_number: string }, deals: Deal[
   )
 }
 
-function corDaTag(nome: string, tags: Tag[], fallback: string): string {
+export function corDaTag(nome: string, tags: Tag[], fallback: string): string {
   const alvo = nome.toLowerCase()
   const achada = tags.find((t) => (t.name || '').toLowerCase() === alvo)
   return achada?.color || fallback

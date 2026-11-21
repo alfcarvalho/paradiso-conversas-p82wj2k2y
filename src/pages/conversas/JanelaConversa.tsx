@@ -16,11 +16,16 @@ import {
   nomeDaConversa,
   rotuloStatus,
 } from './conversasUtils'
+import type { TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
 import { ComposerEnvio } from './ComposerEnvio'
 import { PainelContato } from './PainelContato'
 import { TiqueStatus } from './TiqueStatus'
 import { TransferirModal } from './TransferirModal'
+
+type TagsDe = (
+  c: Pick<WhatsAppConversa, 'deal' | 'phone_number' | 'ad_id' | 'ctwa_clid'>,
+) => TagCompleta[]
 
 function formatarHoraBolha(iso?: string): string {
   if (!iso) return ''
@@ -43,6 +48,8 @@ interface JanelaConversaProps {
   membros: TeamMember[]
   /** Badge "…88607" quando outra conversa compartilha o mesmo final de número. */
   badgeNumero?: string
+  /** Tags da conversa (automáticas + manuais) — mostradas no painel de detalhe. */
+  tagsDe?: TagsDe
   /** Recarrega a lista (transferência/encerramento mudam dono/status). */
   onAtualizado?: () => Promise<void> | void
   onEnviado: () => Promise<void> | void
@@ -56,6 +63,7 @@ export function JanelaConversa({
   usuarioId,
   membros,
   badgeNumero,
+  tagsDe,
   onAtualizado,
   onEnviado,
 }: JanelaConversaProps) {
@@ -212,7 +220,7 @@ export function JanelaConversa({
 
       {painelAberto && (
         <div className="max-h-64 shrink-0 overflow-y-auto border-b border-slate-200 bg-slate-50">
-          <PainelContato conversa={conversa} />
+          <PainelContato conversa={conversa} tagsDe={tagsDe} />
         </div>
       )}
 

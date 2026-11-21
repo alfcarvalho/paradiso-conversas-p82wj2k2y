@@ -16,6 +16,7 @@ import {
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
 import { enriquecerComContatos, useNomesContatos } from './useNomesContatos'
+import { useTagsConversas } from './useTagsConversas'
 import type { Deal } from '@/types/crm'
 
 const INTERVALO_POLLING_MS = 15000
@@ -40,6 +41,8 @@ export function Conversas() {
   const [filtroStatus, setFiltroStatus] = useState<string>('todos')
   const [filtroAtendente, setFiltroAtendente] = useState<string>('todos')
   const [busca, setBusca] = useState('')
+  /** Tags selecionadas no filtro (multi-seleção, OR): vazia = sem filtro. */
+  const [filtroTags, setFiltroTags] = useState<string[]>([])
   const telefoneAplicado = useRef<string | null>(null)
 
   const teamId = team?.id
@@ -121,6 +124,10 @@ export function Conversas() {
     [conversas, nomesContatos],
   )
 
+  // Tags automáticas + manuais (RD) de cada conversa, recalculadas a cada
+  // carregamento do inbox. `tagsDe` é sincrônico (fontes em memória).
+  const { tagsDe, tagsDisponiveis } = useTagsConversas(teamId || '', conversasComNome)
+
   // Busca local (sem chamada ao banco): casa o nome EFETIVO exibido — já
   // casado com a base de contatos — e os últimos dígitos do telefone,
   // case-insensitive.
@@ -142,7 +149,9 @@ export function Conversas() {
       (c) =>
         passaNaBusca(c) &&
         (filtroStatus === 'todos' || c.status === filtroStatus) &&
-        (filtroAtendente === 'todos' || (c.assigned_to || '') === filtroAtendente),
+        (filtroAtendente === 'todos' || (c.assigned_to || '') === filtroAtendente) &&
+        // Filtro por tag OR: conversa entra quando tem QUALQUER uma das tags.
+        (filtroTags.length === 0 || tagsDe(c).some((t) => filtroTags.includes(t.nome))),
     )
   const visiveis = passamFiltros(aba === 'abertas' ? abertas : arquivadas)
   const selecionada = conversasComNome.find((c) => c.id === selecionadaId) ?? null
@@ -215,6 +224,10 @@ export function Conversas() {
             onAtualizar={carregar}
             onCriada={aoCriarConversa}
             deals={dealsTime}
+            tagsDe={tagsDe}
+            tagsDisponiveis={tagsDisponiveis}
+            filtroTags={filtroTags}
+            onFiltroTags={setFiltroTags}
           />
         </div>
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
@@ -226,6 +239,7 @@ export function Conversas() {
             usuarioId={user?.id || ''}
             membros={membros}
             badgeNumero={badgeNumero}
+            tagsDe={tagsDe}
             onAtualizado={carregar}
             onEnviado={carregar}
           />
