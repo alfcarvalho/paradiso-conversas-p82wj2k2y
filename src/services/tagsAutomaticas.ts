@@ -18,7 +18,9 @@ import type { Deal, Tag } from '@/types/crm'
 // ---------------------------------------------------------------------------
 
 export const TAG_FUNDADORA = 'Família Fundadora'
-export const TAG_MATRICULADAS = 'Famílias Matriculadas'
+// Singular — nome canônico criado pela migration 0076 (mesclou "Famílias
+// Matriculadas", "Família da escola" e "pais matriculados" nesta).
+export const TAG_MATRICULADAS = 'Família Matriculada'
 export const TAG_ANUNCIO = 'Anúncio (Meta)'
 export const TAG_LEAD_NOVO = 'Lead novo'
 export const TAG_EX_ALUNO = 'Ex-aluno'
@@ -37,6 +39,24 @@ export const NOMES_AUTOMATICAS = [
   TAG_INDICACAO,
   TAG_REMATRICULA,
 ]
+
+/**
+ * Nomes de tags antigas OCULTAS pela mesclagem (migration 0076) — nunca podem
+ * voltar a aparecer como chip: nem como automática (nome trocado acima), nem
+ * como manual lida de deals.tags (um deal pode ainda carregar o id antigo
+ * histórico; a 0077 migrou, mas este filtro é a barreira final).
+ */
+const NOMES_TAGS_OCULTAS = new Set([
+  'famílias matriculadas',
+  'família da escola',
+  'pais matriculados',
+  'bolsistas',
+])
+
+/** Remove da lista nomes de tags ocultas/mescladas (case-insensitive). */
+export function semTagsOcultas(nomes: string[]): string[] {
+  return nomes.filter((n) => !NOMES_TAGS_OCULTAS.has((n || '').toLowerCase()))
+}
 
 export interface TagAutomatica {
   /** Nome canônico exibido (ex. "Família Fundadora"). */
@@ -383,11 +403,11 @@ function situacaoAluno(
   return { matriculado, exAluno, rematricula2027: rematricula }
 }
 
-/** Tags do deal (manuais do RD, ids) → nomes. */
+/** Tags do deal (manuais do RD, ids) → nomes — nunca as ocultas/mescladas. */
 function nomesTagsDoDeal(deal: Deal | null, tags: Tag[]): string[] {
   if (!deal || !deal.tags || deal.tags.length === 0) return []
   const ids = new Set(deal.tags)
-  return tags.filter((t) => ids.has(t.id)).map((t) => t.name)
+  return semTagsOcultas(tags.filter((t) => ids.has(t.id)).map((t) => t.name))
 }
 
 /**

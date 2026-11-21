@@ -17,6 +17,7 @@ import {
   criarIndiceTags,
   ehTagAutomatica,
   NOMES_AUTOMATICAS,
+  semTagsOcultas,
   tagsDaConversa,
   type FontesTags,
   type IndiceTags,
@@ -82,9 +83,8 @@ export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] =
    */
   const tagsDisponiveis = useMemo(() => {
     const nomes = new Set<string>()
-    for (const t of fontes.tags) {
-      if (t.name) nomes.add(t.name)
-    }
+    // Tags ocultas (mescladas pela 0076) nunca entram no filtro.
+    for (const nome of semTagsOcultas(fontes.tags.map((t) => t.name))) nomes.add(nome)
     for (const n of NOMES_AUTOMATICAS) nomes.add(n)
     const lista: { nome: string; cor: string; automatica: boolean; total: number }[] = []
     for (const nome of nomes) {

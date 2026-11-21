@@ -82,10 +82,24 @@ export function JanelaConversa({
 
   const encerrada = conversa?.status === 'closed'
 
-  // Tags da conversa no cabeçalho (automáticas + manuais): até 4 chips + "+N".
+  // Tags da conversa no cabeçalho (automáticas + manuais): 2 chips + "+N".
   // SÓ com conversa selecionada: tagsDe lê phone_number do registro — com
   // conversa === null (nenhuma pré-selecionada), a chamada crashava a tela.
-  const tags = conversa && tagsDe ? tagsDe(conversa) : []
+  const tagsSemFiltro = conversa && tagsDe ? tagsDe(conversa) : []
+
+  // PRIORIDADE no cabeçalho: Família Matriculada, Anúncio, Lead novo — depois
+  // turma/turno e demais. O restante fica na pílula "+N" (tooltip lista tudo).
+  const ORDEM_CABECALHO = [
+    'família matriculada',
+    'família fundadora',
+    'anúncio (meta)',
+    'lead novo',
+  ]
+  const tags = [...tagsSemFiltro].sort((a, b) => {
+    const ia = ORDEM_CABECALHO.indexOf(a.nome.toLowerCase())
+    const ib = ORDEM_CABECALHO.indexOf(b.nome.toLowerCase())
+    return (ia === -1 ? ORDEM_CABECALHO.length : ia) - (ib === -1 ? ORDEM_CABECALHO.length : ib)
+  })
 
   // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
   // histórico — fica no feed como nota centrada, não como bolha de fala.
@@ -152,94 +166,104 @@ export function JanelaConversa({
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-        <button
-          type="button"
-          onClick={() => setPainelAberto((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-          aria-expanded={painelAberto}
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-600">
-            <User className="h-4 w-4" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-slate-900">
-              {nomeDaConversa(conversa)}
-            </span>
-            <span className="block truncate text-xs text-slate-500">
-              {conversa.phone_number}
-              {badgeNumero && (
-                <span
-                  title="Outra conversa desta família usa um número parecido"
-                  className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500"
-                >
-                  {badgeNumero}
-                </span>
-              )}
-            </span>
-          </span>
-          {tags.length > 0 && (
-            <span className="hidden shrink-0 items-center gap-1 sm:flex">
-              {tags.slice(0, 4).map((t) => (
-                <ChipTag key={t.nome} tag={t} className="max-w-[9rem]" />
-              ))}
-              {tags.length > 4 && (
-                <span
-                  title={tags
-                    .slice(4)
-                    .map((t) => t.nome)
-                    .join(', ')}
-                  className="inline-flex items-center rounded-full border border-transparent bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
-                >
-                  +{tags.length - 4}
-                </span>
-              )}
-            </span>
-          )}
-          {painelAberto ? (
-            <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
-          ) : (
-            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
-          )}
-        </button>
-        <span
-          className={cn(
-            'shrink-0 rounded-full px-2.5 py-1 text-xs font-medium',
-            encerrada ? 'bg-slate-200 text-slate-500' : 'bg-slate-100 text-slate-600',
-          )}
-        >
-          {rotuloStatus(conversa.status)}
-        </span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
+      <div className="border-b border-slate-200 px-4 py-2.5">
+        {/* LINHA 1 — nome e telefone SEMPRE visíveis (min-w garantido) + status
+            + botões. Chips NÃO disputam esta linha: sem eles, o nome nunca
+            colapsa. */}
+        <div className="flex items-center justify-between gap-2">
+          <button
             type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1 px-2.5 text-xs"
-            disabled={encerrando}
-            onClick={() => setTransferirAberto(true)}
+            onClick={() => setPainelAberto((v) => !v)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+            aria-expanded={painelAberto}
           >
-            <Send className="h-3.5 w-3.5" /> Transferir
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn(
-              'h-8 gap-1 px-2.5 text-xs',
-              encerrada ? 'text-teal-700' : 'text-slate-600 hover:text-red-600',
-            )}
-            disabled={encerrando}
-            onClick={alternarEncerramento}
-          >
-            {encerrada ? (
-              <MessageSquare className="h-3.5 w-3.5" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-600">
+              <User className="h-4 w-4" />
+            </span>
+            <span className="min-w-[8rem] flex-1">
+              <span className="block truncate text-sm font-semibold text-slate-900">
+                {nomeDaConversa(conversa)}
+              </span>
+              <span className="block truncate text-xs text-slate-500">
+                {conversa.phone_number}
+                {badgeNumero && (
+                  <span
+                    title="Outra conversa desta família usa um número parecido"
+                    className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500"
+                  >
+                    {badgeNumero}
+                  </span>
+                )}
+              </span>
+            </span>
+            {painelAberto ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
             ) : (
-              <LogOut className="h-3.5 w-3.5" />
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
             )}
-            {encerrada ? 'Reabrir' : 'Encerrar'}
-          </Button>
+          </button>
+          <span
+            className={cn(
+              'hidden shrink-0 rounded-full px-2.5 py-1 text-xs font-medium sm:inline-block',
+              encerrada ? 'bg-slate-200 text-slate-500' : 'bg-slate-100 text-slate-600',
+            )}
+          >
+            {rotuloStatus(conversa.status)}
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1 px-2.5 text-xs"
+              disabled={encerrando}
+              onClick={() => setTransferirAberto(true)}
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Transferir</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn(
+                'h-8 gap-1 px-2.5 text-xs',
+                encerrada ? 'text-teal-700' : 'text-slate-600 hover:text-red-600',
+              )}
+              disabled={encerrando}
+              onClick={alternarEncerramento}
+            >
+              {encerrada ? (
+                <MessageSquare className="h-3.5 w-3.5" />
+              ) : (
+                <LogOut className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">{encerrada ? 'Reabrir' : 'Encerrar'}</span>
+            </Button>
+          </div>
         </div>
+        {/* LINHA 2 — chips em linha PRÓPRIA: nunca empilham sobre os botões.
+            Máx. 2 chips (prioridade: Matriculada, Fundadora, Anúncio, Lead
+            novo) + pílula "+N" com tooltip; escondidos antes do nome em telas
+            estreitas. */}
+        {tags.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {tags.slice(0, 2).map((t) => (
+              <ChipTag key={t.nome} tag={t} className="max-w-[9rem]" />
+            ))}
+            {tags.length > 2 && (
+              <span
+                title={tags
+                  .slice(2)
+                  .map((t) => t.nome)
+                  .join(', ')}
+                className="inline-flex items-center rounded-full border border-transparent bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+              >
+                +{tags.length - 2}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {painelAberto && (
