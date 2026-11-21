@@ -9,7 +9,7 @@
  * src/lib/telefone.ts — DDD + 8 dígitos, ignora o 9 do celular e prefixo
  * 55/zeros). NUNCA pelo número cru.
  */
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { chaveTelefone } from '@/lib/telefone'
 import { normalizeCrmText } from '@/services/crm'
 

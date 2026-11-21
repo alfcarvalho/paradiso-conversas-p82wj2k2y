@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { studentService, schoolStructureService } from '@/services/crm'
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { chaveTelefone, ultimos8 } from '@/lib/telefone'
 import {
   type Student,
