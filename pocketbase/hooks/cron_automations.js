@@ -615,12 +615,33 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
       'Oi! Passando para saber se ficou alguma dúvida sobre a escola. ' +
       'Se quiser, eu te ajudo a marcar uma visita — é o melhor jeito de conhecer 💛'
 
-    // Times com envio automático ligado (mesmo interruptor do follow-up).
+    // Times com envio automático ligado E automação geral ativa.
+    //
+    // PAUSA GLOBAL (migration 0073): o filtro antigo olhava só
+    // followup_auto_send e IGNORAVA teams.automations_enabled — foi assim que
+    // o cron enviou em massa em 21/11/2026 com a pausa ativa (conversas
+    // fvzblc8xnnms94l, 4hjysj0ckz2o1ll, r6dk9e65r3xm2vg, bwi2ag6lirmu2pm).
+    // Agora o time só entra na varredura com os DOIS interruptores ligados;
+    // time sem flag explícita (= false/vazia) NÃO envia nada. O filtro é
+    // fail-closed: se falhar, nenhum time é carregado e o cron não envia.
     let teams = []
     try {
-      teams = $app.findRecordsByFilter('teams', 'followup_auto_send = true', '', 50, 0)
+      teams = $app.findRecordsByFilter(
+        'teams',
+        'followup_auto_send = true && automations_enabled = true',
+        '',
+        50,
+        0,
+      )
     } catch (errTeams) {
       console.log('cron reengajamento: falha ao listar times: ' + errTeams.message)
+      return
+    }
+    if (teams.length === 0) {
+      console.log(
+        'cron reengajamento: nenhum time com automação habilitada (pausa global, ' +
+          'migration 0073) — nenhuma mensagem enviada',
+      )
       return
     }
 
