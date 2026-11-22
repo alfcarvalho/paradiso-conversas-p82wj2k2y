@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T00:34:57.635Z",
+  "generatedAt": "2026-11-22T02:35:18.820Z",
   "collections": [
     {
       "name": "users",
@@ -918,7 +918,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["matutino", "vespertino"]
+          "selectValues": ["matutino", "vespertino", "integral"]
         },
         {
           "name": "father_name",
@@ -956,7 +956,15 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pendente_documentos", "confirmada", "cancelada"]
+          "selectValues": [
+            "ativo",
+            "transferido",
+            "concluiu",
+            "desistente",
+            "pendente_documentos",
+            "confirmada",
+            "cancelada"
+          ]
         },
         {
           "name": "documents_status",
@@ -1003,13 +1011,67 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "student",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "students"
+        },
+        {
+          "name": "enrollment_year",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parent_contact",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "contacts"
+        },
+        {
+          "name": "plan",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "integral",
+            "semi_integral",
+            "medio",
+            "fundamental_1",
+            "fundamental_2",
+            "infantil"
+          ]
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "mother_phone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "father_phone",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_enrollments_team ON enrollments (team)",
         "CREATE INDEX idx_enrollments_status ON enrollments (status)",
         "CREATE INDEX idx_enrollments_type ON enrollments (enrollment_type)",
-        "CREATE INDEX idx_enrollments_intention ON enrollments (intention)"
+        "CREATE INDEX idx_enrollments_intention ON enrollments (intention)",
+        "CREATE INDEX `idx_enrollments_student` ON `enrollments` (student)",
+        "CREATE INDEX `idx_enrollments_year` ON `enrollments` (enrollment_year)"
       ]
     },
     {
@@ -2342,6 +2404,13 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tags",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "tags"
         }
       ],
       "indexes": [
@@ -4086,6 +4155,13 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "tags",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "tags"
         }
       ],
       "indexes": []
