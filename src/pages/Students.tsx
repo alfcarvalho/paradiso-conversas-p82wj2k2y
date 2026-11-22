@@ -35,6 +35,8 @@ import {
 import { GradePicker } from '@/components/GradePicker'
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
+import { PainelRelacoesAluno } from '@/components/PainelRelacoesAluno'
+import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -77,7 +79,7 @@ export const Students: React.FC = () => {
   const ehAdmin = role === 'admin'
   const { toast } = useToast()
   const navigate = useNavigate()
-
+  const [searchParams, setSearchParams] = useSearchParams()
   const [students, setStudents] = useState<Student[]>([])
   const [grades, setGrades] = useState<SchoolGrade[]>([])
   const [classes, setClasses] = useState<SchoolClass[]>([])
@@ -142,6 +144,31 @@ export const Students: React.FC = () => {
       grades,
     )
   }, [selectedStudent, editGrade, grades])
+
+  // Deep-link ?foco=<id>: abre a ficha do aluno apontada por outro painel
+  // (ex.: link de irmão). Limpa o parâmetro depois de aplicar.
+  useEffect(() => {
+    const foco = searchParams.get('foco')
+    if (!foco) return
+    const abrir = (lista: Student[]) => {
+      const alvo = lista.find((s) => s.id === foco)
+      if (!alvo) return false
+      setSelectedStudent(alvo)
+      setSearchParams({}, { replace: true })
+      return true
+    }
+    if (students.length > 0 && abrir(students)) return
+    if (loading) return
+    // Lista já carregada sem o aluno: busca direta na coleção.
+    pb.collection('students')
+      .getOne<Student>(foco)
+      .then((r) => {
+        setSelectedStudent(r)
+        setSearchParams({}, { replace: true })
+      })
+      .catch(() => setSearchParams({}, { replace: true }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, students.length, loading])
 
   // When selected student changes, populate edit state
   useEffect(() => {
@@ -827,6 +854,9 @@ export const Students: React.FC = () => {
                   }
                 />
               </div>
+
+              {/* Pais & Irmãos — TODOS os usuários editam (Run A); irmãos derivam dos pais comuns. */}
+              {team && <PainelRelacoesAluno alunoId={selectedStudent.id} teamId={team.id} />}
 
               {/* Pedagógico & Turma (Visão ou Edição) */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">

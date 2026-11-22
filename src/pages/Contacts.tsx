@@ -57,6 +57,7 @@ import {
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
+import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
 import { carregarContatos } from '@/services/contatosImport'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
@@ -783,6 +784,18 @@ export const Contacts: React.FC = () => {
                   {painel.deal?.child_name ? ` • ${painel.deal.child_name}` : ''}
                 </SheetDescription>
               </SheetHeader>
+
+              {/* Relações de família (cônjuge/filhos) — TODOS os usuários editam (Run A). */}
+              {painel.contatoId && team && (
+                <PainelRelacoesContato
+                  contatoId={painel.contatoId}
+                  teamId={team.id}
+                  onAlterado={() => {
+                    // Reflete a relação no deal de referência (sem recarregar tudo).
+                    void carregar()
+                  }}
+                />
+              )}
 
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">

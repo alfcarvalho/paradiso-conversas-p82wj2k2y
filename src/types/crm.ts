@@ -515,9 +515,31 @@ export interface Student extends RecordModel {
   grade_override_reason?: string
   /** Tags do time aplicadas ao aluno (multi-relação p/ tags). */
   tags?: string[]
+  /** Pais/responsáveis do aluno (multi-relação p/ contacts) — Run A. */
+  parents?: string[]
   expand?: {
     deal?: Deal
     team?: Team
+    parents?: Contact[]
+  }
+}
+
+/** Registro canônico de contato (base única de pessoas — Run A). */
+export interface Contact extends RecordModel {
+  team: string
+  canonical_name?: string
+  name?: string
+  phones?: string[]
+  email?: string
+  /** Cônjuge (relação p/ contacts, maxSelect 1) — bidirecional via hook. */
+  spouse?: string
+  /** Filhos do contato (multi-relação p/ students) — bidirecional via hook. */
+  children?: string[]
+  /** Tags do time aplicadas ao contato. */
+  tags?: string[]
+  expand?: {
+    spouse?: Contact
+    children?: Student[]
   }
 }
 

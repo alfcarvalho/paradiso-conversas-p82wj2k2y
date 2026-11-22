@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T11:49:48.701Z",
+  "generatedAt": "2026-11-22T12:49:00.468Z",
   "collections": [
     {
       "name": "users",
@@ -2411,6 +2411,13 @@
           "required": false,
           "system": false,
           "collectionRef": "tags"
+        },
+        {
+          "name": "parents",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "contacts"
         }
       ],
       "indexes": [
@@ -4169,6 +4176,20 @@
           "required": false,
           "system": false,
           "collectionRef": "tags"
+        },
+        {
+          "name": "spouse",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "contacts"
+        },
+        {
+          "name": "children",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "students"
         }
       ],
       "indexes": []

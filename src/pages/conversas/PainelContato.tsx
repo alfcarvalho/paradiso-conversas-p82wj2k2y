@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import pb from '@/lib/pocketbase/client'
 import { Chip, TagsPessoa, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
+import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
@@ -207,6 +208,9 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         <Phone className="h-4 w-4 shrink-0 text-slate-400" />
         <span className="truncate">{conversa.phone_number}</span>
       </div>
+
+      {/* Relações de família (cônjuge/filhos) — TODOS os usuários editam (Run A). */}
+      {contatoId && teamId && <PainelRelacoesContato contatoId={contatoId} teamId={teamId} />}
 
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
