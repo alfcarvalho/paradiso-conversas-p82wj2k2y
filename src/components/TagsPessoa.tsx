@@ -89,7 +89,12 @@ export const Chip: React.FC<{ tag: TagCatalogo; onRemover?: () => void }> = ({
     {onRemover && (
       <button
         type="button"
-        onClick={onRemover}
+        onClick={(e) => {
+          // O × não pode acionar o clique do chip (ex.: abrir o popover
+          // quando o chip é o gatilho do popover numa linha de tabela).
+          e.stopPropagation()
+          onRemover()
+        }}
         className="ml-0.5 rounded-full p-0.5 hover:bg-black/15"
         title="Remover tag"
       >

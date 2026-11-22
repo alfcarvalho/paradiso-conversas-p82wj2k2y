@@ -15,6 +15,7 @@ import {
   X,
   AlertCircle,
   UserRound,
+  Info,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
@@ -55,6 +56,7 @@ import {
 } from '@/components/ui/sheet'
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
+import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { carregarContatos } from '@/services/contatosImport'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
@@ -604,10 +606,11 @@ export const Contacts: React.FC = () => {
         ) : (
           <div className="divide-y divide-[#E5E9F0]">
             {/* cabeçalho */}
-            <div className="hidden md:grid grid-cols-[36px_1.6fr_1fr_1.5fr_150px] gap-3 px-4 py-2.5 bg-[#f8fafc] border-b border-[#E5E9F0] text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="hidden md:grid grid-cols-[36px_1.6fr_1fr_170px_1.5fr_150px] gap-3 px-4 py-2.5 bg-[#f8fafc] border-b border-[#E5E9F0] text-[10px] font-bold uppercase tracking-wider text-slate-500">
               <span />
               <span>Contato</span>
               <span>Telefone</span>
+              <span>Tags</span>
               <span>Conversa</span>
               <span className="text-right">Ação</span>
             </div>
@@ -616,12 +619,13 @@ export const Contacts: React.FC = () => {
               const id = chaveLinha(c, i)
               const marcado = selecionados.has(id)
               const telOk = telefoneValido(c.telefone)
+              const idsTagsLinha = tagsOverride[c.contatoId || ''] ?? c.tagsIds
               const nomeReal = c.nome !== 'Sem nome' && !/^Lead WhatsApp/.test(c.nome)
 
               return (
                 <div
                   key={id}
-                  className={`grid grid-cols-1 md:grid-cols-[36px_1.6fr_1fr_1.5fr_150px] gap-2 md:gap-3 px-4 py-3 items-center transition-colors ${
+                  className={`grid grid-cols-2 md:grid-cols-[36px_1.6fr_1fr_170px_1.5fr_150px] gap-2 md:gap-3 px-4 py-3 items-center transition-colors ${
                     marcado ? 'bg-teal-50/50' : 'hover:bg-slate-50/70'
                   }`}
                 >
@@ -663,6 +667,31 @@ export const Contacts: React.FC = () => {
                         )}
                       </div>
                     </div>
+                  </div>
+
+                  {/* tags do registro canônico */}
+                  <div className="min-w-0 py-0.5">
+                    {c.contatoId ? (
+                      <TagsLinhaContato
+                        contatoId={c.contatoId}
+                        idsAtuais={idsTagsLinha}
+                        tagsDoTime={tagsDoTime}
+                        podeEditar={ehAdmin}
+                        onAlterado={(novosIds) => {
+                          if (c.contatoId) {
+                            setTagsOverride((prev) => ({ ...prev, [c.contatoId]: novosIds }))
+                          }
+                        }}
+                      />
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] text-slate-400 italic"
+                        title="Tags aparecem quando o contato for casado com a base canônica pelo telefone"
+                      >
+                        <Info className="w-3 h-3 shrink-0" />
+                        sem base
+                      </span>
+                    )}
                   </div>
 
                   {/* telefone */}

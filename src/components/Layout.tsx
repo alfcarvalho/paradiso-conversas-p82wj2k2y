@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Bot,
   GitMerge,
+  Baby,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
@@ -62,6 +63,7 @@ export const Layout: React.FC = () => {
     switchTeam,
     logout,
     role,
+    canViewCRM,
     canManageSettingsAndTeam,
     canConfigureAutomations,
     canViewConversations,
@@ -272,6 +274,16 @@ export const Layout: React.FC = () => {
           icon: Users2,
           visible: canViewConversations,
           description: 'Toda a base da escola — buscar e iniciar conversa',
+        },
+        {
+          // Tela viva (com UI de tags por aluno) que ficou fora do menu na
+          // reestruturação de 21/11 — só acessível digitando /alunos. Volta
+          // como item do grupo Conversas, logo após Contatos.
+          to: '/alunos',
+          label: 'Alunos',
+          icon: Baby,
+          visible: canViewCRM,
+          description: 'Base de alunos — turmas, turno e tags',
         },
         {
           to: '/templates',
