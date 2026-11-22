@@ -1,14 +1,18 @@
+/**
+ * PainelContato — painel de detalhe do contato (cabeçalho da janela de
+ * conversa). Mostra nome canônico (`contacts`) e telefone, RELAÇÕES de
+ * família, TAGS da família (admin-only edit) e agora também a EDIÇÃO dos
+ * dados gerais do contato — TODOS os usuários editam dados; tags só admin.
+ */
 import React, { useEffect, useState } from 'react'
-import { Check, ExternalLink, Loader2, Pencil, Phone, User } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { ExternalLink, Phone, User } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Chip, TagsPessoa, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
 import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
+import { FormDadosContato } from '@/components/FormDadosContato'
+import type { DadosContato } from '@/components/FormDadosContato'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { useAuth } from '@/context/AuthContext'
-import { useToast } from '@/hooks/use-toast'
-import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { chaveContato } from './useNomesContatos'
 import { nomeDaConversa } from './conversasUtils'
 import { ChipTag } from './ChipTag'
@@ -27,22 +31,13 @@ interface PainelContatoProps {
   onNomeAlterado?: () => Promise<void> | void
 }
 
-/**
- * Painel de detalhe do contato (cabeçalho da janela da conversa). Mostra o nome
- * canônico (base `contacts`) e o telefone, e permite RENOMEAR — gravando em
- * `contacts.canonical_name`. Como o inbox resolve nomes por `contacts` no
- * carregamento, o nome persiste após F5.
- */
 export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: PainelContatoProps) {
-  const [editando, setEditando] = useState(false)
-  const [valor, setValor] = useState('')
-  const [salvando, setSalvando] = useState(false)
-  const { toast } = useToast()
   const { role } = useAuth()
   const ehAdmin = role === 'admin'
   // Tags do time + resolução do contato canônico (por telefone) para a seção
   // "Tags da família" — carregados junto com o painel, sem recarregar a página.
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
+  const [contato, setContato] = useState<DadosContato | null>(null)
   const [contatoId, setContatoId] = useState<string | null>(null)
   const { filhos, tagsContato } = useTagsDaFamilia(contatoId, tagsDoTime)
 
@@ -63,13 +58,17 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         if (cancelado) return
         setTagsDoTime(tags)
         const chave = chaveContato(conversa.phone_number || '')
-        const achou = contatos.find((contato) => {
-          const phones = Array.isArray(contato.phones) ? contato.phones : []
+        const achou = contatos.find((c) => {
+          const phones = Array.isArray(c.phones) ? c.phones : []
           return phones.some((tel) => chaveContato(String(tel)) === chave)
         })
+        setContato((achou as DadosContato) ?? null)
         setContatoId(achou?.id ?? null)
       } catch {
-        if (!cancelado) setContatoId(null)
+        if (!cancelado) {
+          setContato(null)
+          setContatoId(null)
+        }
       }
     })()
     return () => {
@@ -83,66 +82,30 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
   // a conversa traz hoje (display_name/family_name/profile_name).
   const nomeAtual = (conversa.contato_nome || '').trim() || nomeDaConversa(conversa)
 
-  useEffect(() => {
-    setEditando(false)
-    setSalvando(false)
-  }, [conversa.id])
-
   /**
-   * Grava o novo nome em `contacts.canonical_name` do contato casado por
-   * telefone (últimos 8 dígitos). Cria o contato quando ele ainda não existe —
-   * renomear também é cadastrar. O que hoje é atualizado (family_name /
-   * display_name da conversa) continua sendo atualizado em conjunto.
+   * Após salvar a ficha: espelha o nome na conversa (o inbox usa os nomes da
+   * conversa até o próximo carregamento) e atualiza o contato local.
    */
-  const renomear = async () => {
-    const novo = valor.trim()
-    if (!novo || salvando) return
-    setSalvando(true)
-    try {
-      const chave = chaveContato(conversa.phone_number || '')
-      if (chave && teamId) {
-        // Contato existente por telefone: getFullList do time + casamento pelos
-        // últimos 8 dígitos do phones (o campo é json de strings — a API não
-        // consulta dentro do array no filtro). O filtro `team` no servidor
-        // evita baixar contatos de outra escola.
-        const porTelefone = await pb.collection('contacts').getFullList({
-          filter: `team = "${teamId}"`,
-          sort: '-created',
-          batch: 500,
+  const aposSalvar = async (atualizado: DadosContato) => {
+    const novoNome = String(atualizado.canonical_name || '').trim()
+    if (novoNome && !contatoId) {
+      // A ficha criou o contato (não estava casado) — passa a valer.
+      setContato(atualizado)
+      setContatoId(atualizado.id)
+    } else {
+      setContato(atualizado)
+    }
+    if (novoNome) {
+      try {
+        await pb.collection('whatsapp_conversations').update(conversa.id, {
+          family_name: novoNome,
+          display_name: novoNome,
+          name_edited: true,
         })
-        const existente = porTelefone.find((contato) => {
-          const phones = Array.isArray(contato.phones) ? contato.phones : []
-          return phones.some((tel) => chaveContato(String(tel)) === chave)
-        })
-        if (existente) {
-          await pb.collection('contacts').update(existente.id, { canonical_name: novo })
-        } else {
-          await pb.collection('contacts').create({
-            team: teamId,
-            canonical_name: novo,
-            phones: [chave],
-            origin: 'whatsapp',
-            source_refs: [{ type: 'conversa', id: conversa.id }],
-          })
-        }
+      } catch {
+        /* nome da conversa é espelho — falha não invalida a ficha */
       }
-      // Continua atualizando o que hoje é atualizado (conversa).
-      await pb.collection('whatsapp_conversations').update(conversa.id, {
-        family_name: novo,
-        display_name: novo,
-        name_edited: true,
-      })
-      toast({ title: 'Contato renomeado', description: `Agora é “${novo}”.` })
-      setEditando(false)
       await onNomeAlterado?.()
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro ao renomear',
-        description: getErrorMessage(err),
-        variant: 'destructive',
-      })
-    } finally {
-      setSalvando(false)
     }
   }
 
@@ -150,63 +113,33 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
 
   return (
     <div className="space-y-3 p-4 text-sm">
-      {/* Nome do contato — clicar no lápis abre a edição inline. */}
+      {/* Nome e telefone do contato (identificador da base canônica). */}
       <div className="flex items-center gap-2">
         <User className="h-4 w-4 shrink-0 text-slate-400" />
-        {editando ? (
-          <form
-            className="flex min-w-0 flex-1 items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void renomear()
-            }}
-          >
-            <Input
-              autoFocus
-              value={valor}
-              onChange={(e) => setValor(e.target.value)}
-              placeholder="Nome do contato"
-              className="h-8 text-sm"
-              disabled={salvando}
-            />
-            <Button
-              type="submit"
-              size="sm"
-              className="h-8 px-2.5"
-              disabled={salvando || !valor.trim()}
-            >
-              {salvando ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Check className="h-3.5 w-3.5" />
-              )}
-              <span className="sr-only">Salvar nome</span>
-            </Button>
-          </form>
-        ) : (
-          <>
-            <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{nomeAtual}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 w-7 p-0 text-slate-400 hover:text-slate-600"
-              onClick={() => {
-                setValor(nomeAtual === conversa.phone_number ? '' : nomeAtual)
-                setEditando(true)
-              }}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span className="sr-only">Renomear contato</span>
-            </Button>
-          </>
-        )}
+        <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{nomeAtual}</span>
       </div>
-
-      {/* Telefone: único identificador do contato na base canônica. */}
       <div className="flex items-center gap-2 text-slate-600">
         <Phone className="h-4 w-4 shrink-0 text-slate-400" />
         <span className="truncate">{conversa.phone_number}</span>
+      </div>
+
+      {/* Dados gerais do contato — TODOS os usuários editam (nome, telefone,
+          endereço, e-mail, observações). Sem contato casado, a ficha cria um. */}
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <FormDadosContato
+          compacto
+          contato={
+            contato || {
+              id: '__novo__',
+              canonical_name: nomeAtual !== conversa.phone_number ? nomeAtual : '',
+              phones: conversa.phone_number ? [conversa.phone_number] : [],
+            }
+          }
+          ehNovo={!contato}
+          teamId={teamId}
+          refConversa={{ type: 'conversa', id: conversa.id }}
+          onSalvo={aposSalvar}
+        />
       </div>
 
       {/* Relações de família (cônjuge/filhos) — TODOS os usuários editam (Run A). */}
@@ -255,7 +188,7 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         </div>
       ) : ehAdmin ? (
         <p className="text-[11px] text-slate-400 italic">
-          Contato ainda não casado com a base — renomeie para cadastrar.
+          Contato ainda não casado com a base — salve a ficha para cadastrar.
         </p>
       ) : null}
 

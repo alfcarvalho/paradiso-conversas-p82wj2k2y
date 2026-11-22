@@ -36,6 +36,7 @@ import { GradePicker } from '@/components/GradePicker'
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { PainelRelacoesAluno } from '@/components/PainelRelacoesAluno'
+import { FormDadosAluno } from '@/components/FormDadosAluno'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -836,6 +837,23 @@ export const Students: React.FC = () => {
                   {new Date(selectedStudent.created).toLocaleDateString('pt-BR')}
                 </SheetDescription>
               </SheetHeader>
+
+              {/* Dados gerais do aluno — TODOS os usuários editam (nome,
+                  nascimento, observações). Série/turno/plano são espelho do
+                  enrollment do ano corrente e ficam na seção pedagógica. */}
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
+                <FormDadosAluno
+                  aluno={selectedStudent}
+                  onSalvo={(atualizado) => {
+                    setSelectedStudent((prev) =>
+                      prev && prev.id === atualizado.id
+                        ? ({ ...prev, ...atualizado } as Student)
+                        : prev,
+                    )
+                    void loadData()
+                  }}
+                />
+              </div>
 
               {/* Tags do time (coleção tags) — aplicar/remover é admin-only */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">

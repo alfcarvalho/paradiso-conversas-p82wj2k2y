@@ -3,12 +3,21 @@ import pb from '@/lib/pocketbase/client'
 import { authService, activityService } from '@/services/crm'
 import type { User, Team, TeamMember, UserRole } from '@/types/crm'
 
+/**
+ * Id do time canônico da escola ("Escola Paradiso" real — Sede - Guará, com
+ * slug/logo). Existem dois times com esse nome (um de teste, vazio) e pegar a
+ * membership errada deixava o papel do usuário nulo, travando edições.
+ */
+const TIME_CANONICO_PARADISO = '3oa9s5vp8qv4wsu'
+
 interface AuthContextType {
   user: User | null
   team: Team | null
   membership: TeamMember | null
   userTeams: Team[]
   role: UserRole | null
+  /** Erro visível quando o papel não pôde ser resolvido (nunca trava em silêncio). */
+  erroPapel: string | null
   pendingFollowupCount: number
   isLoading: boolean
   loading: boolean
@@ -43,6 +52,7 @@ const AuthContext = createContext<AuthContextType>({
   membership: null,
   userTeams: [],
   role: null,
+  erroPapel: null,
   pendingFollowupCount: 0,
   isLoading: true,
   loading: true,
@@ -75,6 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [membership, setMembership] = useState<TeamMember | null>(null)
   const [userTeams, setUserTeams] = useState<Team[]>([])
   const [pendingFollowupCount, setPendingFollowupCount] = useState<number>(0)
+  const [erroPapel, setErroPapel] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
 
   const refreshFollowupsCount = useCallback(async () => {
@@ -98,6 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMembership(null)
         setUserTeams([])
         setPendingFollowupCount(0)
+        setErroPapel(null)
         setIsLoading(false)
         return
       }
@@ -124,22 +136,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setUserTeams(teamsList)
 
+      // Time canônico primeiro: a membership[0] pode apontar para o time de
+      // teste duplicado, e o papel real (admin/secretaria) vem do canônico.
       if (memberships.length > 0) {
-        const activeMem = memberships[0]
+        const activeMem =
+          memberships.find((m) => m.team === TIME_CANONICO_PARADISO) || memberships[0]
         setMembership(activeMem)
-        if (activeMem.expand?.team) {
-          setTeam(activeMem.expand.team)
-        } else if (teamsList.length > 0) {
-          setTeam(teamsList[0])
+
+        let teamResolvido: Team | null = activeMem.expand?.team || null
+        if (!teamResolvido) {
+          try {
+            teamResolvido = await pb.collection('teams').getOne<Team>(activeMem.team)
+          } catch {
+            teamResolvido = null
+          }
+        }
+        if (!teamResolvido && teamsList.length > 0) teamResolvido = teamsList[0]
+        if (teamResolvido) setTeam(teamResolvido)
+
+        // Papel nunca fica nulo em silêncio: se a membership não trouxer role,
+        // mostra erro visível (banner) em vez de travar edições sem aviso.
+        if (activeMem.role) {
+          setErroPapel(null)
+        } else {
+          console.error('Membership sem papel definido:', activeMem.id)
+          setErroPapel('Seu vínculo com o time está sem papel definido.')
         }
       } else {
         setMembership(null)
         setTeam(null)
+        setErroPapel('Nenhum vínculo ativo com um time — peça acesso ao administrador.')
       }
 
       await refreshFollowupsCount()
     } catch (err) {
       console.error('Error refreshing auth:', err)
+      setErroPapel('Não foi possível verificar seu papel na equipe. Recarregue a página.')
     } finally {
       setIsLoading(false)
     }
@@ -154,6 +186,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const memberships = await authService.getUserMemberships(user.id)
         const mem = memberships.find((m) => m.team === teamId) || null
         setMembership(mem)
+        if (mem?.role) {
+          setErroPapel(null)
+        } else {
+          setErroPapel('Não foi possível definir seu papel neste time.')
+        }
       }
     } catch {
       /* intentionally ignored */
@@ -179,6 +216,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setMembership(null)
     setUserTeams([])
     setPendingFollowupCount(0)
+    setErroPapel(null)
   }
 
   const role: UserRole | null = membership?.role || null
@@ -242,6 +280,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         membership,
         userTeams,
         role,
+        erroPapel,
         pendingFollowupCount,
         isLoading,
         loading: isLoading,
@@ -268,6 +307,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
       }}
     >
+      {/* Erro de papel NUNCA silencioso: com times duplicados a resolução
+          pode falhar — o usuário precisa saber por que a edição trava. */}
+      {erroPapel && isAuthenticated && (
+        <div className="fixed bottom-4 right-4 z-[100] max-w-sm rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 shadow-lg">
+          <p className="font-bold">Não foi possível definir seu papel na equipe</p>
+          <p className="mt-0.5">
+            {erroPapel} Algumas ações (tags, matrículas) podem ficar bloqueadas — recarregue a
+            página ou peça ao administrador para revisar seu vínculo.
+          </p>
+        </div>
+      )}
       {children}
     </AuthContext.Provider>
   )

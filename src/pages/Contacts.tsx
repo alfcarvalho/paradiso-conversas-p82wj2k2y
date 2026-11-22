@@ -58,6 +58,7 @@ import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
+import { FormDadosContato } from '@/components/FormDadosContato'
 import { carregarContatos } from '@/services/contatosImport'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
@@ -774,6 +775,22 @@ export const Contacts: React.FC = () => {
         <SheetContent className="w-full sm:max-w-md p-6 overflow-y-auto space-y-5">
           {painel && (
             <>
+              {/* Dados gerais do contato — TODOS os usuários editam (nome,
+                  telefone, endereço, e-mail, observações). */}
+              {painel.contatoId && team && (
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
+                  <FormDadosContato
+                    contato={{ id: painel.contatoId, canonical_name: painel.nome }}
+                    onSalvo={(atualizado) => {
+                      // Reflete o nome salvo no cabeçalho do painel e recarrega a lista.
+                      const novoNome = String(atualizado.canonical_name || '').trim()
+                      setPainel((prev) => (prev && novoNome ? { ...prev, nome: novoNome } : prev))
+                      void carregar()
+                    }}
+                  />
+                </div>
+              )}
+
               <SheetHeader className="space-y-1 text-left">
                 <SheetTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
                   <UserRound className="w-5 h-5 text-teal-600" />
