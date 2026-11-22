@@ -1,9 +1,14 @@
 // Carga da base de matrículas 2026 — FONTE: planilha enviada pelo usuário.
 //
+// STATUS: a carga 2026 JÁ FOI EXECUTADA (211 alunos 2026, 2ª execução idempotente
+// com 0 criados). A tela temporária de disparo (/carga-2026) foi REMOVIDA do app.
+// Este endpoint continua deployado apenas como rota autenticada, sem interface;
+// não é chamado pelo app. Não há mais caminho de interface para carga de planilha.
+//
 // REGRA INEGOCIÁVEL: este hook NÃO contém NENHUM dado da planilha. Ele só é a
-// LÓGICA de importação (executada sob demanda). Os dados chegam no body da
-// requisição, vindos do navegador (a tela /carga-2026 lê o arquivo .xlsx local
-// e envia as linhas das abas "Matrícula" e "Cancelamento").
+// LÓGICA de importação (executada sob demanda). Os dados chegariam no body da
+// requisição, vindos do navegador (a antiga tela lia o arquivo .xlsx local
+// e enviava as linhas das abas "Matrícula" e "Cancelamento").
 //
 // ⚠ JSVM (goja): este arquivo é JS PURO, escrito para NÃO gerar auxiliares de
 // transpilação (__spreadValues / __spreadArrays / __assign etc.), que NÃO
