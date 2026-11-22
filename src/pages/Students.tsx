@@ -34,7 +34,7 @@ import {
 } from '@/types/crm'
 import { GradePicker } from '@/components/GradePicker'
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
-import type { Tag } from '@/types/crm'
+import type { TagCatalogo } from '@/components/TagsPessoa'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -86,7 +86,7 @@ export const Students: React.FC = () => {
   const [nomePorChave, setNomePorChave] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
   // Tags do time (coleção tags) e override local por aluno (pós-gravação).
-  const [tagsDoTime, setTagsDoTime] = useState<Tag[]>([])
+  const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
 
   // Filters & Search
@@ -182,7 +182,7 @@ export const Students: React.FC = () => {
           })
           .catch(() => []),
         // Catálogo de tags do time (coleção tags) — para a ficha do aluno.
-        carregarTagsDoTime(team.id).catch(() => [] as Tag[]),
+        carregarTagsDoTime(team.id).catch(() => [] as TagCatalogo[]),
       ])
       setStudents(stList)
       setGrades(grList)

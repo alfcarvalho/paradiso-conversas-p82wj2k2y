@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import pb from '@/lib/pocketbase/client'
 import { Chip, TagsPessoa, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
-import type { Tag } from '@/types/crm'
+import type { TagCatalogo } from '@/components/TagsPessoa'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
@@ -41,7 +41,7 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
   const ehAdmin = role === 'admin'
   // Tags do time + resolução do contato canônico (por telefone) para a seção
   // "Tags da família" — carregados junto com o painel, sem recarregar a página.
-  const [tagsDoTime, setTagsDoTime] = useState<Tag[]>([])
+  const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [contatoId, setContatoId] = useState<string | null>(null)
   const { filhos, tagsContato } = useTagsDaFamilia(contatoId, tagsDoTime)
 
@@ -50,8 +50,11 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
     if (!teamId) return
     ;(async () => {
       try {
+        // Catálogo COMPLETO (sem filtro de escopo): o TagsPessoa filtra os
+        // sugeridos pelo escopo, mas os chips dos filhos precisam de tags de
+        // escopo student (ex.: "Matriculado 2027") que estão no mesmo catálogo.
         const [tags, contatos] = await Promise.all([
-          carregarTagsDoTime(teamId, 'contact'),
+          carregarTagsDoTime(teamId),
           // Casamento por telefone: últimos 8 dígitos do phones (o campo é json
           // de strings — a API não consulta dentro do array no filtro).
           pb.collection('contacts').getFullList({ filter: `team = "${teamId}"` }),

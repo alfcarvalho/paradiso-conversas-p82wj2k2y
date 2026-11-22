@@ -513,6 +513,8 @@ export interface Student extends RecordModel {
   notes?: string
   grade_override?: boolean
   grade_override_reason?: string
+  /** Tags do time aplicadas ao aluno (multi-relação p/ tags). */
+  tags?: string[]
   expand?: {
     deal?: Deal
     team?: Team

@@ -13,7 +13,7 @@ import pb from '@/lib/pocketbase/client'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import type { Tag, TagScope } from '@/types/crm'
+import type { TagScope } from '@/types/crm'
 
 /** Forma mínima que o componente manuseia (Tag do CRM sem metadados PocketBase). */
 export type TagCatalogo = {
@@ -173,8 +173,8 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
     }
   }
 
-  const aplicar = (tag: Tag) => gravar([...idsAtuais, tag.id])
-  const remover = (tag: Tag) => gravar(idsAtuais.filter((id) => id !== tag.id))
+  const aplicar = (tag: TagCatalogo) => gravar([...idsAtuais, tag.id])
+  const remover = (tag: TagCatalogo) => gravar(idsAtuais.filter((id) => id !== tag.id))
 
   return (
     <div className="space-y-2">

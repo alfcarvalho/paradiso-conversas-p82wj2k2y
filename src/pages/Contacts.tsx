@@ -54,8 +54,9 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet'
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
+import type { TagCatalogo } from '@/components/TagsPessoa'
 import { carregarContatos } from '@/services/contatosImport'
-import type { Deal, Tag, WhatsAppConversation } from '@/types/crm'
+import type { Deal, WhatsAppConversation } from '@/types/crm'
 
 /**
  * Tela de Contatos.
@@ -121,7 +122,7 @@ export const Contacts: React.FC = () => {
   const [basePorTelefone, setBasePorTelefone] = useState<
     Map<string, { id: string; tagsIds: string[] }>
   >(new Map())
-  const [tagsDoTime, setTagsDoTime] = useState<Tag[]>([])
+  const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [painel, setPainel] = useState<ContatoRow | null>(null)
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
 
