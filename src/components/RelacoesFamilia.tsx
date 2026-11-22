@@ -61,7 +61,7 @@ export function useBuscarContatos(
           // consulta dentro do array — o refinamento por nome é feito aqui).
           `team = "${teamId}"`
         : q
-          ? `(canonical_name ~ "${q}" || name ~ "${q}")`
+          ? `canonical_name ~ "${q}"`
           : '',
     ]
       .filter(Boolean)
