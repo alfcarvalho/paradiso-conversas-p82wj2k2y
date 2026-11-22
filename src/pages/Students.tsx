@@ -873,8 +873,9 @@ export const Students: React.FC = () => {
                 />
               </div>
 
-              {/* Pais & Irmãos — TODOS os usuários editam (Run A); irmãos derivam dos pais comuns. */}
-              {team && <PainelRelacoesAluno alunoId={selectedStudent.id} teamId={team.id} />}
+              {/* Família — ÚNICA seção: pais vinculados + referências "da
+                  importação" + irmãos derivados (TODOS os usuários editam). */}
+              <PainelRelacoesAluno alunoId={selectedStudent.id} teamId={team?.id} />
 
               {/* Pedagógico & Turma (Visão ou Edição) */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
@@ -1050,18 +1051,6 @@ export const Students: React.FC = () => {
                   </div>
                 )}
               </div>
-
-              {/* Família — ÚNICA seção: o PainelRelacoesAluno (pais/contatos
-                  vinculados, com referências "da importação") cobre o que o
-                  bloco antigo "Família & Responsáveis" mostrava. */}
-              <PainelRelacoesAluno
-                aluno={selectedStudent}
-                teamId={team?.id}
-                onAlterado={() => {
-                  // Reflete vínculo de contato no aluno sem reabrir a ficha.
-                  void carregar()
-                }}
-              />
 
               {/* Notes */}
               {selectedStudent.notes && (

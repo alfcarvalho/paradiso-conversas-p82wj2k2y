@@ -58,7 +58,9 @@ import { carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
+import type { DadosContato } from '@/components/FormDadosContato'
 import { carregarContatos } from '@/services/contatosImport'
+import pb from '@/lib/pocketbase/client'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
 /**
@@ -128,6 +130,27 @@ export const Contacts: React.FC = () => {
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [painel, setPainel] = useState<ContatoRow | null>(null)
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
+  // Registro canônico completo do painel (a FichaContato exige o `contato`):
+  // carregado ao abrir o painel; null quando o contato ainda não está casado.
+  const [contatoPainel, setContatoPainel] = useState<DadosContato | null>(null)
+
+  useEffect(() => {
+    setContatoPainel(null)
+    const id = painel?.contatoId
+    if (!id) return
+    let ativo = true
+    pb.collection('contacts')
+      .getOne<DadosContato>(id)
+      .then((r) => {
+        if (ativo) setContatoPainel(r)
+      })
+      .catch(() => {
+        if (ativo) setContatoPainel(null)
+      })
+    return () => {
+      ativo = false
+    }
+  }, [painel?.contatoId])
 
   // Busca e filtros
   const [busca, setBusca] = useState('')
@@ -781,6 +804,7 @@ export const Contacts: React.FC = () => {
             <FichaContato
               nome={painel.nome}
               telefone={painel.telefone}
+              contato={contatoPainel}
               contatoId={painel.contatoId}
               teamId={team?.id}
               refConversa={
@@ -799,6 +823,7 @@ export const Contacts: React.FC = () => {
                 // (quando a ficha criou o registro, o contatoId passa a valer).
                 const novoNome = String(atualizado.canonical_name || '').trim()
                 const novoId = atualizado.id && atualizado.id !== '__novo__' ? atualizado.id : null
+                setContatoPainel(atualizado)
                 setPainel((prev) =>
                   prev
                     ? { ...prev, nome: novoNome || prev.nome, contatoId: novoId ?? prev.contatoId }
