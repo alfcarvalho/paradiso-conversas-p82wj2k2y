@@ -9,10 +9,14 @@
 // espelho em curso: quando o espelho grava o inverso, o hook do inverso vê a
 // flag e não propaga de volta — é isso que corta o loop.
 //
-// Limitação do JSVM: os callbacks rodam num pool separado e NÃO enxergam
-// declarações de topo deste arquivo (nem closures de função externa). Por isso
-// cada callback é autocontido: toda a lógica está DENTRO dele. A duplicação
-// abaixo é intencional — não "refatorar" para helpers de topo.
+// Limitações do JSVM respeitadas aqui:
+//   1. Os callbacks rodam num pool separado e NÃO enxergam declarações de
+//      topo deste arquivo — cada callback é autocontido (duplicação
+//      INTENCIONAL, não "refatorar" para helpers de topo).
+//   2. Nos eventos After*Success do PB v0.23 `e.collection` é undefined —
+//      o nome da coleção vem de e.record.collection().name, com fallback.
+//   3. Record não tem `.original`; o valor anterior do update vem de
+//      `e.original` (campo do evento). No create, anterior é vazio.
 
 onRecordAfterCreateSuccess(
   (e) => {
@@ -43,18 +47,19 @@ onRecordAfterCreateSuccess(
         return ids
       }
 
-      const antesDe = (r, campo) => {
+      // Estado ANTERIOR do campo: no create é vazio por definição.
+      const antesDe = (anterior, campo) => {
         try {
-          if (r.original && r.original.get) return idsDe(r.original.get(campo))
+          if (anterior && anterior.get) return idsDe(anterior.get(campo))
         } catch (_) {}
         return []
       }
 
       // Espelha spouse entre contatos (maxSelect 1).
-      const espelharSpouse = (contato) => {
+      const espelharSpouse = (contato, anterior) => {
         const novo = idsDe(contato.get('spouse'))
         const outroId = novo.length > 0 ? novo[0] : ''
-        const antigo = antesDe(contato, 'spouse')
+        const antigo = antesDe(anterior, 'spouse')
         const antigoId = antigo.length > 0 ? antigo[0] : ''
 
         if (antigoId && antigoId !== outroId) {
@@ -66,7 +71,14 @@ onRecordAfterCreateSuccess(
               ex.set(FLAG, true)
               $app.save(ex)
             }
-          } catch (_) {}
+          } catch (errEx) {
+            console.log(
+              'familia_relacoes (create): falha ao limpar ex-conjuge ' +
+                antigoId +
+                ' | ' +
+                (errEx && errEx.message ? errEx.message : errEx),
+            )
+          }
         }
 
         if (outroId && outroId !== contato.id) {
@@ -77,14 +89,21 @@ onRecordAfterCreateSuccess(
               outro.set(FLAG, true)
               $app.save(outro)
             }
-          } catch (_) {}
+          } catch (errOutro) {
+            console.log(
+              'familia_relacoes (create): falha ao espelhar spouse no contato ' +
+                outroId +
+                ' | ' +
+                (errOutro && errOutro.message ? errOutro.message : errOutro),
+            )
+          }
         }
       }
 
       // Espelha children (contato) ↔ parents (aluno).
-      const espelharFilhos = (contato) => {
+      const espelharFilhos = (contato, anterior) => {
         const filhos = idsDe(contato.get('children'))
-        const antes = antesDe(contato, 'children')
+        const antes = antesDe(anterior, 'children')
 
         // Removidos: o aluno perde este contato dos pais.
         for (let i = 0; i < antes.length; i++) {
@@ -100,7 +119,16 @@ onRecordAfterCreateSuccess(
               aluno.set(FLAG, true)
               $app.save(aluno)
             }
-          } catch (_) {}
+          } catch (errRem) {
+            console.log(
+              'familia_relacoes (create): falha ao remover pai ' +
+                contato.id +
+                ' do aluno ' +
+                idFilho +
+                ' | ' +
+                (errRem && errRem.message ? errRem.message : errRem),
+            )
+          }
         }
 
         // Adicionados: o aluno passa a ter este contato como pai/mãe.
@@ -116,14 +144,23 @@ onRecordAfterCreateSuccess(
               aluno.set(FLAG, true)
               $app.save(aluno)
             }
-          } catch (_) {}
+          } catch (errAdd) {
+            console.log(
+              'familia_relacoes (create): falha ao add pai ' +
+                contato.id +
+                ' no aluno ' +
+                idFilho +
+                ' | ' +
+                (errAdd && errAdd.message ? errAdd.message : errAdd),
+            )
+          }
         }
       }
 
       // Espelha parents (aluno) ↔ children (contato).
-      const espelharPais = (aluno) => {
+      const espelharPais = (aluno, anterior) => {
         const pais = idsDe(aluno.get('parents'))
-        const antes = antesDe(aluno, 'parents')
+        const antes = antesDe(anterior, 'parents')
 
         // Removidos: o contato perde este aluno dos filhos.
         for (let i = 0; i < antes.length; i++) {
@@ -139,7 +176,16 @@ onRecordAfterCreateSuccess(
               contato.set(FLAG, true)
               $app.save(contato)
             }
-          } catch (_) {}
+          } catch (errRem) {
+            console.log(
+              'familia_relacoes (create): falha ao remover filho ' +
+                aluno.id +
+                ' do contato ' +
+                idPai +
+                ' | ' +
+                (errRem && errRem.message ? errRem.message : errRem),
+            )
+          }
         }
 
         // Adicionados: o contato passa a ter este aluno como filho.
@@ -155,36 +201,82 @@ onRecordAfterCreateSuccess(
               contato.set(FLAG, true)
               $app.save(contato)
             }
-          } catch (_) {}
+          } catch (errAdd) {
+            console.log(
+              'familia_relacoes (create): falha ao add filho ' +
+                aluno.id +
+                ' no contato ' +
+                idPai +
+                ' | ' +
+                (errAdd && errAdd.message ? errAdd.message : errAdd),
+            )
+          }
         }
       }
 
-      const colecao = e.collection.name
+      // Neste evento (AfterCreateSuccess, PB v0.23) e.collection é undefined:
+      // resolver o nome da coleção pelo registro, com fallbacks e sem quebrar.
+      let colecao = ''
+      try {
+        const rec = e.record
+        if (
+          rec &&
+          typeof rec.collection === 'function' &&
+          rec.collection() &&
+          rec.collection().name
+        ) {
+          colecao = rec.collection().name
+        } else if (e.collection && e.collection.name) {
+          colecao = e.collection.name
+        } else if (rec && rec.collectionId) {
+          try {
+            const col = $app.findCollectionByNameOrId(rec.collectionId)
+            if (col && col.name) colecao = col.name
+          } catch (_) {}
+        }
+      } catch (errCol) {
+        console.log(
+          'familia_relacoes (create): nao resolveu a colecao | ' +
+            (errCol && errCol.message ? errCol.message : errCol),
+        )
+      }
+      if (!colecao || (colecao !== 'contacts' && colecao !== 'students')) {
+        console.log(
+          'familia_relacoes (create): colecao indefinida — e.record=' +
+            typeof (e && e.record) +
+            ', resolvido=' +
+            colecao,
+        )
+        return
+      }
+
       const r = e.record
-      if (colecao !== 'contacts' && colecao !== 'students') return
       if (ehEspelho(r)) return
 
+      const anterior = null // create: não há valor anterior
       if (colecao === 'contacts') {
-        const mudouSpouse = idsDe(r.get('spouse')).join(',') !== antesDe(r, 'spouse').join(',')
+        const mudouSpouse =
+          idsDe(r.get('spouse')).join(',') !== antesDe(anterior, 'spouse').join(',')
         const mudouChildren =
-          idsDe(r.get('children')).join(',') !== antesDe(r, 'children').join(',')
+          idsDe(r.get('children')).join(',') !== antesDe(anterior, 'children').join(',')
         if (mudouSpouse) {
           console.log('familia_relacoes: espelhando spouse do contato ' + r.id)
-          espelharSpouse(r)
+          espelharSpouse(r, anterior)
         }
         if (mudouChildren) {
           console.log('familia_relacoes: espelhando children do contato ' + r.id)
-          espelharFilhos(r)
+          espelharFilhos(r, anterior)
         }
       } else {
-        const mudouParents = idsDe(r.get('parents')).join(',') !== antesDe(r, 'parents').join(',')
+        const mudouParents =
+          idsDe(r.get('parents')).join(',') !== antesDe(anterior, 'parents').join(',')
         if (mudouParents) {
           console.log('familia_relacoes: espelhando parents do aluno ' + r.id)
-          espelharPais(r)
+          espelharPais(r, anterior)
         }
       }
     } catch (err) {
-      console.log('familia_relacoes (create): ' + err.message)
+      console.log('familia_relacoes (create): ' + err.message + ' | ' + (err.stack || ''))
     } finally {
       e.next()
     }
@@ -222,18 +314,19 @@ onRecordAfterUpdateSuccess(
         return ids
       }
 
-      const antesDe = (r, campo) => {
+      // Estado ANTERIOR do campo: vem de e.original (campo do evento update).
+      const antesDe = (anterior, campo) => {
         try {
-          if (r.original && r.original.get) return idsDe(r.original.get(campo))
+          if (anterior && anterior.get) return idsDe(anterior.get(campo))
         } catch (_) {}
         return []
       }
 
       // Espelha spouse entre contatos (maxSelect 1).
-      const espelharSpouse = (contato) => {
+      const espelharSpouse = (contato, anterior) => {
         const novo = idsDe(contato.get('spouse'))
         const outroId = novo.length > 0 ? novo[0] : ''
-        const antigo = antesDe(contato, 'spouse')
+        const antigo = antesDe(anterior, 'spouse')
         const antigoId = antigo.length > 0 ? antigo[0] : ''
 
         if (antigoId && antigoId !== outroId) {
@@ -245,7 +338,14 @@ onRecordAfterUpdateSuccess(
               ex.set(FLAG, true)
               $app.save(ex)
             }
-          } catch (_) {}
+          } catch (errEx) {
+            console.log(
+              'familia_relacoes (update): falha ao limpar ex-conjuge ' +
+                antigoId +
+                ' | ' +
+                (errEx && errEx.message ? errEx.message : errEx),
+            )
+          }
         }
 
         if (outroId && outroId !== contato.id) {
@@ -256,14 +356,21 @@ onRecordAfterUpdateSuccess(
               outro.set(FLAG, true)
               $app.save(outro)
             }
-          } catch (_) {}
+          } catch (errOutro) {
+            console.log(
+              'familia_relacoes (update): falha ao espelhar spouse no contato ' +
+                outroId +
+                ' | ' +
+                (errOutro && errOutro.message ? errOutro.message : errOutro),
+            )
+          }
         }
       }
 
       // Espelha children (contato) ↔ parents (aluno).
-      const espelharFilhos = (contato) => {
+      const espelharFilhos = (contato, anterior) => {
         const filhos = idsDe(contato.get('children'))
-        const antes = antesDe(contato, 'children')
+        const antes = antesDe(anterior, 'children')
 
         // Removidos: o aluno perde este contato dos pais.
         for (let i = 0; i < antes.length; i++) {
@@ -279,7 +386,16 @@ onRecordAfterUpdateSuccess(
               aluno.set(FLAG, true)
               $app.save(aluno)
             }
-          } catch (_) {}
+          } catch (errRem) {
+            console.log(
+              'familia_relacoes (update): falha ao remover pai ' +
+                contato.id +
+                ' do aluno ' +
+                idFilho +
+                ' | ' +
+                (errRem && errRem.message ? errRem.message : errRem),
+            )
+          }
         }
 
         // Adicionados: o aluno passa a ter este contato como pai/mãe.
@@ -295,14 +411,23 @@ onRecordAfterUpdateSuccess(
               aluno.set(FLAG, true)
               $app.save(aluno)
             }
-          } catch (_) {}
+          } catch (errAdd) {
+            console.log(
+              'familia_relacoes (update): falha ao add pai ' +
+                contato.id +
+                ' no aluno ' +
+                idFilho +
+                ' | ' +
+                (errAdd && errAdd.message ? errAdd.message : errAdd),
+            )
+          }
         }
       }
 
       // Espelha parents (aluno) ↔ children (contato).
-      const espelharPais = (aluno) => {
+      const espelharPais = (aluno, anterior) => {
         const pais = idsDe(aluno.get('parents'))
-        const antes = antesDe(aluno, 'parents')
+        const antes = antesDe(anterior, 'parents')
 
         // Removidos: o contato perde este aluno dos filhos.
         for (let i = 0; i < antes.length; i++) {
@@ -318,7 +443,16 @@ onRecordAfterUpdateSuccess(
               contato.set(FLAG, true)
               $app.save(contato)
             }
-          } catch (_) {}
+          } catch (errRem) {
+            console.log(
+              'familia_relacoes (update): falha ao remover filho ' +
+                aluno.id +
+                ' do contato ' +
+                idPai +
+                ' | ' +
+                (errRem && errRem.message ? errRem.message : errRem),
+            )
+          }
         }
 
         // Adicionados: o contato passa a ter este aluno como filho.
@@ -334,36 +468,82 @@ onRecordAfterUpdateSuccess(
               contato.set(FLAG, true)
               $app.save(contato)
             }
-          } catch (_) {}
+          } catch (errAdd) {
+            console.log(
+              'familia_relacoes (update): falha ao add filho ' +
+                aluno.id +
+                ' no contato ' +
+                idPai +
+                ' | ' +
+                (errAdd && errAdd.message ? errAdd.message : errAdd),
+            )
+          }
         }
       }
 
-      const colecao = e.collection.name
+      // Neste evento (AfterUpdateSuccess, PB v0.23) e.collection é undefined:
+      // resolver o nome da coleção pelo registro, com fallbacks e sem quebrar.
+      let colecao = ''
+      try {
+        const rec = e.record
+        if (
+          rec &&
+          typeof rec.collection === 'function' &&
+          rec.collection() &&
+          rec.collection().name
+        ) {
+          colecao = rec.collection().name
+        } else if (e.collection && e.collection.name) {
+          colecao = e.collection.name
+        } else if (rec && rec.collectionId) {
+          try {
+            const col = $app.findCollectionByNameOrId(rec.collectionId)
+            if (col && col.name) colecao = col.name
+          } catch (_) {}
+        }
+      } catch (errCol) {
+        console.log(
+          'familia_relacoes (update): nao resolveu a colecao | ' +
+            (errCol && errCol.message ? errCol.message : errCol),
+        )
+      }
+      if (!colecao || (colecao !== 'contacts' && colecao !== 'students')) {
+        console.log(
+          'familia_relacoes (update): colecao indefinida — e.record=' +
+            typeof (e && e.record) +
+            ', resolvido=' +
+            colecao,
+        )
+        return
+      }
+
       const r = e.record
-      if (colecao !== 'contacts' && colecao !== 'students') return
       if (ehEspelho(r)) return
 
+      const anterior = (e && e.original) || null // valor anterior no update
       if (colecao === 'contacts') {
-        const mudouSpouse = idsDe(r.get('spouse')).join(',') !== antesDe(r, 'spouse').join(',')
+        const mudouSpouse =
+          idsDe(r.get('spouse')).join(',') !== antesDe(anterior, 'spouse').join(',')
         const mudouChildren =
-          idsDe(r.get('children')).join(',') !== antesDe(r, 'children').join(',')
+          idsDe(r.get('children')).join(',') !== antesDe(anterior, 'children').join(',')
         if (mudouSpouse) {
           console.log('familia_relacoes: espelhando spouse do contato ' + r.id)
-          espelharSpouse(r)
+          espelharSpouse(r, anterior)
         }
         if (mudouChildren) {
           console.log('familia_relacoes: espelhando children do contato ' + r.id)
-          espelharFilhos(r)
+          espelharFilhos(r, anterior)
         }
       } else {
-        const mudouParents = idsDe(r.get('parents')).join(',') !== antesDe(r, 'parents').join(',')
+        const mudouParents =
+          idsDe(r.get('parents')).join(',') !== antesDe(anterior, 'parents').join(',')
         if (mudouParents) {
           console.log('familia_relacoes: espelhando parents do aluno ' + r.id)
-          espelharPais(r)
+          espelharPais(r, anterior)
         }
       }
     } catch (err) {
-      console.log('familia_relacoes (update): ' + err.message)
+      console.log('familia_relacoes (update): ' + err.message + ' | ' + (err.stack || ''))
     } finally {
       e.next()
     }
