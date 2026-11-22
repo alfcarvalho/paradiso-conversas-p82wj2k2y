@@ -175,6 +175,7 @@ export function PainelRelacoesAluno({ alunoId, teamId }: PainelRelacoesAlunoProp
             placeholder="Buscar pai/mãe pelo nome ou telefone…"
             resultados={contatos}
             buscando={buscando}
+            onTermoMudou={setBuscaPai}
             onSelecionar={async (id, nome) => {
               const atuais = idsPais
               if (atuais.includes(id)) return

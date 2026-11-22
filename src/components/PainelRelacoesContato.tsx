@@ -160,6 +160,7 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
             placeholder="Buscar contato pelo nome ou telefone…"
             resultados={conjuges}
             buscando={buscandoConjuge}
+            onTermoMudou={setBuscaConjuge}
             desabilitado={!contatoId}
             onSelecionar={async (id, nome) => {
               const ok = await gravar({ spouse: id })
@@ -210,6 +211,7 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
           placeholder="Buscar aluno pelo nome…"
           resultados={alunos}
           buscando={buscandoAluno}
+          onTermoMudou={setBuscaFilho}
           desabilitado={!contatoId}
           onSelecionar={async (id, nome) => {
             const atuais = idsFilhos

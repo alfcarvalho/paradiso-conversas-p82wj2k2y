@@ -211,6 +211,7 @@ export function BuscaRelacao({
   buscando,
   desabilitado,
   onSelecionar,
+  onTermoMudou,
 }: {
   placeholder: string
   resultados: { id: string; nome: string }[]
@@ -218,6 +219,12 @@ export function BuscaRelacao({
   /** Desabilita o input (ex.: contato não casado — salvar a ficha primeiro). */
   desabilitado?: boolean
   onSelecionar: (id: string, nome: string) => void
+  /**
+   * Repassa o termo digitado ao dono do painel — é ele que alimenta o hook de
+   * busca (useBuscarContatos/useBuscarAlunos). Sem isso o dropdown mostra só os
+   * primeiros resultados sem filtro.
+   */
+  onTermoMudou: (termo: string) => void
 }) {
   const [termo, setTermo] = useState('')
   const [aberto, setAberto] = useState(false)
@@ -239,6 +246,7 @@ export function BuscaRelacao({
           value={termo}
           onChange={(e) => {
             setTermo(e.target.value)
+            onTermoMudou(e.target.value)
             setAberto(true)
           }}
           onFocus={() => setAberto(true)}
@@ -264,6 +272,7 @@ export function BuscaRelacao({
                 onClick={() => {
                   onSelecionar(r.id, r.nome)
                   setTermo('')
+                  onTermoMudou('')
                   setAberto(false)
                 }}
                 className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-teal-50"
