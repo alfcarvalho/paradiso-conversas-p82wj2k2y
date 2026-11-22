@@ -33,6 +33,8 @@ import {
   validateStudentGradeDob,
 } from '@/types/crm'
 import { GradePicker } from '@/components/GradePicker'
+import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
+import type { Tag } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -71,7 +73,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 
 export const Students: React.FC = () => {
-  const { team, canEditEnrollments } = useAuth()
+  const { team, canEditEnrollments, role } = useAuth()
+  const ehAdmin = role === 'admin'
   const { toast } = useToast()
   const navigate = useNavigate()
 
@@ -82,6 +85,9 @@ export const Students: React.FC = () => {
   // o telefone do aluno casa (chaveTelefone), com fallback aos campos crus.
   const [nomePorChave, setNomePorChave] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
+  // Tags do time (coleção tags) e override local por aluno (pós-gravação).
+  const [tagsDoTime, setTagsDoTime] = useState<Tag[]>([])
+  const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('')
@@ -164,7 +170,7 @@ export const Students: React.FC = () => {
     if (!team) return
     setLoading(true)
     try {
-      const [stList, grList, clList, contatos] = await Promise.all([
+      const [stList, grList, clList, contatos, tags] = await Promise.all([
         studentService.getStudentsByTeam(team.id),
         schoolStructureService.getGradesByTeam(team.id).catch(() => [] as SchoolGrade[]),
         schoolStructureService.getClassesByTeam(team.id).catch(() => [] as SchoolClass[]),
@@ -175,10 +181,13 @@ export const Students: React.FC = () => {
             fields: 'id,canonical_name,name,phones',
           })
           .catch(() => []),
+        // Catálogo de tags do time (coleção tags) — para a ficha do aluno.
+        carregarTagsDoTime(team.id).catch(() => [] as Tag[]),
       ])
       setStudents(stList)
       setGrades(grList)
       setClasses(clList)
+      setTagsDoTime(tags)
 
       const mapa = new Map<string, string>()
       for (const c of contatos) {
@@ -800,6 +809,24 @@ export const Students: React.FC = () => {
                   {new Date(selectedStudent.created).toLocaleDateString('pt-BR')}
                 </SheetDescription>
               </SheetHeader>
+
+              {/* Tags do time (coleção tags) — aplicar/remover é admin-only */}
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+                  Tags do time
+                </span>
+                <TagsPessoa
+                  escopo="student"
+                  colecao="students"
+                  registroId={selectedStudent.id}
+                  idsAtuais={tagsOverride[selectedStudent.id] ?? selectedStudent.tags ?? []}
+                  tagsDoTime={tagsDoTime}
+                  podeEditar={ehAdmin}
+                  onAlterado={(novosIds) =>
+                    setTagsOverride((prev) => ({ ...prev, [selectedStudent.id]: novosIds }))
+                  }
+                />
+              </div>
 
               {/* Pedagógico & Turma (Visão ou Edição) */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">

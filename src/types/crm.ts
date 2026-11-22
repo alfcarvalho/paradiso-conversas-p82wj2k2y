@@ -585,11 +585,16 @@ export const FOUNDING_FAMILY_DISCOUNTS: Record<
 }
 
 // --- ANIVERSÁRIOS ---
+/** Escopo de aplicação da tag: contatos, alunos ou ambos (Run 2 do refactor). */
+export type TagScope = 'contact' | 'student' | 'both'
+
 export interface Tag extends RecordModel {
   team: string
   name: string
   description?: string
   color?: string
+  /** Onde a tag pode ser aplicada (migration 0093; vazio = legada = both). */
+  scope?: TagScope
   created_by_name?: string
   updated_by_name?: string
   clients_count?: number

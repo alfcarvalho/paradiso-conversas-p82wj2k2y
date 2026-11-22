@@ -3,6 +3,9 @@ import { Check, ExternalLink, Loader2, Pencil, Phone, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import pb from '@/lib/pocketbase/client'
+import { Chip, TagsPessoa, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
+import type { Tag } from '@/types/crm'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { chaveContato } from './useNomesContatos'
@@ -34,6 +37,41 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
   const [valor, setValor] = useState('')
   const [salvando, setSalvando] = useState(false)
   const { toast } = useToast()
+  const { role } = useAuth()
+  const ehAdmin = role === 'admin'
+  // Tags do time + resolução do contato canônico (por telefone) para a seção
+  // "Tags da família" — carregados junto com o painel, sem recarregar a página.
+  const [tagsDoTime, setTagsDoTime] = useState<Tag[]>([])
+  const [contatoId, setContatoId] = useState<string | null>(null)
+  const { filhos, tagsContato } = useTagsDaFamilia(contatoId, tagsDoTime)
+
+  useEffect(() => {
+    let cancelado = false
+    if (!teamId) return
+    ;(async () => {
+      try {
+        const [tags, contatos] = await Promise.all([
+          carregarTagsDoTime(teamId, 'contact'),
+          // Casamento por telefone: últimos 8 dígitos do phones (o campo é json
+          // de strings — a API não consulta dentro do array no filtro).
+          pb.collection('contacts').getFullList({ filter: `team = "${teamId}"` }),
+        ])
+        if (cancelado) return
+        setTagsDoTime(tags)
+        const chave = chaveContato(conversa.phone_number || '')
+        const achou = contatos.find((contato) => {
+          const phones = Array.isArray(contato.phones) ? contato.phones : []
+          return phones.some((tel) => chaveContato(String(tel)) === chave)
+        })
+        setContatoId(achou?.id ?? null)
+      } catch {
+        if (!cancelado) setContatoId(null)
+      }
+    })()
+    return () => {
+      cancelado = true
+    }
+  }, [teamId, conversa.id, conversa.phone_number])
 
   // Nome canônico (contacts): chega já enriquecido na conversa como
   // `contato_nome` (casamento por telefone feito pelo useNomesContatos do pai)
@@ -174,6 +212,45 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
           ))}
         </div>
       )}
+
+      {/* Tags da família: as do próprio contato + as de cada filho (students
+          via parent_contact), com etiqueta do filho ao lado do chip. */}
+      {contatoId ? (
+        <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+            Tags da família
+          </span>
+          <TagsPessoa
+            escopo="contact"
+            colecao="contacts"
+            registroId={contatoId}
+            idsAtuais={tagsContato}
+            tagsDoTime={tagsDoTime}
+            podeEditar={ehAdmin}
+          />
+          {filhos.map((f) =>
+            f.tags.length === 0 ? null : (
+              <div key={f.aluno} className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
+                  {f.aluno}
+                </span>
+                {f.tags.map((t) => (
+                  <Chip key={`${f.aluno}-${t.id}`} tag={t} />
+                ))}
+              </div>
+            ),
+          )}
+          {filhos.length === 0 && ehAdmin && (
+            <p className="text-[11px] text-slate-400 italic">
+              Nenhum aluno vinculado a este contato (parent_contact).
+            </p>
+          )}
+        </div>
+      ) : ehAdmin ? (
+        <p className="text-[11px] text-slate-400 italic">
+          Contato ainda não casado com a base — renomeie para cadastrar.
+        </p>
+      ) : null}
 
       {conversa.deal && (
         <div className="flex items-center gap-2">

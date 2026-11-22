@@ -14,6 +14,7 @@ import {
   Send,
   X,
   AlertCircle,
+  UserRound,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
@@ -45,7 +46,16 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
-import type { Deal, WhatsAppConversation } from '@/types/crm'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet'
+import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
+import { carregarContatos } from '@/services/contatosImport'
+import type { Deal, Tag, WhatsAppConversation } from '@/types/crm'
 
 /**
  * Tela de Contatos.
@@ -65,6 +75,10 @@ interface ContatoRow {
   temConversa: boolean
   ultimaMensagem?: string
   ultimaMensagemEm?: string
+  /** Id do registro na base canônica `contacts` (null = ainda sem registro). */
+  contatoId: string | null
+  /** Ids de tag aplicados no registro `contacts`. */
+  tagsIds: string[]
 }
 
 /** Normaliza telefone para os últimos 8 dígitos — mesma regra do webhook. */
@@ -94,14 +108,22 @@ const telefoneValido = (tel?: string): boolean => {
 }
 
 export const Contacts: React.FC = () => {
-  const { team } = useAuth()
-  const { toast } = useToast()
+  const { team, role } = useAuth()
   const navigate = useNavigate()
-
+  const { toast } = useToast()
+  const ehAdmin = role === 'admin'
   const [deals, setDeals] = useState<Deal[]>([])
   const [conversas, setConversas] = useState<WhatsAppConversation[]>([])
   const [carteiras, setCarteiras] = useState<Record<string, string>>({})
   const [carregando, setCarregando] = useState(true)
+
+  // Base canônica de contatos (contacts) e tags do time — para o painel.
+  const [basePorTelefone, setBasePorTelefone] = useState<
+    Map<string, { id: string; tagsIds: string[] }>
+  >(new Map())
+  const [tagsDoTime, setTagsDoTime] = useState<Tag[]>([])
+  const [painel, setPainel] = useState<ContatoRow | null>(null)
+  const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
 
   // Busca e filtros
   const [busca, setBusca] = useState('')
@@ -136,6 +158,25 @@ export const Contacts: React.FC = () => {
         mapaCarteiras[w.id] = w.name || ''
       }
       setCarteiras(mapaCarteiras)
+
+      // Base canônica (contacts) + catálogo de tags do time — o painel usa
+      // os dois para aplicar/remover tags no registro certo.
+      Promise.all([carregarContatos(team.id), carregarTagsDoTime(team.id)])
+        .then(([bases, tags]) => {
+          const mapa = new Map<string, { id: string; tagsIds: string[] }>()
+          for (const b of bases) {
+            for (const tel of b.phones) {
+              const k = chaveTelefone(tel)
+              if (k && !mapa.has(k))
+                mapa.set(k, { id: b.id, tagsIds: (b as unknown as { tags?: string[] }).tags || [] })
+            }
+          }
+          setBasePorTelefone(mapa)
+          setTagsDoTime(tags)
+        })
+        .catch(() => {
+          // Falha aqui não bloqueia a lista: o painel só fica sem tags.
+        })
     } catch {
       toast({
         variant: 'destructive',
@@ -207,6 +248,7 @@ export const Contacts: React.FC = () => {
         (d.title || '').trim() ||
         (conversa?.family_name || '').trim() ||
         'Sem nome'
+      const base = k ? basePorTelefone.get(k) : undefined
       linhas.push({
         deal: d,
         conversa,
@@ -215,6 +257,8 @@ export const Contacts: React.FC = () => {
         temConversa: Boolean(conversa),
         ultimaMensagem: conversa?.last_message,
         ultimaMensagemEm: conversa?.last_message_at,
+        contatoId: base?.id ?? null,
+        tagsIds: base?.tagsIds ?? [],
       })
     }
 
@@ -222,6 +266,9 @@ export const Contacts: React.FC = () => {
     for (const c of conversas) {
       const k = chaveTelefone(c.phone_number)
       if (k && telefonesUsados.has(k)) continue
+      const base = chaveTelefone(c.phone_number)
+        ? basePorTelefone.get(chaveTelefone(c.phone_number))
+        : undefined
       linhas.push({
         deal: null as unknown as Deal,
         conversa: c,
@@ -230,6 +277,8 @@ export const Contacts: React.FC = () => {
         temConversa: true,
         ultimaMensagem: c.last_message,
         ultimaMensagemEm: c.last_message_at,
+        contatoId: base?.id ?? null,
+        tagsIds: base?.tagsIds ?? [],
       })
     }
 
@@ -648,6 +697,16 @@ export const Contacts: React.FC = () => {
                     <Button
                       size="sm"
                       variant="outline"
+                      onClick={() => setPainel(c)}
+                      className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300"
+                      title="Abrir painel do contato"
+                    >
+                      <UserRound className="w-3 h-3" />
+                      Painel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
                       onClick={() => abrirNovaConversa(c)}
                       className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300"
                     >
@@ -678,6 +737,81 @@ export const Contacts: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* PAINEL DO CONTATO (tags do time no registro canônico `contacts`) */}
+      <Sheet open={Boolean(painel)} onOpenChange={(open) => !open && setPainel(null)}>
+        <SheetContent className="w-full sm:max-w-md p-6 overflow-y-auto space-y-5">
+          {painel && (
+            <>
+              <SheetHeader className="space-y-1 text-left">
+                <SheetTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <UserRound className="w-5 h-5 text-teal-600" />
+                  {painel.nome}
+                </SheetTitle>
+                <SheetDescription className="text-xs text-slate-500">
+                  {formatarTelefone(painel.telefone)}
+                  {painel.deal?.child_name ? ` • ${painel.deal.child_name}` : ''}
+                </SheetDescription>
+              </SheetHeader>
+
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+                  Tags do time
+                </span>
+                {painel.contatoId ? (
+                  <TagsPessoa
+                    escopo="contact"
+                    colecao="contacts"
+                    registroId={painel.contatoId}
+                    idsAtuais={tagsOverride[painel.contatoId] ?? painel.tagsIds}
+                    tagsDoTime={tagsDoTime}
+                    podeEditar={ehAdmin}
+                    onAlterado={async (novosIds) => {
+                      if (painel.contatoId) {
+                        setTagsOverride((prev) => ({ ...prev, [painel.contatoId]: novosIds }))
+                      }
+                    }}
+                  />
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">
+                    Este contato ainda não tem registro na base canônica — as tags ficam disponíveis
+                    após o primeiro casamento de telefone.
+                  </p>
+                )}
+              </div>
+
+              {painel.deal && (
+                <div className="p-4 bg-teal-50/50 rounded-2xl border border-teal-200/80 space-y-1.5 text-xs">
+                  <span className="font-bold text-teal-950 block">Família no funil:</span>
+                  {painel.deal.mother_name && (
+                    <p className="text-teal-900">
+                      Mãe: <span className="font-semibold">{painel.deal.mother_name}</span>
+                    </p>
+                  )}
+                  {painel.deal.father_name && (
+                    <p className="text-teal-900">
+                      Pai: <span className="font-semibold">{painel.deal.father_name}</span>
+                    </p>
+                  )}
+                  {painel.deal.child_name && (
+                    <p className="text-teal-900">
+                      Aluno: <span className="font-semibold">{painel.deal.child_name}</span>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <Button
+                variant="outline"
+                onClick={() => setPainel(null)}
+                className="w-full text-xs h-9"
+              >
+                Fechar painel
+              </Button>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
 
       {/* Modal */}
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
