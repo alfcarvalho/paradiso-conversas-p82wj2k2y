@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T02:35:18.820Z",
+  "generatedAt": "2026-11-22T02:53:55.290Z",
   "collections": [
     {
       "name": "users",
@@ -2906,6 +2906,13 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "scope",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["contact", "student", "both"]
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_tags_team_name ON tags (team, name)"]
