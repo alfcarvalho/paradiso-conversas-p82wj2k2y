@@ -1051,62 +1051,17 @@ export const Students: React.FC = () => {
                 )}
               </div>
 
-              {/* Responsáveis */}
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3 text-xs">
-                <span className="font-bold text-slate-800 uppercase tracking-wider block">
-                  Família & Responsáveis
-                </span>
-                <div className="space-y-2">
-                  {nomeResponsavel(selectedStudent) && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Responsável (base de contatos):</span>
-                      <span className="font-bold text-teal-700">
-                        {nomeResponsavel(selectedStudent)}
-                      </span>
-                    </div>
-                  )}
-                  {selectedStudent.father_name && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Pai:</span>
-                      <span className="font-bold text-slate-800">
-                        {selectedStudent.father_name}
-                      </span>
-                    </div>
-                  )}
-                  {selectedStudent.father_phone && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Tel. Pai:</span>
-                      <span className="text-slate-800 font-mono">
-                        {selectedStudent.father_phone}
-                      </span>
-                    </div>
-                  )}
-                  {selectedStudent.mother_name && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Mãe:</span>
-                      <span className="font-bold text-slate-800">
-                        {selectedStudent.mother_name}
-                      </span>
-                    </div>
-                  )}
-                  {selectedStudent.mother_phone && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Tel. Mãe:</span>
-                      <span className="text-slate-800 font-mono">
-                        {selectedStudent.mother_phone}
-                      </span>
-                    </div>
-                  )}
-                  {selectedStudent.family_email && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">E-mail:</span>
-                      <span className="text-slate-800 font-medium">
-                        {selectedStudent.family_email}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
+              {/* Família — ÚNICA seção: o PainelRelacoesAluno (pais/contatos
+                  vinculados, com referências "da importação") cobre o que o
+                  bloco antigo "Família & Responsáveis" mostrava. */}
+              <PainelRelacoesAluno
+                aluno={selectedStudent}
+                teamId={team?.id}
+                onAlterado={() => {
+                  // Reflete vínculo de contato no aluno sem reabrir a ficha.
+                  void carregar()
+                }}
+              />
 
               {/* Notes */}
               {selectedStudent.notes && (

@@ -1,9 +1,9 @@
 /**
- * Painel de RELAÇÕES DE FAMÍLIA de um contato (Run A).
+ * Painel de RELAÇÕES DE FAMÍLIA de um contato (Run A + unificação da ficha).
  *
- * Usado no painel do contato em /contatos (Sheet) e em /conversas
- * (PainelContato). Editável por TODOS os usuários (regra do usuário); tags
- * seguem admin-only nos seus próprios componentes (intocados aqui).
+ * Usado pela FichaContato única (em /contatos e em /conversas). Editável por
+ * TODOS os usuários (regra do usuário); tags seguem admin-only nos seus
+ * próprios componentes (intocados aqui).
  *
  * O que faz:
  *  - "Cônjuge": autocomplete em contacts, grava contacts.spouse — o hook
@@ -11,6 +11,10 @@
  *  - "Filhos": autocomplete em students, grava contacts.children — o hook
  *    grava o contato em students.parents de cada filho.
  *  - Registro já relacionado vira link clicável para o registro dele.
+ *  - SEMPRE visível: quando contatoId é null (contato não casado), mostra as
+ *    duas seções com orientação ("salve os dados para cadastrar o contato e
+ *    vincular a família") — e, quando o contatoId passa a existir (ficha
+ *    salva), o painel remonta já editável, sem reabrir nada.
  */
 import { useEffect, useState } from 'react'
 import { Baby, Heart, Loader2 } from 'lucide-react'
@@ -38,7 +42,8 @@ interface ContatoRelacoes {
 }
 
 interface PainelRelacoesProps {
-  contatoId: string
+  /** Id canônico (null = contato ainda não casado — seções só leem orientação). */
+  contatoId: string | null
   teamId: string
   /** Recarrega o painel pai (opcional — reflete mudança em outros registros). */
   onAlterado?: () => void
@@ -47,14 +52,14 @@ interface PainelRelacoesProps {
 export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelRelacoesProps) {
   const { toast } = useToast()
   const [contato, setContato] = useState<ContatoRelacoes | null>(null)
-  const [carregando, setCarregando] = useState(true)
+  const [carregando, setCarregando] = useState(Boolean(contatoId))
   const [ocupado, setOcupado] = useState(false)
   const [buscaConjuge, setBuscaConjuge] = useState('')
   const [buscaFilho, setBuscaFilho] = useState('')
 
-  const carregar = async () => {
+  const carregar = async (id: string) => {
     try {
-      const r = await pb.collection('contacts').getOne<ContatoRelacoes>(contatoId, {
+      const r = await pb.collection('contacts').getOne<ContatoRelacoes>(id, {
         expand: 'spouse,children',
       })
       setContato(r)
@@ -66,8 +71,13 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
   }
 
   useEffect(() => {
+    if (!contatoId) {
+      setContato(null)
+      setCarregando(false)
+      return
+    }
     setCarregando(true)
-    carregar()
+    carregar(contatoId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contatoId])
 
@@ -79,10 +89,11 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
   const { resultados: alunos, buscando: buscandoAluno } = useBuscarAlunos(teamId, buscaFilho, '')
 
   const gravar = async (dados: Record<string, unknown>) => {
+    if (!contatoId) return false
     setOcupado(true)
     try {
       await pb.collection('contacts').update(contatoId, dados)
-      await carregar()
+      await carregar(contatoId)
       onAlterado?.()
       return true
     } catch (err: unknown) {
@@ -106,30 +117,31 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
     )
   }
 
-  if (!contato) {
-    return (
-      <p className="px-1 py-2 text-[11px] text-slate-400 italic">
-        Este contato ainda não tem registro na base canônica — as relações de família ficam
-        disponíveis após o casamento de telefone.
-      </p>
-    )
-  }
-
-  const conjugeExpandido = contato.expand?.spouse
+  const conjugeExpandido = contato?.expand?.spouse
   const nomeConjuge = conjugeExpandido
     ? (conjugeExpandido.canonical_name || conjugeExpandido.name || '').trim() || 'Sem nome'
     : ''
-  const filhosExpandidos = Array.isArray(contato.expand?.children) ? contato.expand!.children! : []
+  const filhosExpandidos = Array.isArray(contato?.expand?.children)
+    ? contato!.expand!.children!
+    : []
+  const idsFilhos = (contato?.children || []).filter(Boolean)
 
   return (
     <div className="space-y-4">
+      {!contatoId && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+          Salve os dados acima para cadastrar o contato e vincular a família — as seções abaixo já
+          ficam editáveis na sequência.
+        </p>
+      )}
+
       {/* Cônjuge */}
-      <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2.5">
+      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex items-center gap-1.5">
           <Heart className="w-3.5 h-3.5 text-rose-500" />
           <TituloSecao>Cônjuge</TituloSecao>
         </div>
-        {contato.spouse && nomeConjuge ? (
+        {contatoId && contato?.spouse && nomeConjuge ? (
           <ItemSelecionado
             id={contato.spouse}
             nome={nomeConjuge}
@@ -145,9 +157,10 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
           />
         ) : (
           <BuscaRelacao
-            placeholder="Buscar contato pelo nome…"
+            placeholder="Buscar contato pelo nome ou telefone…"
             resultados={conjuges}
             buscando={buscandoConjuge}
+            desabilitado={!contatoId}
             onSelecionar={async (id, nome) => {
               const ok = await gravar({ spouse: id })
               if (ok) {
@@ -166,12 +179,12 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
       </div>
 
       {/* Filhos */}
-      <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2.5">
+      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex items-center gap-1.5">
           <Baby className="w-3.5 h-3.5 text-teal-600" />
           <TituloSecao>Filhos (alunos)</TituloSecao>
         </div>
-        {filhosExpandidos.length > 0 && (
+        {contatoId && filhosExpandidos.length > 0 && (
           <div className="space-y-1.5">
             {filhosExpandidos.map((f) => {
               const idFilho = (f as unknown as { id: string }).id
@@ -184,7 +197,7 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
                   destino="alunos"
                   podeRemover={!ocupado}
                   onRemover={async () => {
-                    const restantes = contato.children.filter((x) => x !== idFilho)
+                    const restantes = idsFilhos.filter((x) => x !== idFilho)
                     const ok = await gravar({ children: restantes })
                     if (ok) toast({ title: 'Filho removido' })
                   }}
@@ -197,8 +210,9 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
           placeholder="Buscar aluno pelo nome…"
           resultados={alunos}
           buscando={buscandoAluno}
+          desabilitado={!contatoId}
           onSelecionar={async (id, nome) => {
-            const atuais = contato.children || []
+            const atuais = idsFilhos
             if (atuais.includes(id)) return
             const ok = await gravar({ children: [...atuais, id] })
             if (ok) {

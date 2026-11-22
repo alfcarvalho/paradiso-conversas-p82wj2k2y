@@ -54,11 +54,10 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/components/ui/sheet'
-import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
+import { carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
-import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
-import { FormDadosContato } from '@/components/FormDadosContato'
+import { FichaContato } from '@/components/FichaContato'
 import { carregarContatos } from '@/services/contatosImport'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
@@ -770,105 +769,47 @@ export const Contacts: React.FC = () => {
         )}
       </div>
 
-      {/* PAINEL DO CONTATO (tags do time no registro canônico `contacts`) */}
+      {/* PAINEL DO CONTATO — a MESMA FichaContato de /conversas; aqui só o
+          container (Sheet) e o retorno para a lista. */}
       <Sheet open={Boolean(painel)} onOpenChange={(open) => !open && setPainel(null)}>
-        <SheetContent className="w-full sm:max-w-md p-6 overflow-y-auto space-y-5">
+        <SheetContent className="w-full sm:max-w-md p-0 overflow-y-auto">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Ficha de {painel?.nome || 'contato'}</SheetTitle>
+            <SheetDescription>Dados gerais, relações de família e tags</SheetDescription>
+          </SheetHeader>
           {painel && (
-            <>
-              {/* Dados gerais do contato — TODOS os usuários editam (nome,
-                  telefone, endereço, e-mail, observações). */}
-              {painel.contatoId && team && (
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                  <FormDadosContato
-                    contato={{ id: painel.contatoId, canonical_name: painel.nome }}
-                    onSalvo={(atualizado) => {
-                      // Reflete o nome salvo no cabeçalho do painel e recarrega a lista.
-                      const novoNome = String(atualizado.canonical_name || '').trim()
-                      setPainel((prev) => (prev && novoNome ? { ...prev, nome: novoNome } : prev))
-                      void carregar()
-                    }}
-                  />
-                </div>
-              )}
-
-              <SheetHeader className="space-y-1 text-left">
-                <SheetTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <UserRound className="w-5 h-5 text-teal-600" />
-                  {painel.nome}
-                </SheetTitle>
-                <SheetDescription className="text-xs text-slate-500">
-                  {formatarTelefone(painel.telefone)}
-                  {painel.deal?.child_name ? ` • ${painel.deal.child_name}` : ''}
-                </SheetDescription>
-              </SheetHeader>
-
-              {/* Relações de família (cônjuge/filhos) — TODOS os usuários editam (Run A). */}
-              {painel.contatoId && team && (
-                <PainelRelacoesContato
-                  contatoId={painel.contatoId}
-                  teamId={team.id}
-                  onAlterado={() => {
-                    // Reflete a relação no deal de referência (sem recarregar tudo).
-                    void carregar()
-                  }}
-                />
-              )}
-
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
-                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-                  Tags do time
-                </span>
-                {painel.contatoId ? (
-                  <TagsPessoa
-                    escopo="contact"
-                    colecao="contacts"
-                    registroId={painel.contatoId}
-                    idsAtuais={tagsOverride[painel.contatoId] ?? painel.tagsIds}
-                    tagsDoTime={tagsDoTime}
-                    podeEditar={ehAdmin}
-                    onAlterado={async (novosIds) => {
-                      if (painel.contatoId) {
-                        setTagsOverride((prev) => ({ ...prev, [painel.contatoId]: novosIds }))
-                      }
-                    }}
-                  />
-                ) : (
-                  <p className="text-[11px] text-slate-400 italic">
-                    Este contato ainda não tem registro na base canônica — as tags ficam disponíveis
-                    após o primeiro casamento de telefone.
-                  </p>
-                )}
-              </div>
-
-              {painel.deal && (
-                <div className="p-4 bg-teal-50/50 rounded-2xl border border-teal-200/80 space-y-1.5 text-xs">
-                  <span className="font-bold text-teal-950 block">Família no funil:</span>
-                  {painel.deal.mother_name && (
-                    <p className="text-teal-900">
-                      Mãe: <span className="font-semibold">{painel.deal.mother_name}</span>
-                    </p>
-                  )}
-                  {painel.deal.father_name && (
-                    <p className="text-teal-900">
-                      Pai: <span className="font-semibold">{painel.deal.father_name}</span>
-                    </p>
-                  )}
-                  {painel.deal.child_name && (
-                    <p className="text-teal-900">
-                      Aluno: <span className="font-semibold">{painel.deal.child_name}</span>
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <Button
-                variant="outline"
-                onClick={() => setPainel(null)}
-                className="w-full text-xs h-9"
-              >
-                Fechar painel
-              </Button>
-            </>
+            <FichaContato
+              nome={painel.nome}
+              telefone={painel.telefone}
+              contatoId={painel.contatoId}
+              teamId={team?.id}
+              refConversa={
+                painel.conversa ? { type: 'conversa', id: painel.conversa.id } : undefined
+              }
+              tagsDoTime={tagsDoTime}
+              idsTags={tagsOverride[painel.contatoId || ''] ?? painel.tagsIds}
+              podeEditarTags={ehAdmin}
+              onTagsAlterado={(novosIds) => {
+                if (painel.contatoId) {
+                  setTagsOverride((prev) => ({ ...prev, [painel.contatoId!]: novosIds }))
+                }
+              }}
+              onSalvo={(atualizado) => {
+                // Reflete o nome salvo no cabeçalho do painel e recarrega a lista
+                // (quando a ficha criou o registro, o contatoId passa a valer).
+                const novoNome = String(atualizado.canonical_name || '').trim()
+                const novoId = atualizado.id && atualizado.id !== '__novo__' ? atualizado.id : null
+                setPainel((prev) =>
+                  prev
+                    ? { ...prev, nome: novoNome || prev.nome, contatoId: novoId ?? prev.contatoId }
+                    : prev,
+                )
+                if (novoId && novoId !== painel.contatoId) {
+                  setTagsOverride((prev) => ({ ...prev, [novoId!]: [] }))
+                }
+                void carregar()
+              }}
+            />
           )}
         </SheetContent>
       </Sheet>

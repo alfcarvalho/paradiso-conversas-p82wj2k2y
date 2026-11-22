@@ -1,15 +1,16 @@
 /**
- * PainelContato — painel de detalhe do contato (cabeçalho da janela de
- * conversa). Mostra nome canônico (`contacts`) e telefone, RELAÇÕES de
- * família, TAGS da família (admin-only edit) e agora também a EDIÇÃO dos
- * dados gerais do contato — TODOS os usuários editam dados; tags só admin.
+ * PainelContato — painel de detalhe do contato na janela de conversa.
+ *
+ * Agora é só o CONTAINER: monta a FichaContato única (mesma ficha de
+ * /contatos) com os dados resolvidos da conversa — nome canônico casado por
+ * telefone, tags automáticas da conversa e tags da família (contato + filhos).
+ * A estrutura interna (cabeçalho → dados gerais → relações → tags) vive na
+ * FichaContato; nada aqui decide a ordem das seções.
  */
 import React, { useEffect, useState } from 'react'
-import { ExternalLink, Phone, User } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { Chip, TagsPessoa, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
-import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
-import { FormDadosContato } from '@/components/FormDadosContato'
+import { FichaContato } from '@/components/FichaContato'
+import { Chip, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
 import type { DadosContato } from '@/components/FormDadosContato'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { useAuth } from '@/context/AuthContext'
@@ -34,11 +35,12 @@ interface PainelContatoProps {
 export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: PainelContatoProps) {
   const { role } = useAuth()
   const ehAdmin = role === 'admin'
-  // Tags do time + resolução do contato canônico (por telefone) para a seção
-  // "Tags da família" — carregados junto com o painel, sem recarregar a página.
+  // Catálogo do time + resolução do contato canônico (por telefone) — a ficha
+  // em si vive em FichaContato; aqui só resolvemos o que ela precisa.
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [contato, setContato] = useState<DadosContato | null>(null)
   const [contatoId, setContatoId] = useState<string | null>(null)
+  const [idsTags, setIdsTags] = useState<string[]>([])
   const { filhos, tagsContato } = useTagsDaFamilia(contatoId, tagsDoTime)
 
   useEffect(() => {
@@ -64,10 +66,12 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         })
         setContato((achou as DadosContato) ?? null)
         setContatoId(achou?.id ?? null)
+        setIdsTags(Array.isArray(achou?.tags) ? (achou!.tags as string[]) : [])
       } catch {
         if (!cancelado) {
           setContato(null)
           setContatoId(null)
+          setIdsTags([])
         }
       }
     })()
@@ -84,16 +88,20 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
 
   /**
    * Após salvar a ficha: espelha o nome na conversa (o inbox usa os nomes da
-   * conversa até o próximo carregamento) e atualiza o contato local.
+   * conversa até o próximo carregamento) e atualiza o contato local — quando a
+   * ficha criou o registro (não estava casado), o contatoId muda e a FichaContato
+   * remonta com as relações já editáveis, sem reabrir o painel.
    */
   const aposSalvar = async (atualizado: DadosContato) => {
     const novoNome = String(atualizado.canonical_name || '').trim()
-    if (novoNome && !contatoId) {
-      // A ficha criou o contato (não estava casado) — passa a valer.
+    if (!contatoId && atualizado.id && atualizado.id !== '__novo__') {
+      // A ficha criou o contato — passa a valer (relações/tags destravam).
       setContato(atualizado)
       setContatoId(atualizado.id)
+      setIdsTags(Array.isArray(atualizado.tags) ? (atualizado.tags as string[]) : [])
     } else {
       setContato(atualizado)
+      setIdsTags(Array.isArray(atualizado.tags) ? (atualizado.tags as string[]) : [])
     }
     if (novoNome) {
       try {
@@ -113,38 +121,8 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
 
   return (
     <div className="space-y-3 p-4 text-sm">
-      {/* Nome e telefone do contato (identificador da base canônica). */}
-      <div className="flex items-center gap-2">
-        <User className="h-4 w-4 shrink-0 text-slate-400" />
-        <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{nomeAtual}</span>
-      </div>
-      <div className="flex items-center gap-2 text-slate-600">
-        <Phone className="h-4 w-4 shrink-0 text-slate-400" />
-        <span className="truncate">{conversa.phone_number}</span>
-      </div>
-
-      {/* Dados gerais do contato — TODOS os usuários editam (nome, telefone,
-          endereço, e-mail, observações). Sem contato casado, a ficha cria um. */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-        <FormDadosContato
-          compacto
-          contato={
-            contato || {
-              id: '__novo__',
-              canonical_name: nomeAtual !== conversa.phone_number ? nomeAtual : '',
-              phones: conversa.phone_number ? [conversa.phone_number] : [],
-            }
-          }
-          ehNovo={!contato}
-          teamId={teamId}
-          refConversa={{ type: 'conversa', id: conversa.id }}
-          onSalvo={aposSalvar}
-        />
-      </div>
-
-      {/* Relações de família (cônjuge/filhos) — TODOS os usuários editam (Run A). */}
-      {contatoId && teamId && <PainelRelacoesContato contatoId={contatoId} teamId={teamId} />}
-
+      {/* Tags automáticas da conversa (anúncio/lead novo) — da conversa, não
+          da base canônica; ficam fora da FichaContato de propósito. */}
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {tags.map((t) => (
@@ -153,25 +131,34 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         </div>
       )}
 
-      {/* Tags da família: as do próprio contato + as de cada filho (students
-          via parent_contact), com etiqueta do filho ao lado do chip. */}
-      {contatoId ? (
+      {/* A MESMA ficha de /contatos (FichaContato única). */}
+      <FichaContato
+        nome={nomeAtual}
+        telefone={conversa.phone_number || ''}
+        contato={contato}
+        contatoId={contatoId}
+        teamId={teamId}
+        compacto
+        refConversa={{ type: 'conversa', id: conversa.id }}
+        tagsDoTime={tagsDoTime}
+        idsTags={idsTags}
+        podeEditarTags={ehAdmin}
+        onTagsAlterado={setIdsTags}
+        onSalvo={aposSalvar}
+        dealId={conversa.deal}
+      />
+
+      {/* Tags da família: as de cada filho (students via parent_contact), com
+          etiqueta do filho ao lado do chip — específico do painel de conversa. */}
+      {contatoId && filhos.length > 0 && (
         <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-            Tags da família
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
+            Tags dos alunos da família
           </span>
-          <TagsPessoa
-            escopo="contact"
-            colecao="contacts"
-            registroId={contatoId}
-            idsAtuais={tagsContato}
-            tagsDoTime={tagsDoTime}
-            podeEditar={ehAdmin}
-          />
           {filhos.map((f) =>
             f.tags.length === 0 ? null : (
               <div key={f.aluno} className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
+                <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                   {f.aluno}
                 </span>
                 {f.tags.map((t) => (
@@ -180,28 +167,6 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
               </div>
             ),
           )}
-          {filhos.length === 0 && ehAdmin && (
-            <p className="text-[11px] text-slate-400 italic">
-              Nenhum aluno vinculado a este contato (parent_contact).
-            </p>
-          )}
-        </div>
-      ) : ehAdmin ? (
-        <p className="text-[11px] text-slate-400 italic">
-          Contato ainda não casado com a base — salve a ficha para cadastrar.
-        </p>
-      ) : null}
-
-      {conversa.deal && (
-        <div className="flex items-center gap-2">
-          <ExternalLink className="h-4 w-4 shrink-0 text-slate-400" />
-          <a
-            href={`/negocios/${conversa.deal}`}
-            className="truncate text-teal-700 hover:underline"
-            onClick={(e) => e.preventDefault()}
-          >
-            Ver família na base (deal {conversa.deal})
-          </a>
         </div>
       )}
     </div>

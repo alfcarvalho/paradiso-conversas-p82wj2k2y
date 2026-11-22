@@ -1,0 +1,154 @@
+/**
+ * FichaContato — a ÚNICA ficha de contato do sistema.
+ *
+ * Usada tanto no painel de /conversas (PainelContato, dentro da janela) quanto
+ * em /contatos (Sheet). Estrutura e ordem SEMPRE iguais:
+ *   1. Cabeçalho: nome no topo + telefone (nunca um botão antes do nome);
+ *   2. Dados gerais editáveis (FormDadosContato — todos os usuários editam);
+ *   3. Relações de família (PainelRelacoesContato — sempre visíveis; quando o
+ *      contato ainda não está casado com a base, mostra orientação e, após
+ *      salvar a ficha, já fica editável sem reabrir o painel);
+ *   4. Tags (TagsPessoa — só admin edita).
+ *
+ * Cada tela decide apenas o CONTAINER (Sheet, lateral da conversa etc.).
+ */
+import React from 'react'
+import { ExternalLink, UserRound } from 'lucide-react'
+import { FormDadosContato } from '@/components/FormDadosContato'
+import type { DadosContato } from '@/components/FormDadosContato'
+import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
+import { TagsPessoa } from '@/components/TagsPessoa'
+import type { TagCatalogo } from '@/components/TagsPessoa'
+
+export interface FichaContatoProps {
+  /** Nome exibido no topo (o melhor disponível na tela). */
+  nome: string
+  /** Telefone formatado ou cru — exibido sob o nome. */
+  telefone: string
+  /** Registro canônico carregado (null = contato ainda não casado). */
+  contato: DadosContato | null
+  /** Id do registro canônico (null = não casado — ficha cria ao salvar). */
+  contatoId: string | null
+  /** Time atual (obrigatório para criar contato novo ao salvar a ficha). */
+  teamId?: string
+  /** Modo compacto (lateral da conversa). */
+  compacto?: boolean
+  /** Em /conversas: cria o contato já apontando para a conversa (source_refs). */
+  refConversa?: { type: string; id: string }
+  /** Catálogo de tags do time. */
+  tagsDoTime: TagCatalogo[]
+  /** Tags já aplicadas no registro canônico (ids). */
+  idsTags?: string[]
+  /** Tags admin-only (regra do usuário). */
+  podeEditarTags: boolean
+  /** Override local de tags pós-gravação (evita refetch). */
+  onTagsAlterado?: (novosIds: string[]) => void
+  /** Notifica o pai após salvar a ficha (recarrega lista/nomes). */
+  onSalvo?: (atualizado: DadosContato) => Promise<void> | void
+  /** Detalhe opcional no cabeçalho (ex.: nome do filho no deal). */
+  detalhe?: string
+  /** Deal de referência — link "Ver família na base". */
+  dealId?: string | null
+}
+
+export function FichaContato({
+  nome,
+  telefone,
+  contato,
+  contatoId,
+  teamId,
+  compacto,
+  refConversa,
+  tagsDoTime,
+  idsTags,
+  podeEditarTags,
+  onTagsAlterado,
+  onSalvo,
+  detalhe,
+  dealId,
+}: FichaContatoProps) {
+  return (
+    <div className={compacto ? 'space-y-3' : 'space-y-5'}>
+      {/* 1. Cabeçalho — nome no topo, telefone abaixo (nunca botão antes). */}
+      <div className="space-y-1">
+        <div className="flex items-center gap-2 min-w-0">
+          <UserRound className="h-4 w-4 shrink-0 text-slate-400" />
+          <h3 className="min-w-0 truncate text-lg font-bold text-slate-900">
+            {nome || 'Sem nome'}
+          </h3>
+        </div>
+        <p className="truncate text-xs text-slate-500">
+          {telefone || 'sem telefone'}
+          {detalhe ? ` • ${detalhe}` : ''}
+        </p>
+      </div>
+
+      {/* 2. Dados gerais editáveis — TODOS os usuários editam. Sem contato
+          casado, salvar a ficha cria o registro canônico. */}
+      <div
+        className={
+          compacto
+            ? 'rounded-xl border border-slate-200 bg-slate-50 p-3'
+            : 'rounded-2xl border border-slate-200/80 bg-slate-50 p-4'
+        }
+      >
+        <FormDadosContato
+          compacto={compacto}
+          contato={
+            contato || {
+              id: '__novo__',
+              canonical_name: nome !== telefone ? nome : '',
+              phones: telefone ? [telefone] : [],
+            }
+          }
+          ehNovo={!contato}
+          teamId={teamId}
+          refConversa={refConversa}
+          onSalvo={onSalvo}
+        />
+      </div>
+
+      {/* 3. Relações de família — SEMPRE visíveis: sem registro canônico ainda,
+          mostra a orientação; após salvar a ficha (contatoId muda), o painel
+          remonta e as relações já ficam editáveis. */}
+      {teamId && <PainelRelacoesContato contatoId={contatoId} teamId={teamId} />}
+
+      {/* 4. Tags do time — só admin edita (regra do usuário). */}
+      <div
+        className={
+          compacto
+            ? 'space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3'
+            : 'space-y-2 rounded-2xl border border-slate-200/80 bg-slate-50 p-4'
+        }
+      >
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
+          Tags do time
+        </span>
+        {contatoId ? (
+          <TagsPessoa
+            escopo="contact"
+            colecao="contacts"
+            registroId={contatoId}
+            idsAtuais={idsTags}
+            tagsDoTime={tagsDoTime}
+            podeEditar={podeEditarTags}
+            onAlterado={onTagsAlterado}
+          />
+        ) : (
+          <p className="text-[11px] italic text-slate-400">
+            Este contato ainda não tem registro na base canônica — as tags ficam disponíveis após
+            salvar os dados e cadastrar o contato.
+          </p>
+        )}
+      </div>
+
+      {/* Referência do deal (quando existe). */}
+      {dealId && (
+        <div className="flex items-center gap-2 text-xs">
+          <ExternalLink className="h-4 w-4 shrink-0 text-slate-400" />
+          <span className="truncate text-slate-600">Família no funil (deal {dealId})</span>
+        </div>
+      )}
+    </div>
+  )
+}

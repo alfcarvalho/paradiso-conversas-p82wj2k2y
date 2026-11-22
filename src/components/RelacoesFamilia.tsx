@@ -26,8 +26,23 @@ function useAtraso(valor: string, ms = 250): string {
   return atrasado
 }
 
-/** Busca com debounce em `contacts` (nome canônico) — exclui o próprio id. */
-export function useBuscarContatos(teamId: string, termo: string, excluirId?: string | null) {
+/** Chave de casamento por telefone: só dígitos, últimos 8 (mesma regra do hook). */
+const chaveTelefone = (tel?: string): string => {
+  const d = (tel || '').replace(/\D/g, '')
+  return d ? d.slice(-8) : ''
+}
+
+/**
+ * Busca com debounce em `contacts` — por nome (canonical/name) OU por telefone
+ * (últimos 8 dígitos do campo json `phones`). Exclui o próprio id. Retorna até
+ * `limite` resultados (padrão 20).
+ */
+export function useBuscarContatos(
+  teamId: string,
+  termo: string,
+  excluirId?: string | null,
+  limite = 20,
+) {
   const termoAtrasado = useAtraso(termo)
   const [resultados, setResultados] = useState<{ id: string; nome: string }[]>([])
   const [buscando, setBuscando] = useState(false)
@@ -37,23 +52,38 @@ export function useBuscarContatos(teamId: string, termo: string, excluirId?: str
     if (!teamId) return
     let ativo = true
     setBuscando(true)
+    const digitos = chaveTelefone(q)
     const filtro = [
       `team = "${teamId}"`,
       `id != "${excluirId || ''}"`,
-      q ? `(canonical_name ~ "${q}" || name ~ "${q}")` : '',
+      q && digitos.length >= 8
+        ? // Telefone: os últimos 8 dígitos casam o json phones (a API não
+          // consulta dentro do array — o refinamento por nome é feito aqui).
+          `team = "${teamId}"`
+        : q
+          ? `(canonical_name ~ "${q}" || name ~ "${q}")`
+          : '',
     ]
       .filter(Boolean)
       .join(' && ')
+    // Busca por telefone: a API não consulta dentro do array json `phones`,
+    // então trazemos uma fatia maior e filtramos aqui pelos últimos 8 dígitos.
+    const porTelefone = q.length > 0 && digitos.length >= 8
     pb.collection('contacts')
-      .getList(1, 8, { filter: filtro, sort: 'canonical_name' })
+      .getList(1, porTelefone ? 300 : limite, { filter: filtro, sort: 'canonical_name' })
       .then((res) => {
         if (!ativo) return
-        setResultados(
-          res.items.map((r) => ({
-            id: r.id,
-            nome: nomeDeContato(r as { canonical_name?: string; name?: string }),
-          })),
-        )
+        const mapeados = res.items.map((r) => ({
+          id: r.id,
+          nome: nomeDeContato(r as { canonical_name?: string; name?: string }),
+          phones: Array.isArray((r as { phones?: unknown }).phones)
+            ? ((r as { phones?: unknown[] }).phones as unknown[]).map(String)
+            : [],
+        }))
+        const finais = porTelefone
+          ? mapeados.filter((c) => c.phones.some((tel) => chaveTelefone(tel) === digitos))
+          : mapeados
+        setResultados(finais.slice(0, limite).map(({ id, nome }) => ({ id, nome })))
       })
       .catch(() => ativo && setResultados([]))
       .finally(() => ativo && setBuscando(false))
@@ -66,7 +96,12 @@ export function useBuscarContatos(teamId: string, termo: string, excluirId?: str
 }
 
 /** Busca com debounce em `students` (full_name) — exclui o próprio id. */
-export function useBuscarAlunos(teamId: string, termo: string, excluirId?: string | null) {
+export function useBuscarAlunos(
+  teamId: string,
+  termo: string,
+  excluirId?: string | null,
+  limite = 20,
+) {
   const termoAtrasado = useAtraso(termo)
   const [resultados, setResultados] = useState<{ id: string; nome: string }[]>([])
   const [buscando, setBuscando] = useState(false)
@@ -84,7 +119,7 @@ export function useBuscarAlunos(teamId: string, termo: string, excluirId?: strin
       .filter(Boolean)
       .join(' && ')
     pb.collection('students')
-      .getList(1, 8, { filter: filtro, sort: 'full_name' })
+      .getList(1, limite, { filter: filtro, sort: 'full_name' })
       .then((res) => {
         if (!ativo) return
         setResultados(
@@ -174,11 +209,14 @@ export function BuscaRelacao({
   placeholder,
   resultados,
   buscando,
+  desabilitado,
   onSelecionar,
 }: {
   placeholder: string
   resultados: { id: string; nome: string }[]
   buscando: boolean
+  /** Desabilita o input (ex.: contato não casado — salvar a ficha primeiro). */
+  desabilitado?: boolean
   onSelecionar: (id: string, nome: string) => void
 }) {
   const [termo, setTermo] = useState('')
@@ -204,6 +242,7 @@ export function BuscaRelacao({
             setAberto(true)
           }}
           onFocus={() => setAberto(true)}
+          disabled={desabilitado}
           placeholder={placeholder}
           className="w-full h-8 rounded-lg border border-slate-200 bg-white pl-8 pr-7 text-xs outline-none placeholder:text-slate-400 focus:border-teal-400 focus:ring-1 focus:ring-teal-400"
         />
