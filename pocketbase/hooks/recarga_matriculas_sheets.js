@@ -1,17 +1,13 @@
-// Recarga da aba Matrícula a partir da planilha enviada no request (multipart, campo "arquivo").
-// Os dados da planilha NUNCA ficam no código: são lidos do upload e gravados em students.
-// Uso: POST /backend/v1/recarga-matriculas?aplicar=1  (sem aplicar=1 é simulação)
+// Recarga da aba Matrícula — caminho Google Sheets (GET), conta do construtor via conector.
+// GET /backend/v1/recarga-matriculas?aplicar=1  → grava;  sem ?aplicar=1 → só simulação.
+// Nenhum dado de linha da planilha vive no código: tudo vem da leitura viva da planilha.
+// Toda a lógica fica inline no callback (callbacks do JSVM não enxergam o escopo top-level).
 
 routerAdd(
-  'POST',
+  'GET',
   '/backend/v1/recarga-matriculas',
   (e) => {
-    const files = e.findUploadedFiles('arquivo')
-    if (!files || files.length === 0) throw new BadRequestError('envie a planilha no campo arquivo')
-    const aplicar = e.request.url.query().get('aplicar') === '1'
-    const ANO = 2026
-    const TEAM = e.request.url.query().get('team') || '3oa9s5vp8qv4wsu'
-
+    const ROMANOS = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 }
     const semAcento = (s) =>
       String(s || '')
         .toLowerCase()
@@ -27,31 +23,12 @@ routerAdd(
       const d = String(s || '').replace(/\D/g, '')
       return d.length >= 8 ? d.slice(-8) : ''
     }
-
-    const { markdown } = $documents.toMarkdown({ file: files[0] })
-    // Primeira tabela = aba Matrícula; cabeçalho é a linha que contém "Nome Completo".
-    const linhas = markdown
-      .split('\n')
-      .filter((l) => l.trim().startsWith('|'))
-      .map((l) =>
-        l
-          .split('|')
-          .slice(1, -1)
-          .map((c) => c.trim()),
-      )
-    const iCab = linhas.findIndex((c) => c.some((x) => semAcento(x) === 'nome completo'))
-    if (iCab < 0)
-      throw new BadRequestError("cabeçalho 'Nome Completo' não encontrado na primeira aba")
-    const cab = linhas[iCab]
-    const iNome = cab.findIndex((x) => semAcento(x) === 'nome completo')
-    const telIdx = []
-    cab.forEach((x, i) => {
-      if (semAcento(x) === 'telefone') telIdx.push(i)
-    })
-    const iTurma = iNome + 1
-
-    // Turma -> série, letra e turno. Ex.: "Inf II B - Vesp", "Inf V - Mat", "1º ano - Mat"
-    const ROMANOS = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 }
+    const limpaTurma = (c) => {
+      const s = String(c || '')
+      const m = s.match(/^Dados Principais:\s*(.*)$/i)
+      return m ? m[1] : s
+    }
+    // "Inf II B - Vesp" → Infantil II / B / vespertino; "1º ano - Mat" → 1º ano Fundamental
     const interpretaTurma = (texto) => {
       const t = semAcento(texto).replace(/[º°ª]/g, 'o')
       const turno = /vesp/.test(t)
@@ -61,7 +38,6 @@ routerAdd(
           : /integral/.test(t)
             ? 'integral'
             : ''
-      // letra da turma só vem depois de " - " ou espaço e não pode ser início do turno ("vesp")
       const inf = t.match(/^(?:infantil|inf)\s+([ivx]+)(?:\s*[-\s]\s*([a-z])(?![a-z]))?/)
       if (inf && ROMANOS[inf[1]]) {
         return {
@@ -75,6 +51,39 @@ routerAdd(
       return null
     }
 
+    const aplicar = e.request.url.query().get('aplicar') === '1'
+    const ANO = 2026
+    const TEAM = e.request.url.query().get('team') || '3oa9s5vp8qv4wsu'
+
+    const SHEETS_ID = $os.getenv('RECARGA_SHEETS_ID')
+    if (!SHEETS_ID) throw new BadRequestError('RECARGA_SHEETS_ID não configurado')
+    const sheetTitle = $os.getenv('RECARGA_SHEETS_TAB') || 'Matrícula'
+    const dados = $connectors.executeAsOwner('GOOGLESHEETS_VALUES_GET', {
+      spreadsheet_id: SHEETS_ID,
+      range: "'" + sheetTitle + "'!A1:J400",
+    })
+    if (!dados.successful) throw new BadRequestError('leitura dos valores falhou (conector)')
+    const rows =
+      (dados.data && (dados.data.values || (dados.data.data && dados.data.data.values))) || []
+    const linhas = rows.map((r) => {
+      const c = []
+      for (let i = 0; i < 10; i++)
+        c.push(String(r[i] === undefined || r[i] === null ? '' : r[i]).trim())
+      return c
+    })
+
+    // --- cabeçalho: a linha que contém "Nome Completo" ---
+    const iCab = linhas.findIndex((c) => c.some((x) => semAcento(x) === 'nome completo'))
+    if (iCab < 0) throw new BadRequestError("cabeçalho 'Nome Completo' não encontrado")
+    const cab = linhas[iCab]
+    const iNome = cab.findIndex((x) => semAcento(x) === 'nome completo')
+    const telIdx = []
+    cab.forEach((x, i) => {
+      if (semAcento(x) === 'telefone') telIdx.push(i)
+    })
+    const iTurma = iNome + 1
+
+    // --- casamento por nome + telefone de 8 dígitos; nunca cria aluno ---
     const alunos = $app.findRecordsByFilter('students', 'team = {:t}', '', 0, 0, { t: TEAM })
     const relatorio = {
       lidos: 0,
@@ -85,13 +94,12 @@ routerAdd(
       nao_casados: [],
       turma_nao_entendida: [],
     }
-
     for (let i = iCab + 1; i < linhas.length; i++) {
       const c = linhas[i]
       const nome = c[iNome] || ''
       if (!nome) continue
       relatorio.lidos++
-      const info = interpretaTurma(c[iTurma])
+      const info = interpretaTurma(limpaTurma(c[iTurma]))
       if (!info) {
         relatorio.turma_nao_entendida.push(nome)
         continue
@@ -134,8 +142,7 @@ routerAdd(
       relatorio.atualizados++
     }
 
-    // Revalidação das tags de turma (só após aplicar=1). Mesma regra da migration 0111:
-    // garante a tag da série+turma atual e remove tags de turma antigas do próprio aluno.
+    // --- tags de turma (só com aplicar=1), mesma regra da migration 0111 ---
     let tags = null
     if (aplicar) {
       const chaveNome = (n) =>
@@ -149,8 +156,7 @@ routerAdd(
           .toLowerCase()
           .replace(/\s+/g, ' ')
         const m = s.match(/^(.*\S)\s+([ivx]+)$/)
-        const R = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 }
-        return m && R[m[2]] ? m[1] + ' ' + R[m[2]] : s
+        return m && ROMANOS[m[2]] ? m[1] + ' ' + ROMANOS[m[2]] : s
       }
       const porChave = {}
       const infoPorId = {}
@@ -238,7 +244,13 @@ routerAdd(
       }
     }
 
-    return e.json(200, { aplicado: aplicar, ...relatorio, tags: tags })
+    return e.json(200, {
+      aplicado: aplicar,
+      origem: 'sheets',
+      linhas_lidas: rows.length,
+      ...relatorio,
+      tags: tags,
+    })
   },
   $apis.requireSuperuserAuth(),
 )
