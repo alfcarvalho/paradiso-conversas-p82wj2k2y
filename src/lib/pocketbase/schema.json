@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T11:42:46.775Z",
+  "generatedAt": "2026-11-23T11:54:15.483Z",
   "collections": [
     {
       "name": "users",
@@ -2363,7 +2363,7 @@
         {
           "name": "enrollment_year",
           "type": "number",
-          "required": true,
+          "required": false,
           "system": false
         },
         {

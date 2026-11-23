@@ -302,7 +302,7 @@ export const Students: React.FC = () => {
       'Nome da Mãe': s.mother_name || '',
       'Telefone Pai': formatarTelefoneExibicao(s.father_phone) || '',
       'Telefone Mãe': formatarTelefoneExibicao(s.mother_phone) || '',
-      'Ano Letivo': s.enrollment_year,
+      'Ano Letivo': s.enrollment_year || '',
       Status: s.status,
     }))
 
@@ -765,7 +765,7 @@ export const Students: React.FC = () => {
                   </TableCell>
 
                   <TableCell className="py-3 text-xs font-bold text-slate-700">
-                    {student.enrollment_year}
+                    {student.enrollment_year || '—'}
                   </TableCell>
 
                   <TableCell className="py-3">{getStatusBadge(student.status)}</TableCell>
@@ -806,7 +806,7 @@ export const Students: React.FC = () => {
                   {selectedStudent.full_name}
                 </SheetTitle>
                 <SheetDescription className="text-xs text-slate-500">
-                  Ano Letivo: {selectedStudent.enrollment_year} • Cadastrado em{' '}
+                  Ano Letivo: {selectedStudent.enrollment_year || '—'} • Cadastrado em{' '}
                   {new Date(selectedStudent.created).toLocaleDateString('pt-BR')}
                 </SheetDescription>
               </SheetHeader>

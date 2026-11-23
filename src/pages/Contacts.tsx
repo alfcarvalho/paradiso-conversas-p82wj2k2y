@@ -6,8 +6,6 @@ import {
   MessageSquare,
   Phone,
   Mail,
-  Baby,
-  Wallet as WalletIcon,
   CheckSquare,
   Square,
   Loader2,
@@ -19,13 +17,17 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, whatsappOfficialService, whatsappService } from '@/services/crm'
+import {
+  dealService,
+  whatsappOfficialService,
+  whatsappService,
+  walletsService,
+} from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { TagChip } from '@/components/TagChip'
 import { useToast } from '@/hooks/use-toast'
 import {
   Select,
@@ -106,7 +108,6 @@ export const Contacts: React.FC = () => {
   const ehAdmin = role === 'admin'
   const [deals, setDeals] = useState<Deal[]>([])
   const [conversas, setConversas] = useState<WhatsAppConversation[]>([])
-  const [carteiras, setCarteiras] = useState<Record<string, string>>({})
   const [carregando, setCarregando] = useState(true)
 
   // Base canônica de contatos (contacts) e tags do time — para o painel.
@@ -158,12 +159,19 @@ export const Contacts: React.FC = () => {
     if (!team) return
     setCarregando(true)
     try {
-      const [dls, convs] = await Promise.all([
+      const [dls, convs, wal] = await Promise.all([
         dealService.getDealsByTeam(team.id),
         whatsappService.getConversationsByTeam(team.id),
+        walletsService.getByTeam(team.id).catch(() => []),
       ])
       setDeals(dls)
       setConversas(convs)
+      const mapaCarteiras: Record<string, string> = {}
+      for (const w of wal as Array<{ id: string; name?: string }>) {
+        mapaCarteiras[w.id] = w.name || ''
+      }
+      // (wallet legado removido da exibição — não alimenta mais mapa)
+      void mapaCarteiras
 
       // Base canônica (contacts) + catálogo de tags do time — o painel usa
       // os dois para aplicar/remover tags no registro certo.
@@ -645,13 +653,7 @@ export const Contacts: React.FC = () => {
                       <span className="text-xs font-semibold text-slate-900 block truncate">
                         {c.nome}
                       </span>
-                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                        {c.deal?.contact_email && (
-                          <span className="text-[10px] text-slate-500 truncate">
-                            {c.deal.contact_email}
-                          </span>
-                        )}
-                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5"></div>
                     </div>
                   </div>
 
