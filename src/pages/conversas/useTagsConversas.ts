@@ -10,9 +10,10 @@
  * `tagsDe` é sincrônico (fontes + índice já em memória): lista, janela e
  * painel do contato chamam com a conversa e recebem automáticas + manuais RD.
  *
- * `recalcularTags` executa o WRITE-BACK idempotente em deals.tags (usado pelo
- * botão "Atualizar conversas" e pela tela de regras): grava as automáticas e
- * remove as que deixaram de valer, para Pipeline/Negócios e contagens.
+ * `recalcularTags` executa o WRITE-BACK idempotente na PESSOA (usado pelo
+ * botão "Atualizar conversas" e pela tela de regras): grava as automáticas em
+ * contacts.tags do contato canônico (casamento por telefone) e students.tags
+ * dos alunos vinculados — NUNCA em deals.tags (bases canônicas apenas).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -21,13 +22,13 @@ import {
   criarIndiceTags,
   ehTagAutomatica,
   NOMES_AUTOMATICAS,
-  recalcularTagsTodos,
   semTagsOcultas,
   tagsDaConversa,
   type FontesTags,
   type IndiceTags,
   type TagCompleta,
 } from '@/services/tagsAutomaticas'
+import { recalcularTagsPessoaTodos } from '@/services/tagsPessoaWrite'
 import type { WhatsAppConversa } from '@/pages/conversas/conversasUtils'
 
 const FONTES_VAZIAS: FontesTags = {
@@ -82,24 +83,24 @@ export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] =
   }, [conversas, tagsDe])
 
   /**
-   * WRITE-BACK: grava as automáticas calculadas em deals.tags de todos os
-   * deals (conversas + casamento por telefone/nome) e devolve quantos deals
-   * foram atualizados. Recarrega as fontes ao final (as manuais podem mudar).
+   * WRITE-BACK na PESSOA: grava as automáticas calculadas em contacts.tags do
+   * contato canônico (casamento por telefone, tolerante a DDD) e students.tags
+   * dos alunos vinculados via parent_contact. Devolve quantos registros foram
+   * atualizados; idempotente (2ª execução = 0 gravações). Nenhuma gravação em
+   * deals.tags.
    */
   const recalcularTags = useCallback(async (): Promise<number> => {
     if (!teamId) return 0
     const f = fontes
     const i = indice
-    if (f.deals.length === 0) {
+    if (f.tags.length === 0) {
       // Primeira carga pode ainda estar em curso: carrega antes de gravar.
       const frescas = await carregarFontesTags(teamId)
       const indiceFresco = criarIndiceTags(frescas)
-      return recalcularTagsTodos(frescas, indiceFresco, conversas)
+      return recalcularTagsPessoaTodos(teamId, indiceFresco, conversas)
     }
-    const atualizados = await recalcularTagsTodos(f, i, conversas)
-    if (atualizados > 0) await carregar()
-    return atualizados
-  }, [teamId, fontes, indice, conversas, carregar])
+    return recalcularTagsPessoaTodos(teamId, i, conversas)
+  }, [teamId, fontes, indice, conversas])
 
   /**
    * Lista de tags DISPONÍVEIS para o filtro: as automáticas + as manuais do RD

@@ -18,9 +18,10 @@ import {
  * /configuracoes/regras-tags — regras das tags automáticas de conversas.
  *
  * Lista cada regra em PORTUGUÊS CLARO (condição → ação), com toggle por time
- * (coleção tags_regras; desligada = a regra não aplica nem no write-back) e o
- * botão "Recalcular agora", que grava as automáticas em deals.tags de todos os
- * deals e reporta quantos foram atualizados.
+ * (coleção tags_regras; desligada = a regra não aplica nem na gravação) e o
+ * botão "Recalcular agora", que grava as automáticas na PESSOA (contacts.tags
+ * do contato canônico + students.tags dos alunos vinculados) e reporta quantos
+ * registros foram atualizados.
  *
  * Só admin (AreaGuardAdmin), como /configuracoes/agente.
  */
@@ -99,18 +100,18 @@ export function RegrasTags() {
     setErro(null)
     try {
       // Recalcula no FRONTEND (mesma fonte da verdade do inbox): carrega as
-      // fontes, aplica as regras ligadas deste time e grava deals.tags.
-      const { carregarFontesTags, recalcularTagsTodos, criarIndiceTags } =
-        await import('@/services/tagsAutomaticas')
+      // fontes, aplica as regras ligadas deste time e grava na PESSOA.
+      const { carregarFontesTags, criarIndiceTags } = await import('@/services/tagsAutomaticas')
+      const { recalcularTagsPessoaTodos } = await import('@/services/tagsPessoaWrite')
       const fontes = await carregarFontesTags(teamId as string)
       const indice = criarIndiceTags(fontes)
-      const n = await recalcularTagsTodos(fontes, indice, [])
+      const n = await recalcularTagsPessoaTodos(teamId as string, indice, [])
       setResultado(
         n > 0
-          ? `${n} ${n === 1 ? 'família atualizada' : 'famílias atualizadas'} com as tags automáticas.`
+          ? `${n} ${n === 1 ? 'registro atualizado' : 'registros atualizados'} com as tags automáticas.`
           : 'Nada a atualizar — todas as tags já estão corretas.',
       )
-      toast({ title: 'Recálculo concluído', description: `${n} deal(s) atualizado(s).` })
+      toast({ title: 'Recálculo concluído', description: `${n} registro(s) atualizado(s).` })
     } catch (err) {
       const msg = getErrorMessage(err)
       setErro(msg)
@@ -148,9 +149,10 @@ export function RegrasTags() {
         <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-500">
           <Info className="w-4 h-4 shrink-0 mt-0.5 text-slate-400" />
           <p>
-            As tags automáticas aparecem no inbox com o selo de raio ⚡ e são gravadas nos negócios
-            quando você clica em "Recalcular agora" — assim as contagens aparecem também em Pipeline
-            e Negócios. Tags manuais (marcadas pela equipe) nunca são removidas pelo recálculo.
+            As tags automáticas aparecem no inbox com o selo de raio ⚡ e são gravadas na pessoa
+            (contato e alunos da família) quando você clica em "Recalcular agora" — assim as mesmas
+            chips aparecem em Conversas, Contatos e Alunos. Tags manuais (marcadas pela equipe)
+            nunca são removidas pelo recálculo.
           </p>
         </div>
 

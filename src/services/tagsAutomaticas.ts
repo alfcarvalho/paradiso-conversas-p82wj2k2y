@@ -1,8 +1,8 @@
 /**
  * Tags automáticas de conversas — calculadas a partir dos dados, em tempo de
- * LEITURA, e GRAVAS em deals.tags pelo write-back idempotente (recalcTagsDeal /
- * recalcularTagsTodos), para que Pipeline/Negócios e as contagens vejam as
- * mesmas etiquetas.
+ * LEITURA. O WRITE-BACK (gravação) das automáticas acontece na PESSOA
+ * (contacts.tags / students.tags) via @/services/tagsPessoaWrite — tags
+ * pertencem a PESSOAS, nunca a deals/conversas.
  *
  * Recalculam sozinhas a cada carregamento do inbox /conversas. O selo visual
  * (raio) diferencia a automática da manual no chip.
@@ -12,7 +12,7 @@
  * re-escaneava todos os deals do time e a tela travava com a base cheia.
  *
  * REGRAS (cada uma tem uma chave em tags_regras, toggle por time — desligada =
- * não aplica nem no cálculo nem no write-back):
+ * não aplica nem no cálculo nem na gravação):
  *   matriculada, lead_novo, ex_aluno, rematricula, anuncio, indicacao,
  *   turno_matutino, turno_vespertino, turno_integral, turma.
  *
@@ -810,121 +810,9 @@ export function ehTagAutomatica(nome: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Write-back idempotente em deals.tags (Pipeline/Negócios e contagens)
+// WRITE-BACK das automáticas: DESTINO = PESSOA (modelo-pessoa)
 // ---------------------------------------------------------------------------
-
-/** Nomes de automáticas com nome de tag do time (case-insensitive). */
-function idDaTagAutomatica(nome: string, tags: Tag[]): string | null {
-  const achada = tags.find((t) => (t.name || '').toLowerCase() === nome.toLowerCase())
-  return achada?.id || null
-}
-
-/** Ids das tags OCULTAS (mescladas) — write-back remove e nunca recria. */
-function idsTagsOcultas(tags: Tag[]): Set<string> {
-  const ids = new Set<string>()
-  for (const t of tags) {
-    if (NOMES_TAGS_OCULTAS.has((t.name || '').toLowerCase())) ids.add(t.id)
-  }
-  return ids
-}
-
-/**
- * Grava as automáticas calculadas em deals.tags de UM deal (idempotente):
- * mantém as manuais, substitui ids de tags ocultas/antigas pelos novos e
- * remove automáticas que deixaram de valer. NUNCA recria tag oculta.
- * Retorna true quando o deal mudou (foi gravado).
- */
-export async function recalcTagsDeal(
-  deal: Deal,
-  nomesAutomaticas: string[],
-  tags: Tag[],
-): Promise<boolean> {
-  const atuais = [...(deal.tags || [])]
-  const ocultas = idsTagsOcultas(tags)
-  const nomesDoDeal = new Set<string>()
-
-  // 1. Mantém as manuais (remove ocultas e automáticas desatualizadas).
-  const manuais = atuais.filter((id) => {
-    const tag = tags.find((t) => t.id === id)
-    if (!tag) return true // id desconhecido: preserva (não é nosso papel limpar)
-    if (ocultas.has(tag.id)) return false
-    if (ehTagAutomatica(tag.name)) return false
-    nomesDoDeal.add((tag.name || '').toLowerCase())
-    return true
-  })
-
-  // 2. Adiciona as automáticas calculadas (id da tag do time; sem registro na
-  // coleção = não há onde gravar: pula sem falhar).
-  const idsNovos: string[] = []
-  for (const nome of nomesAutomaticas) {
-    const id = idDaTagAutomatica(nome, tags)
-    if (!id) continue
-    if (nomesDoDeal.has(nome.toLowerCase())) continue
-    idsNovos.push(id)
-    nomesDoDeal.add(nome.toLowerCase())
-  }
-
-  const novas = [...new Set([...manuais, ...idsNovos])]
-  const antigas = [...new Set(atuais)]
-  if (
-    novas.length === antigas.length &&
-    novas.every((id) => antigas.includes(id)) &&
-    antigas.every((id) => novas.includes(id))
-  ) {
-    return false
-  }
-
-  await pb.collection('deals').update(deal.id, { tags: novas })
-  return true
-}
-
-/**
- * Recalcula e grava as tags automáticas em TODOS os deals do time.
- * Retorna quantos deals foram atualizados. Usado pela ação "Recalcular tags"
- * (tela de regras e inbox).
- */
-export async function recalcularTagsTodos(
-  fontes: FontesTags,
-  indice: IndiceTags,
-  conversas?: { deal?: string; phone_number: string; ad_id?: string; ctwa_clid?: string }[],
-): Promise<number> {
-  const tags = fontes.tags
-  const nomesPorDeal = new Map<string, Set<string>>()
-
-  // Fonte 1: conversas do inbox (ad_id/ctwa_clid de anúncio só existem nelas).
-  if (conversas) {
-    for (const c of conversas) {
-      const deal = dealDaConversa(c, indice)
-      if (!deal) continue
-      const nomes = nomesPorDeal.get(deal.id) || new Set<string>()
-      for (const t of calcularTagsConversa(c, indice)) nomes.add(t.nome)
-      nomesPorDeal.set(deal.id, nomes)
-    }
-  }
-
-  // Fonte 2: TODOS os deals do time (casamento por telefone/nome — cobre deals
-  // sem conversa, para o Pipeline/Negócios refletirem as tags).
-  for (const deal of fontes.deals) {
-    const nomes = nomesPorDeal.get(deal.id) || new Set<string>()
-    const c = {
-      deal: deal.id,
-      phone_number: deal.contact_phone || '',
-      ad_id: deal.origin === 'anuncio_meta' ? 'deal_origin' : '',
-      ctwa_clid: '',
-    }
-    for (const t of calcularTagsConversa(c, indice)) nomes.add(t.nome)
-    nomesPorDeal.set(deal.id, nomes)
-  }
-
-  let atualizados = 0
-  for (const [dealId, nomes] of nomesPorDeal) {
-    const deal = indice.dealPorId.get(dealId)
-    if (!deal) continue
-    try {
-      if (await recalcTagsDeal(deal, [...nomes], tags)) atualizados++
-    } catch {
-      // falha num deal não para o lote
-    }
-  }
-  return atualizados
-}
+// O antigo write-back em deals.tags (recalcTagsDeal/recalcularTagsTodos) saiu
+// daqui: tags pertencem a PESSOAS (contacts.tags / students.tags), nunca a
+// deals/conversas. A gravação vive em @/services/tagsPessoaWrite (gravar na
+// pessoa canônica da conversa, união idempotente, escopo respeitado).
