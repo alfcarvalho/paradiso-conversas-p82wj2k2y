@@ -11,10 +11,14 @@
  *  - "Filhos": autocomplete em students, grava contacts.children — o hook
  *    grava o contato em students.parents de cada filho.
  *  - Registro já relacionado vira link clicável para o registro dele.
- *  - SEMPRE visível e SEMPRE editável: quando contatoId é null (contato ainda
- *    não casado), ao selecionar um cônjuge/filho o painel cria o registro
+ *  - SEMPRE visível e SEMPRE editável: quando o contato ainda não está casado
+ *    (contatoId null), ao selecionar um cônjuge/filho o painel cria o registro
  *    canônico do contato na sequência (dados já preenchidos na ficha) e grava
  *    a relação — uma única ação do usuário, sem "salve primeiro".
+ *  - Mantém idResolvido próprio: a prop contatoId continua null quando o
+ *    registro acabou de ser criado OU reusado (deduplicação por telefone), e a
+ *    relação gravada tem de aparecer NA HORA — sem depender de o pai re-resolver
+ *    o id (editar+salvar).
  */
 import { useEffect, useState } from 'react'
 import { Baby, Heart, Loader2 } from 'lucide-react'
@@ -55,10 +59,10 @@ interface PainelRelacoesProps {
   teamId: string
   /** Dados da ficha p/ criar o registro canônico quando contatoId é null. */
   ficha: ContatoFichaBase
-  /** Após o painel criar o registro canônico — o pai passa a usar o novo id. */
+  /** Após o painel criar OU reusar o registro canônico — o pai passa a usá-lo. */
   onContatoCriado?: (id: string) => void
-  /** Recarrega o painel pai (opcional — reflete mudança em outros registros). */
-  onAlterado?: () => void
+  /** Após gravar uma relação — a ficha recarrega o registro canônico (id alvo). */
+  onAlterado?: (id: string) => void
 }
 
 export function PainelRelacoesContato({
@@ -71,6 +75,9 @@ export function PainelRelacoesContato({
   const { toast } = useToast()
   const [contato, setContato] = useState<ContatoRelacoes | null>(null)
   const [carregando, setCarregando] = useState(Boolean(contatoId))
+  // Estado PRÓPRIO do id canônico: inicializado da prop e adotado também quando
+  // o painel cria/reusa o registro (a prop pode continuar null no pai).
+  const [idResolvido, setIdResolvido] = useState<string | null>(contatoId)
   const [ocupado, setOcupado] = useState(false)
   const [buscaConjuge, setBuscaConjuge] = useState('')
   const [buscaFilho, setBuscaFilho] = useState('')
@@ -88,21 +95,27 @@ export function PainelRelacoesContato({
     }
   }
 
+  // A prop manda quando muda (troca de conversa/contato no pai); depois o estado
+  // interno comanda — inclusive quando o próprio painel resolve o id.
   useEffect(() => {
-    if (!contatoId) {
+    setIdResolvido(contatoId)
+  }, [contatoId])
+
+  useEffect(() => {
+    if (!idResolvido) {
       setContato(null)
       setCarregando(false)
       return
     }
     setCarregando(true)
-    carregar(contatoId)
+    carregar(idResolvido)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contatoId])
+  }, [idResolvido])
 
   const { resultados: conjuges, buscando: buscandoConjuge } = useBuscarContatos(
     teamId,
     buscaConjuge,
-    contatoId,
+    idResolvido,
   )
   const { resultados: alunos, buscando: buscandoAluno } = useBuscarAlunos(teamId, buscaFilho, '')
 
@@ -110,10 +123,12 @@ export function PainelRelacoesContato({
    * Resolve o id canônico: se o contato ainda não está casado (contatoId
    * null), CRIA o registro canônico com os dados já preenchidos na ficha —
    * deduplicado por telefone (criarOuReusarContato reusa registro existente
-   * que case pelos últimos 8 dígitos). Devolve o id ou null (com toast).
+   * que case pelos últimos 8 dígitos). Em AMBOS os caminhos (criado OU reusado)
+   * o painel adota o id na hora e avisa o pai — a relação gravada em seguida
+   * aparece imediatamente, sem editar+salvar. Devolve o id ou null (com toast).
    */
   const garantirContato = async (): Promise<string | null> => {
-    if (contatoId) return contatoId
+    if (idResolvido) return idResolvido
     try {
       const r = await criarOuReusarContato({
         teamId,
@@ -125,8 +140,11 @@ export function PainelRelacoesContato({
         toast({ title: 'Contato já existia na base', description: 'A relação foi gravada nele.' })
       } else {
         toast({ title: 'Contato cadastrado', description: 'Registro criado com a relação.' })
-        onContatoCriado?.(r.id)
       }
+      // Em AMBOS os caminhos o id passa a valer no painel (e no pai) — a
+      // relação gravada na sequência aparece imediatamente, sem editar+salvar.
+      setIdResolvido(r.id)
+      onContatoCriado?.(r.id)
       return r.id
     } catch (err: unknown) {
       toast({
@@ -145,7 +163,7 @@ export function PainelRelacoesContato({
       if (!idAlvo) return false
       await pb.collection('contacts').update(idAlvo, dados)
       await carregar(idAlvo)
-      onAlterado?.()
+      onAlterado?.(idAlvo)
       return true
     } catch (err: unknown) {
       toast({
@@ -185,7 +203,7 @@ export function PainelRelacoesContato({
           <Heart className="w-3.5 h-3.5 text-rose-500" />
           <TituloSecao>Cônjuge</TituloSecao>
         </div>
-        {contatoId && contato?.spouse && nomeConjuge ? (
+        {idResolvido && contato?.spouse && nomeConjuge ? (
           <ItemSelecionado
             id={contato.spouse}
             nome={nomeConjuge}
@@ -228,7 +246,7 @@ export function PainelRelacoesContato({
           <Baby className="w-3.5 h-3.5 text-teal-600" />
           <TituloSecao>Filhos (alunos)</TituloSecao>
         </div>
-        {contatoId && filhosExpandidos.length > 0 && (
+        {idResolvido && filhosExpandidos.length > 0 && (
           <div className="space-y-1.5">
             {filhosExpandidos.map((f) => {
               const idFilho = (f as unknown as { id: string }).id

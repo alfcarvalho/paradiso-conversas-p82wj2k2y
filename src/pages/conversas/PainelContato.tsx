@@ -146,9 +146,21 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         onTagsAlterado={setIdsTags}
         onSalvo={aposSalvar}
         onContatoCriado={(novoId) => {
-          // O painel de relações criou o registro canônico (contato não casado):
-          // destrava relações/tags na hora, sem reabrir nada.
+          // O painel de relações criou OU REUSOU o registro canônico (contato
+          // não casado): adota o id — destrava relações/tags na hora, sem
+          // reabrir nada nem exigir editar+salvar.
           setContatoId(novoId)
+        }}
+        onRelacaoAlterada={(id) => {
+          // Relação gravada: recarrega o registro canônico para refletir
+          // spouse/filhos no restante da ficha (tags da família etc.).
+          pb.collection('contacts')
+            .getOne<DadosContato>(id)
+            .then((r) => {
+              setContato(r)
+              setIdsTags(Array.isArray(r.tags) ? (r.tags as string[]) : [])
+            })
+            .catch(() => {})
         }}
         dealId={conversa.deal}
       />

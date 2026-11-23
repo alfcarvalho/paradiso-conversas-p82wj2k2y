@@ -34,12 +34,7 @@ import {
   Moon,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import {
-  dealService,
-  activityService,
-  whatsappService,
-  whatsappOfficialService,
-} from '@/services/crm'
+import { dealService, activityService, whatsappOfficialService } from '@/services/crm'
 import { formatDateBR, getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { GradePicker } from '@/components/GradePicker'
 import {
@@ -144,7 +139,7 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
         activityService.getActivitiesByDeal(dealId),
         team ? dealService.getDealsByTeam(team.id) : Promise.resolve([]),
         team
-          ? whatsappService
+          ? whatsappOfficialService
               .getConversationsByTeam(team.id)
               .catch(() => [] as WhatsAppConversation[])
           : Promise.resolve([]),
@@ -245,7 +240,7 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
             contactName.trim() !== (deal.contact_name || '').trim()
       if (conversation && nomeMudou) {
         try {
-          await whatsappService.updateConversation(conversation.id, {
+          await whatsappOfficialService.updateConversation(conversation.id, {
             display_name: tituloNovo || contactName.trim(),
             name_edited: true,
           })
@@ -399,7 +394,7 @@ export const DealDetailDrawer: React.FC<DealDetailDrawerProps> = ({
       setChatInput('')
 
       if (conversation) {
-        await whatsappService.updateConversation(conversation.id, {
+        await whatsappOfficialService.updateConversation(conversation.id, {
           messages_history: updatedHistory,
           last_message: text,
           last_message_at: new Date().toISOString(),

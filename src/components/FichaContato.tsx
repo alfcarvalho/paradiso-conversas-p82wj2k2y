@@ -46,8 +46,10 @@ export interface FichaContatoProps {
   onTagsAlterado?: (novosIds: string[]) => void
   /** Notifica o pai após salvar a ficha (recarrega lista/nomes). */
   onSalvo?: (atualizado: DadosContato) => Promise<void> | void
-  /** O painel de relações criou o registro canônico (contato não casado). */
+  /** O painel de relações criou OU reusou o registro canônico — o pai adota o id. */
   onContatoCriado?: (id: string) => void
+  /** Uma relação de família foi gravada no registro — o pai recarrega a ficha. */
+  onRelacaoAlterada?: (id: string) => void
   /** Detalhe opcional no cabeçalho (ex.: nome do filho no deal). */
   detalhe?: string
   /** Deal de referência — link "Ver família na base". */
@@ -68,6 +70,7 @@ export function FichaContato({
   onTagsAlterado,
   onSalvo,
   onContatoCriado,
+  onRelacaoAlterada,
   detalhe,
   dealId,
 }: FichaContatoProps) {
@@ -121,6 +124,7 @@ export function FichaContato({
           teamId={teamId}
           ficha={{ nome, telefone, refConversa }}
           onContatoCriado={onContatoCriado}
+          onAlterado={onRelacaoAlterada}
         />
       )}
 

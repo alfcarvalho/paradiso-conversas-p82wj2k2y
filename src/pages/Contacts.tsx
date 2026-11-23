@@ -19,12 +19,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import {
-  dealService,
-  whatsappService,
-  whatsappOfficialService,
-  walletsService,
-} from '@/services/crm'
+import { dealService, whatsappOfficialService, walletsService } from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -166,7 +161,6 @@ export const Contacts: React.FC = () => {
   const [contatoModal, setContatoModal] = useState<ContatoRow | null>(null)
   const [mensagemInicial, setMensagemInicial] = useState('')
   const [enviando, setEnviando] = useState(false)
-  const [canal, setCanal] = useState<'oficial' | 'simulado'>('oficial')
 
   // ---------------- carga ----------------
   const carregar = async () => {
@@ -175,7 +169,7 @@ export const Contacts: React.FC = () => {
     try {
       const [dls, convs, wal] = await Promise.all([
         dealService.getDealsByTeam(team.id),
-        whatsappService.getConversationsByTeam(team.id),
+        whatsappOfficialService.getConversationsByTeam(team.id),
         walletsService.getByTeam(team.id).catch(() => []),
       ])
       setDeals(dls)
@@ -377,15 +371,12 @@ export const Contacts: React.FC = () => {
   const abrirNovaConversa = (contato: ContatoRow) => {
     setContatoModal(contato)
     setMensagemInicial('')
-    // Se a pessoa já conversou, continua no histórico existente.
-    setCanal(contato.conversa ? 'oficial' : 'oficial')
     setModalAberto(true)
   }
 
   const abrirDisparoEmMassa = () => {
     setContatoModal(null)
     setMensagemInicial('')
-    setCanal('oficial')
     setModalAberto(true)
   }
 
@@ -425,23 +416,15 @@ export const Contacts: React.FC = () => {
         continue
       }
       try {
-        if (canal === 'oficial') {
-          // O hook lê `phone`, `message`, `team_id` e `name` — não `phone_number`.
-          await whatsappOfficialService.sendMessage({
-            phone: alvo.telefone,
-            message: texto,
-            team_id: team.id,
-            name: alvo.nome,
-          })
-        } else {
-          await whatsappService.simulateIncoming({
-            team_id: team.id,
-            phone_number: alvo.telefone,
-            family_name: alvo.nome,
-            message: texto,
-            conversation_id: alvo.conversa?.id || null,
-          })
-        }
+        // Envio SEMPRE pelo WhatsApp Oficial (Meta Cloud API). O antigo canal
+        // "simulado" (simulateIncoming, base RD Station abandonada) foi removido
+        // na varredura de bases legadas — não há mais caminho de teste interno.
+        await whatsappOfficialService.sendMessage({
+          phone: alvo.telefone,
+          message: texto,
+          team_id: team.id,
+          name: alvo.nome,
+        })
         ok++
       } catch (err) {
         falhas++
@@ -835,11 +818,26 @@ export const Contacts: React.FC = () => {
                 void carregar()
               }}
               onContatoCriado={(novoId) => {
-                // O painel de relações criou o registro canônico (contato não
-                // casado): destrava tags/relações sem reabrir o painel.
+                // O painel de relações criou OU REUSOU o registro canônico
+                // (contato não casado): adota o id — destrava tags/relações na
+                // hora, sem reabrir o painel nem exigir editar+salvar.
                 setPainel((prev) => (prev ? { ...prev, contatoId: novoId } : prev))
                 setTagsOverride((prev) => ({ ...prev, [novoId]: [] }))
+                // A ficha precisa do registro completo (a FichaContato exige o
+                // `contato` — sem ele, tags continuariam travadas até salvar).
+                pb.collection('contacts')
+                  .getOne<DadosContato>(novoId)
+                  .then((r) => setContatoPainel(r))
+                  .catch(() => {})
                 void carregar()
+              }}
+              onRelacaoAlterada={(id) => {
+                // Relação gravada: recarrega o registro canônico p/ refletir
+                // spouse/filhos no restante da ficha.
+                pb.collection('contacts')
+                  .getOne<DadosContato>(id)
+                  .then((r) => setContatoPainel(r))
+                  .catch(() => {})
               }}
             />
           )}
@@ -924,19 +922,6 @@ export const Contacts: React.FC = () => {
                 Fora da janela de 24h o WhatsApp exige um modelo aprovado. Se falhar, use Marketing
                 → Campanhas.
               </p>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Canal</Label>
-              <Select value={canal} onValueChange={(v) => setCanal(v as never)}>
-                <SelectTrigger className="h-8 text-xs border-[#E5E9F0]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="oficial">WhatsApp Oficial (envia de verdade)</SelectItem>
-                  <SelectItem value="simulado">Teste interno (não envia)</SelectItem>
-                </SelectContent>
-              </Select>
             </div>
           </div>
 
