@@ -8,6 +8,7 @@ import { whatsappTemplateService } from '@/services/whatsappTemplates'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { TemplatesPopover } from './TemplatesPopover'
+import { SeletorTemplates } from './SeletorTemplates'
 
 const MSG_FORA_JANELA =
   'Não enviada: fora da janela de 24h — use um template ou aguarde resposta do contato'
@@ -282,6 +283,12 @@ export function ComposerEnvio({
             />
           </PopoverContent>
         </Popover>
+        <SeletorTemplates
+          conversa={conversa}
+          teamId={teamId}
+          senderName={nomeDoOperador(senderName, senderEmail)}
+          onEnviado={onEnviado}
+        />
         <button
           type="button"
           onClick={enviar}

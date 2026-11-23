@@ -204,16 +204,41 @@ routerAdd(
       // Send message via Meta Graph API v21.0
       const graphUrl = 'https://graph.facebook.com/v21.0/' + phoneNumberId + '/messages'
 
-      const metaPayload = {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: digits,
-        type: 'text',
-        text: {
-          preview_url: false,
-          body: textoEntregue,
-        },
-      }
+      // TEMPLATE APROVADO (seletor da conversa): body.template = { name,
+      // language, params[] }. Vai como type 'template' — funciona fora da
+      // janela de 24h. Sem template, segue o envio de texto de sempre.
+      const tpl = body.template && typeof body.template === 'object' ? body.template : null
+      const metaPayload =
+        tpl && tpl.name
+          ? {
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: digits,
+              type: 'template',
+              template: {
+                name: '' + tpl.name,
+                language: { code: '' + (tpl.language || 'pt_BR') },
+                components:
+                  Array.isArray(tpl.params) && tpl.params.length > 0
+                    ? [
+                        {
+                          type: 'body',
+                          parameters: tpl.params.map((v) => ({ type: 'text', text: '' + v })),
+                        },
+                      ]
+                    : [],
+              },
+            }
+          : {
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: digits,
+              type: 'text',
+              text: {
+                preview_url: false,
+                body: textoEntregue,
+              },
+            }
 
       const res = $http.send({
         url: graphUrl,
