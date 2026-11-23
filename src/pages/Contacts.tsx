@@ -19,7 +19,12 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, whatsappOfficialService, whatsappService, walletsService } from '@/services/crm'
+import {
+  dealService,
+  whatsappOfficialService,
+  whatsappService,
+  walletsService,
+} from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
