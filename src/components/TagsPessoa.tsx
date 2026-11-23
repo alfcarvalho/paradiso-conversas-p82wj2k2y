@@ -26,6 +26,11 @@ export type TagCatalogo = {
 
 export type EscopoTag = 'contact' | 'student'
 
+/** Uma tag vale para um escopo quando o escopo dela casa OU está vazio
+ * (tags antigas sem escopo — tratadas como 'both'). */
+export const escopoAplica = (scopeTag: string | undefined | null, escopo: EscopoTag): boolean =>
+  !scopeTag || scopeTag === escopo || scopeTag === 'both'
+
 /**
  * Carrega o catálogo de tags do time (registros reais, com id/name/cor/scope).
  * Passar `escopo` filtra para o que se aplica a contact/student/both.
@@ -57,7 +62,7 @@ export async function carregarTagsDoTime(
       }),
     )
     .filter((t) => t.name)
-    .filter((t) => !escopo || t.scope === escopo || t.scope === 'both')
+    .filter((t) => !escopo || escopoAplica(t.scope, escopo))
 }
 
 /** Cor da tag em CSS (hex direto ou classe utilitária do ChipTag existente). */
@@ -149,7 +154,7 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
     const idsAplicadas = new Set(idsAtuais)
     const q = busca.trim().toLowerCase()
     return tagsDoTime
-      .filter((t) => t.scope === escopo || t.scope === 'both')
+      .filter((t) => escopoAplica(t.scope, escopo))
       .filter((t) => !idsAplicadas.has(t.id))
       .filter((t) => !q || t.name.toLowerCase().includes(q))
       .slice(0, 8)

@@ -12,7 +12,7 @@
 import React, { useMemo, useState } from 'react'
 import { Loader2, Plus, Tag } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { Chip, type TagCatalogo } from '@/components/TagsPessoa'
+import { Chip, escopoAplica, type TagCatalogo } from '@/components/TagsPessoa'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -48,7 +48,7 @@ export const TagsLinhaContato: React.FC<TagsLinhaContatoProps> = ({
     const idsAplicadas = new Set(idsAtuais)
     const q = busca.trim().toLowerCase()
     return tagsDoTime
-      .filter((t) => t.scope === 'contact' || t.scope === 'both')
+      .filter((t) => escopoAplica(t.scope, 'contact'))
       .filter((t) => !idsAplicadas.has(t.id))
       .filter((t) => !q || t.name.toLowerCase().includes(q))
       .slice(0, 8)
