@@ -10,7 +10,7 @@ import {
   listarTemplatesAprovados,
   type TemplateAprovado,
 } from '@/services/whatsappTemplateEnvio'
-import type { WhatsAppConversa } from './conversasUtils'
+import { nomeDaConversa, type WhatsAppConversa } from './conversasUtils'
 
 interface SeletorTemplatesProps {
   conversa: WhatsAppConversa
@@ -35,6 +35,20 @@ function variaveisDoTexto(texto: string): number[] {
 function rotuloVariavel(t: TemplateAprovado, n: number): string {
   const label = (t.variables || []).find((v) => Number(v.index) === n)?.label
   return (label || '').trim() || `Variável {{${n}}}`
+}
+
+/** Primeiro token do nome ("Carolina Pessôa" → "Carolina"); vazio se não houver. */
+function primeiroNome(nome: string): string {
+  return (nome || '').trim().split(/\s+/)[0] || ''
+}
+
+/**
+ * Rótulo é de nome do contato ("Nome do contato", "Nome da criança",
+ * "Nome do responsável"…): começa por "nome" e não é o nome do operador.
+ */
+function ehRotuloNomeContato(rotulo: string): boolean {
+  const r = normalizarTexto(rotulo)
+  return r.startsWith('nome') && !r.includes('operador')
 }
 
 /** Substitui {{n}} pelos valores; variável vazia aparece como lacuna. */
@@ -86,11 +100,16 @@ export function SeletorTemplates({
   const escolher = (t: TemplateAprovado) => {
     const nums = variaveisDoTexto(t.body)
     const maior = nums.length ? nums[nums.length - 1] : 0
-    // Só pré-preenche com o nome do operador quando a variável é cadastrada
-    // como tal; o resto fica para o atendente digitar.
-    const iniciais = Array.from({ length: maior }, (_, i) =>
-      /operador/i.test(rotuloVariavel(t, i + 1)) ? senderName || '' : '',
-    )
+    // Pré-preenche pelo rótulo cadastrado: nome do operador com o usuário
+    // logado; nome do contato com o primeiro nome do contato da conversa.
+    // Demais variáveis ficam para o atendente digitar.
+    const nomeContato = primeiroNome(nomeDaConversa(conversa))
+    const iniciais = Array.from({ length: maior }, (_, i) => {
+      const rotulo = rotuloVariavel(t, i + 1)
+      if (/operador/i.test(rotulo)) return senderName || ''
+      if (ehRotuloNomeContato(rotulo)) return nomeContato
+      return ''
+    })
     setEscolhido(t)
     setValores(iniciais)
     setErro(null)
