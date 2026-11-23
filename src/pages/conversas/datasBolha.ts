@@ -9,6 +9,7 @@
  *    essa linha.
  *  - Notas de sistema continuam como estavam (centradas, sem bolha de fala).
  */
+import type { ConversaMensagem } from './conversasUtils'
 
 /** "23/11/2026" — data no padrão brasileiro (fuso local). */
 export function dataCurta(iso?: string): string {

@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { campaignsService, segmentsService, templatesService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
+import { normalizarTexto } from '@/lib/texto'
 import type { Campaign, CampaignStatus, MessageTemplate, Segment } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
