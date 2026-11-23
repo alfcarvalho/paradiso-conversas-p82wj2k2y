@@ -4,6 +4,10 @@
  * tags continuam restritas a admin (TagsPessoa com podeEditar).
  *
  * Usado no painel do contato de /conversas (PainelContato) e em /contatos.
+ *
+ * E-mail: removido (decisão do usuário) — origem não confiável/sem distinção
+ * pai-mãe. Os e-mails da família passam a viver em contacts.emails (json) e
+ * entram por uma carga específica futura (usuário enviará os arquivos).
  */
 import React, { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
@@ -15,14 +19,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { criarOuReusarContato } from '@/services/contatoFicha'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 
 export type DadosContato = {
   id: string
   canonical_name?: string
   first_name?: string
   last_name?: string
-  email?: string
   phones?: string[] | null
+  emails?: string[] | null
   address_street?: string
   address_number?: string
   address_complement?: string
@@ -50,7 +55,6 @@ interface FormDadosContatoProps {
 }
 
 const rotulos: Array<{ campo: keyof DadosContato; rotulo: string; placeholder?: string }> = [
-  { campo: 'email', rotulo: 'E-mail', placeholder: 'email@exemplo.com' },
   { campo: 'address_street', rotulo: 'Rua' },
   { campo: 'address_number', rotulo: 'Número' },
   { campo: 'address_complement', rotulo: 'Complemento' },
@@ -75,7 +79,6 @@ export function FormDadosContato({
   const [salvando, setSalvando] = useState(false)
   const [form, setForm] = useState({
     canonical_name: '',
-    email: '',
     telefone: '',
     address_street: '',
     address_number: '',
@@ -92,7 +95,6 @@ export function FormDadosContato({
     const phones = Array.isArray(c.phones) ? c.phones : []
     return {
       canonical_name: c.canonical_name || c.first_name || '',
-      email: c.email || '',
       telefone: phones[0] || '',
       address_street: c.address_street || '',
       address_number: c.address_number || '',
@@ -144,7 +146,6 @@ export function FormDadosContato({
         : phonesAtuais
       const dados = {
         canonical_name: nome,
-        email: form.email.trim() || null,
         phones,
         address_street: form.address_street.trim() || null,
         address_number: form.address_number.trim() || null,
@@ -166,7 +167,6 @@ export function FormDadosContato({
           nome,
           telefone: telefoneNovo,
           campos: {
-            email: dados.email,
             address_street: dados.address_street,
             address_number: dados.address_number,
             address_complement: dados.address_complement,
@@ -215,6 +215,14 @@ export function FormDadosContato({
           className="h-8 text-xs"
           disabled={salvando}
         />
+        {/* Exibição do que está gravado — nunca inventa DDD; a gravação
+            continua exatamente como veio (dedup por telefone intacta). */}
+        {form.telefone.trim() &&
+          formatarTelefoneExibicao(form.telefone) !== form.telefone.trim() && (
+            <p className="text-[11px] text-slate-400">
+              Exibição: {formatarTelefoneExibicao(form.telefone)}
+            </p>
+          )}
       </div>
       <div className={compacto ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
         {rotulos.map(({ campo: k, rotulo, placeholder }) => (
