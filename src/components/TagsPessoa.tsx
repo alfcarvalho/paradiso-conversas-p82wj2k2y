@@ -157,7 +157,7 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
       .filter((t) => escopoAplica(t.scope, escopo))
       .filter((t) => !idsAplicadas.has(t.id))
       .filter((t) => !q || t.name.toLowerCase().includes(q))
-      .slice(0, 8)
+      .slice(0, 20)
   }, [tagsDoTime, idsAtuais, busca, escopo])
 
   // Evita condizir com estado obsoleto depois que o pai substitui idsAtuais.
@@ -211,7 +211,7 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
               autoFocus
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar tag do time…"
+              placeholder="Buscar tag…"
               className="h-8 text-xs"
             />
             <div className="mt-1.5 max-h-48 overflow-y-auto">

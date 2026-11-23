@@ -303,7 +303,7 @@ export const Contacts: React.FC = () => {
     }
 
     return linhas
-  }, [deals, conversas, conversaPorTelefone])
+  }, [deals, conversas, conversaPorTelefone, basePorTelefone])
 
   // ---------------- filtro ----------------
   const filtrados = useMemo(() => {

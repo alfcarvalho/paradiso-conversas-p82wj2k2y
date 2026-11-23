@@ -855,10 +855,10 @@ export const Students: React.FC = () => {
                 />
               </div>
 
-              {/* Tags do time (coleção tags) — aplicar/remover é admin-only */}
+              {/* Tags (coleção tags) — aplicar/remover é admin-only */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-                  Tags do time
+                  Tags
                 </span>
                 <TagsPessoa
                   escopo="student"

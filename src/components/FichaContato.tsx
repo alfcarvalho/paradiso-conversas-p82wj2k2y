@@ -128,7 +128,7 @@ export function FichaContato({
         />
       )}
 
-      {/* 4. Tags do time — só admin edita (regra do usuário). */}
+      {/* 4. Tags — só admin edita (regra do usuário). */}
       <div
         className={
           compacto
@@ -137,7 +137,7 @@ export function FichaContato({
         }
       >
         <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
-          Tags do time
+          Tags
         </span>
         {contatoId ? (
           <TagsPessoa

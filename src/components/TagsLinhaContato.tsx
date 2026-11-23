@@ -119,7 +119,7 @@ export const TagsLinhaContato: React.FC<TagsLinhaContatoProps> = ({
               autoFocus
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar tag do time…"
+              placeholder="Buscar tag…"
               className="h-8 text-xs"
             />
             <div className="mt-1.5 max-h-48 overflow-y-auto">
