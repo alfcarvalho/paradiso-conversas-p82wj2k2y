@@ -60,6 +60,7 @@ import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
 import { carregarContatos } from '@/services/contatosImport'
+import { ultimos8 } from '@/lib/telefone'
 import pb from '@/lib/pocketbase/client'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
@@ -189,10 +190,16 @@ export const Contacts: React.FC = () => {
         .then(([bases, tags]) => {
           const mapa = new Map<string, { id: string; tagsIds: string[] }>()
           for (const b of bases) {
+            // Índice duplo: a chave canônica (chaveTelefone) E os últimos 8
+            // dígitos (ultimos8). Contatos importados ficam gravados SEM DDD
+            // ("81727328") e os deals têm o número completo ("556181727328") —
+            // só a chave canônica deixava o casamento falhar e a linha mostrar
+            // "sem base" em massa, mesmo com o telefone gravado no registro.
             for (const tel of b.phones) {
-              const k = chaveTelefone(tel)
-              if (k && !mapa.has(k))
-                mapa.set(k, { id: b.id, tagsIds: (b as unknown as { tags?: string[] }).tags || [] })
+              const chaves = new Set([chaveTelefone(tel), ultimos8(tel)].filter(Boolean))
+              for (const k of chaves) {
+                if (!mapa.has(k)) mapa.set(k, { id: b.id, tagsIds: b.tags || [] })
+              }
             }
           }
           setBasePorTelefone(mapa)

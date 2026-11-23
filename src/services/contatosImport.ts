@@ -19,6 +19,8 @@ export interface ContatoMirror {
   id: string
   canonical_name: string
   phones: string[]
+  /** Ids de tag aplicados no registro canônico (opcional p/ compatibilidade). */
+  tags?: string[]
 }
 
 /** Contatos do time, já com as chaves de telefone calculadas. */
@@ -28,6 +30,7 @@ export async function carregarContatos(teamId: string): Promise<ContatoMirror[]>
     canonical_name?: string
     name?: string
     phones?: unknown
+    tags?: unknown
     team?: string
   }>({
     filter: `team = '${teamId}'`,
@@ -39,6 +42,7 @@ export async function carregarContatos(teamId: string): Promise<ContatoMirror[]>
       id: r.id,
       canonical_name: (r.canonical_name || r.name || '').trim(),
       phones,
+      tags: Array.isArray(r.tags) ? (r.tags as unknown[]).map(String) : [],
     })
   }
   return saida
