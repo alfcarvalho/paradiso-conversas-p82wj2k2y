@@ -61,6 +61,7 @@ import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
 import { carregarContatos } from '@/services/contatosImport'
 import { ultimos8 } from '@/lib/telefone'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import pb from '@/lib/pocketbase/client'
 import type { Deal, WhatsAppConversation } from '@/types/crm'
 
@@ -92,18 +93,9 @@ const chaveTelefone = (tel?: string): string => {
   return d ? d.slice(-8) : ''
 }
 
-const formatarTelefone = (tel?: string): string => {
-  const d = (tel || '').replace(/\D/g, '')
-  if (!d) return '—'
-  const nacional = d.startsWith('55') ? d.slice(2) : d
-  if (nacional.length === 11) {
-    return `(${nacional.slice(0, 2)}) ${nacional.slice(2, 7)}-${nacional.slice(7)}`
-  }
-  if (nacional.length === 10) {
-    return `(${nacional.slice(0, 2)}) ${nacional.slice(2, 6)}-${nacional.slice(6)}`
-  }
-  return `+${d}`
-}
+// Exibição usa o util canônico "(DD) 9XXXX-XXXX" (sem inventar DDD em
+// registros de 8 dígitos). Dedup/casamento continuam em chaveTelefone.
+const formatarTelefone = (tel?: string): string => formatarTelefoneExibicao(tel) || '—'
 
 /** Só considera um telefone discável se tiver 10 ou 11 dígitos nacionais. */
 const telefoneValido = (tel?: string): boolean => {

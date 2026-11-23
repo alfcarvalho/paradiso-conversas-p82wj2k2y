@@ -17,6 +17,7 @@ import {
   rotuloStatus,
 } from './conversasUtils'
 import { useAuth } from '@/context/AuthContext'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import { dedupTagsPorNome, useTagsPessoaConversa } from './useTagsPessoaConversa'
 import type { IndiceTags, TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
@@ -207,7 +208,7 @@ export function JanelaConversa({
                 {nomeDaConversa(conversa)}
               </span>
               <span className="block truncate text-xs text-slate-500">
-                {conversa.phone_number}
+                {formatarTelefoneExibicao(conversa.phone_number) || conversa.phone_number}
                 {badgeNumero && (
                   <span
                     title="Outra conversa desta família usa um número parecido"

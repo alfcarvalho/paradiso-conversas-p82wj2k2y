@@ -21,7 +21,6 @@ export type DadosAluno = {
   full_name?: string
   first_name?: string
   last_name?: string
-  birth_date?: string
   notes?: string
   obs?: string
   grade?: string
@@ -36,14 +35,6 @@ interface FormDadosAlunoProps {
   onSalvo?: (atualizado: DadosAluno) => Promise<void> | void
 }
 
-const dataBR = (iso?: string): string => {
-  if (!iso) return ''
-  // Já vem em yyyy-mm-dd (date picker do PocketBase) — mantém.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
-  const m = String(iso).match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
-}
-
 export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
   // SEMPRE editável (decisão do usuário): sem botão "Editar" — abre com os
   // campos ativos; "Salvar" só aparece quando há alteração pendente (sem
@@ -52,14 +43,12 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
   const [salvando, setSalvando] = useState(false)
   const [form, setForm] = useState({
     full_name: '',
-    birth_date: '',
     notes: '',
   })
   const { toast } = useToast()
 
   const formDoAluno = (a: DadosAluno) => ({
     full_name: a.full_name || a.first_name || '',
-    birth_date: dataBR(a.birth_date),
     notes: a.notes || a.obs || '',
   })
 
@@ -97,7 +86,6 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
     try {
       const atualizado = await pb.collection('students').update<DadosAluno>(aluno.id, {
         full_name: nome,
-        birth_date: form.birth_date || null,
         notes: form.notes.trim() || null,
       })
       toast({ title: 'Dados salvos', description: `Aluno “${nome}” atualizado.` })
@@ -121,16 +109,6 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
           value={form.full_name}
           onChange={(e) => setCampo('full_name', e.target.value)}
           placeholder="Nome do aluno"
-          className="h-8 text-xs"
-          disabled={salvando}
-        />
-      </div>
-      <div className="space-y-1">
-        <Label className="text-[11px] text-slate-500">Data de nascimento</Label>
-        <Input
-          type="date"
-          value={form.birth_date}
-          onChange={(e) => setCampo('birth_date', e.target.value)}
           className="h-8 text-xs"
           disabled={salvando}
         />

@@ -556,9 +556,10 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       // Não sobrescreve quando já há criança gravada: o negócio é da FAMÍLIA,
       // e uma segunda visita pode ser de outro filho. Nesse caso a criança
       // nova entra em `deal_children`, que suporta várias.
+      // Data de nascimento NÃO é gravada (diretriz: datas fora das bases —
+      // virão por carga específica); o nome da criança continua sendo gravado.
       if (!deal.getString('child_name')) {
         deal.set('child_name', crianca)
-        deal.set('child_dob', nascimento + ' 12:00:00.000Z')
       }
       deal.set('last_activity_at', agoraPb)
       $app.save(deal)
@@ -572,7 +573,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
       if (mae) novo.set('mother_name', mae)
       if (pai) novo.set('father_name', pai)
       novo.set('child_name', crianca)
-      novo.set('child_dob', nascimento + ' 12:00:00.000Z')
+      // child_dob nasce vazio (diretriz: datas fora das bases)
       novo.set('visit_date', visitaIso)
       novo.set('stage', stageVisita)
       novo.set('origin', 'site')
@@ -608,7 +609,7 @@ routerAdd('POST', '/backend/v1/public/agendar-visita', (e) => {
         f.set('team', teamId)
         f.set('deal', deal.id)
         f.set('full_name', crianca)
-        f.set('birth_date', nascimento + ' 12:00:00.000Z')
+        // birth_date nasce vazio (diretriz: datas fora das bases)
         f.set('notes', 'período pretendido: ' + periodoFinal + ' · visita agendada pelo site')
         f.set('position', Math.min(ja.length + 1, 5))
         $app.save(f)

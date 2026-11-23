@@ -20,6 +20,7 @@ import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
 import type { ContatoFichaBase } from '@/components/PainelRelacoesContato'
 import { TagsPessoa } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 
 export interface FichaContatoProps {
   /** Nome exibido no topo (o melhor disponível na tela). */
@@ -85,7 +86,7 @@ export function FichaContato({
           </h3>
         </div>
         <p className="truncate text-xs text-slate-500">
-          {telefone || 'sem telefone'}
+          {formatarTelefoneExibicao(telefone) || 'sem telefone'}
           {detalhe ? ` • ${detalhe}` : ''}
         </p>
       </div>

@@ -22,6 +22,7 @@ import { useAuth } from '@/context/AuthContext'
 import { studentService, schoolStructureService } from '@/services/crm'
 import pb from '@/lib/pocketbase/client'
 import { chaveTelefone, ultimos8 } from '@/lib/telefone'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import {
   type Student,
   type SchoolGrade,
@@ -29,7 +30,6 @@ import {
   type StudentStatus,
   type StudentPlan,
   type SchoolShift,
-  calculateGradeFromDob,
   validateStudentGradeDob,
 } from '@/types/crm'
 import { GradePicker } from '@/components/GradePicker'
@@ -113,7 +113,6 @@ export const Students: React.FC = () => {
   // New student modal
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newFullName, setNewFullName] = useState('')
-  const [newDob, setNewDob] = useState('')
   const [newGrade, setNewGrade] = useState('1º Ano')
   const [newClass, setNewClass] = useState('Turma A')
   const [newShift, setNewShift] = useState<SchoolShift>('matutino')
@@ -123,17 +122,10 @@ export const Students: React.FC = () => {
   const [newMotherName, setNewMotherName] = useState('')
   const [newFatherPhone, setNewFatherPhone] = useState('')
   const [newMotherPhone, setNewMotherPhone] = useState('')
-  const [newFamilyEmail, setNewFamilyEmail] = useState('')
   const [newOverrideReason, setNewOverrideReason] = useState('')
   const [newYear, setNewYear] = useState<number>(new Date().getFullYear())
   const [newNotes, setNewNotes] = useState('')
   const [saving, setSaving] = useState(false)
-
-  // DOB vs Grade Cutoff validation for Creation Modal
-  const creationValidation = useMemo(() => {
-    if (!newDob || !newGrade) return null
-    return validateStudentGradeDob(newDob, newGrade, newYear, grades)
-  }, [newDob, newGrade, newYear, grades])
 
   // DOB vs Grade Cutoff validation for Selected Student Edit Drawer
   const editDrawerValidation = useMemo(() => {
@@ -182,17 +174,6 @@ export const Students: React.FC = () => {
       setIsEditingDrawer(false)
     }
   }, [selectedStudent])
-
-  // Auto-suggest grade in creation modal on DOB change
-  const handleDobChangeModal = (val: string) => {
-    setNewDob(val)
-    if (val) {
-      const suggested = calculateGradeFromDob(val, newYear, grades)
-      if (suggested) {
-        setNewGrade(suggested)
-      }
-    }
-  }
 
   const loadData = async () => {
     if (!team) return
@@ -272,9 +253,8 @@ export const Students: React.FC = () => {
         const matchesName = (s.full_name || '').toLowerCase().includes(q)
         const matchesFather = (s.father_name || '').toLowerCase().includes(q)
         const matchesMother = (s.mother_name || '').toLowerCase().includes(q)
-        const matchesEmail = (s.family_email || '').toLowerCase().includes(q)
         const matchesContato = responsavelCanonic.includes(q)
-        if (!matchesName && !matchesFather && !matchesMother && !matchesEmail && !matchesContato) {
+        if (!matchesName && !matchesFather && !matchesMother && !matchesContato) {
           return false
         }
       }
@@ -311,7 +291,6 @@ export const Students: React.FC = () => {
 
     const exportRows = filteredStudents.map((s) => ({
       'Nome do Aluno': s.full_name,
-      'Data de Nascimento': s.date_of_birth || '',
       Série: s.grade,
       Turma: s.class || 'Turma A',
       Turno: s.shift,
@@ -321,9 +300,8 @@ export const Students: React.FC = () => {
       'Alimentação Adicional': s.additional_meals ? 'Sim' : 'Não',
       'Nome do Pai': s.father_name || '',
       'Nome da Mãe': s.mother_name || '',
-      'Telefone Pai': s.father_phone || '',
-      'Telefone Mãe': s.mother_phone || '',
-      'E-mail Família': s.family_email || '',
+      'Telefone Pai': formatarTelefoneExibicao(s.father_phone) || '',
+      'Telefone Mãe': formatarTelefoneExibicao(s.mother_phone) || '',
       'Ano Letivo': s.enrollment_year,
       Status: s.status,
     }))
@@ -347,15 +325,13 @@ export const Students: React.FC = () => {
     e.preventDefault()
     if (!team || !newFullName.trim()) return
 
-    const hasDivergence = creationValidation && !creationValidation.isValid
-    const isOverride = Boolean(hasDivergence || newOverrideReason.trim())
+    const isOverride = Boolean(newOverrideReason.trim())
 
     setSaving(true)
     try {
       const created = await studentService.createStudent({
         team: team.id,
         full_name: newFullName.trim(),
-        date_of_birth: newDob || undefined,
         grade: newGrade,
         class: newClass,
         shift: newShift,
@@ -365,7 +341,6 @@ export const Students: React.FC = () => {
         mother_name: newMotherName.trim(),
         father_phone: newFatherPhone.trim(),
         mother_phone: newMotherPhone.trim(),
-        family_email: newFamilyEmail.trim(),
         enrollment_year: newYear,
         status: 'ativo',
         notes: newNotes.trim(),
@@ -378,12 +353,10 @@ export const Students: React.FC = () => {
       setCreateModalOpen(false)
       // reset
       setNewFullName('')
-      setNewDob('')
       setNewFatherName('')
       setNewMotherName('')
       setNewFatherPhone('')
       setNewMotherPhone('')
-      setNewFamilyEmail('')
       setNewNotes('')
       setNewOverrideReason('')
 
@@ -744,9 +717,7 @@ export const Students: React.FC = () => {
                           {student.full_name}
                         </span>
                         <span className="text-[10px] text-slate-500">
-                          {student.date_of_birth
-                            ? `Nasc: ${student.date_of_birth}`
-                            : 'Data nasc. não inf.'}
+                          {student.class || 'Turma A'}
                         </span>
                       </div>
                     </div>
@@ -787,7 +758,9 @@ export const Students: React.FC = () => {
                         'Responsável cadastrado'}
                     </span>
                     <span className="text-[10px] text-slate-500 block truncate">
-                      {student.family_email || student.father_phone || student.mother_phone || '-'}
+                      {formatarTelefoneExibicao(student.father_phone) ||
+                        formatarTelefoneExibicao(student.mother_phone) ||
+                        '-'}
                     </span>
                   </TableCell>
 
@@ -1112,52 +1085,29 @@ export const Students: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Data de Nascimento</Label>
-                <Input
-                  type="date"
-                  value={newDob}
-                  onChange={(e) => handleDobChangeModal(e.target.value)}
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Série</Label>
-                <GradePicker
-                  value={newGrade}
-                  onChange={setNewGrade}
-                  grades={grades}
-                  sugerida={calculateGradeFromDob(newDob, newYear, grades) || undefined}
-                  triggerClassName="h-9"
-                />
-              </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Série</Label>
+              <GradePicker
+                value={newGrade}
+                onChange={setNewGrade}
+                grades={grades}
+                triggerClassName="h-9"
+              />
             </div>
 
-            {/* Alerta sutil quando a série for divergente da recomendada pela data de corte */}
-            {creationValidation && !creationValidation.isValid && (
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>⚠️ Série diferente da recomendada pela idade.</span>
-                </div>
-                <p className="text-[11px] text-amber-800">
-                  {creationValidation.message} Isso será registrado como exceção.
-                </p>
-                <div className="space-y-1 pt-1">
-                  <Label className="text-[11px] font-semibold text-amber-900">
-                    Motivo da Exceção / Laudo Pedagógico (opcional):
-                  </Label>
-                  <Input
-                    value={newOverrideReason}
-                    onChange={(e) => setNewOverrideReason(e.target.value)}
-                    placeholder="Ex: Laudo pedagógico — avanço autorizado pela coordenação"
-                    className="h-8 text-xs bg-white border-amber-200"
-                  />
-                </div>
-              </div>
-            )}
+            {/* Motivo da exceção (laudo / alocação manual) — sem data de
+                nascimento no form: datas ficam fora do app por diretriz. */}
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Motivo da Exceção / Laudo Pedagógico (opcional)
+              </Label>
+              <Input
+                value={newOverrideReason}
+                onChange={(e) => setNewOverrideReason(e.target.value)}
+                placeholder="Ex: Laudo pedagógico — avanço autorizado pela coordenação"
+                className="h-9 text-xs"
+              />
+            </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1">
@@ -1240,17 +1190,6 @@ export const Students: React.FC = () => {
                   className="h-9 text-xs"
                 />
               </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">E-mail da Família</Label>
-              <Input
-                type="email"
-                value={newFamilyEmail}
-                onChange={(e) => setNewFamilyEmail(e.target.value)}
-                placeholder="familia@email.com"
-                className="h-9 text-xs"
-              />
             </div>
 
             <DialogFooter className="pt-2">

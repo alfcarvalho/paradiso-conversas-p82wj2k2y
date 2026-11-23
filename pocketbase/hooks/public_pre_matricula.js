@@ -310,7 +310,8 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
       // Já existe: completa o vazio, nunca sobrescreve o que a secretaria pôs.
       if (!deal.getString('contact_name')) deal.set('contact_name', responsavel)
       if (!deal.getString('contact_phone')) deal.set('contact_phone', telefone)
-      if (!deal.getString('contact_email') && email) deal.set('contact_email', email)
+      // E-mail NÃO é gravado (diretriz: e-mails fora das bases — virão por
+      // carga específica em contacts.emails).
 
       const notasAntigas = deal.getString('notes') || ''
       const linha = '[Formulário de pré-matrícula] ' + new Date().toLocaleDateString('pt-BR')
@@ -336,7 +337,7 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
       novo.set('title', responsavel + ' — pré-matrícula')
       novo.set('contact_name', responsavel)
       novo.set('contact_phone', telefone)
-      if (email) novo.set('contact_email', email)
+      // contact_email nasce vazio (diretriz: e-mails fora das bases)
       novo.set('stage', stageInicial)
       novo.set('origin', origemFinal)
       novo.set('outcome', 'em_andamento')
@@ -394,7 +395,7 @@ routerAdd('POST', '/backend/v1/public/pre-matricula', (e) => {
         filho.set('full_name', c.nome)
         if (c.serie) filho.set('grade', c.serie)
         if (c.turno) filho.set('shift', c.turno)
-        if (c.nascimento) filho.set('birth_date', c.nascimento + ' 12:00:00.000Z')
+        // birth_date nasce vazio (diretriz: datas fora das bases)
         const detalhe = []
         if (c.plano) detalhe.push('período pretendido: ' + c.plano)
         detalhe.push('via formulário de pré-matrícula')
