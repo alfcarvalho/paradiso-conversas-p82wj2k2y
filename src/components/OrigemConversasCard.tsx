@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { MessageCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { whatsappOfficialService } from '@/services/crm'
+import { whatsappService } from '@/services/crm'
 import { useAuth } from '@/context/AuthContext'
 import type { WhatsAppConversation } from '@/types/crm'
 
@@ -20,7 +20,7 @@ export const useOrigemConversas = (): OrigemConversasData => {
   useEffect(() => {
     if (!team) return
     let vivo = true
-    whatsappOfficialService
+    whatsappService
       .getConversationsByTeam(team.id)
       .then((cs) => {
         if (vivo) setConvs(cs)

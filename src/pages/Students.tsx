@@ -873,8 +873,8 @@ export const Students: React.FC = () => {
                 />
               </div>
 
-              {/* Família — ÚNICA seção: pais vinculados + referências "da
-                  importação" + irmãos derivados (TODOS os usuários editam). */}
+              {/* Família — ÚNICA seção: pais vinculados (relações reais de
+                  contatos) + irmãos derivados (TODOS os usuários editam). */}
               <PainelRelacoesAluno alunoId={selectedStudent.id} teamId={team?.id} />
 
               {/* Pedagógico & Turma (Visão ou Edição) */}
