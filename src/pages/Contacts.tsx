@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, whatsappOfficialService, walletsService } from '@/services/crm'
+import { dealService, whatsappService, walletsService } from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -169,7 +169,7 @@ export const Contacts: React.FC = () => {
     try {
       const [dls, convs, wal] = await Promise.all([
         dealService.getDealsByTeam(team.id),
-        whatsappOfficialService.getConversationsByTeam(team.id),
+        whatsappService.getConversationsByTeam(team.id),
         walletsService.getByTeam(team.id).catch(() => []),
       ])
       setDeals(dls)
