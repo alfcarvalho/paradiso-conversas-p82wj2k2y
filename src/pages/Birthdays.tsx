@@ -19,6 +19,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { birthdaysService, whatsappOfficialService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
+import { normalizarTexto } from '@/lib/texto'
 import type { BirthdayRecord } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -235,11 +236,12 @@ export const Birthdays: React.FC = () => {
         }
         // Search filter
         if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase()
-          const nameMatch = item.person_name.toLowerCase().includes(q)
-          const parentMatch = item.parent_name?.toLowerCase().includes(q)
+          // SEM ACENTO: nome comparado ignorando acentos/caixa (src/lib/texto.ts).
+          const q = normalizarTexto(searchQuery)
+          const nameMatch = normalizarTexto(item.person_name).includes(q)
+          const parentMatch = normalizarTexto(item.parent_name || '').includes(q)
           const phoneMatch = item.contact_phone?.includes(q)
-          const gradeMatch = item.grade?.toLowerCase().includes(q)
+          const gradeMatch = normalizarTexto(item.grade || '').includes(q)
           return nameMatch || parentMatch || phoneMatch || gradeMatch
         }
         return true

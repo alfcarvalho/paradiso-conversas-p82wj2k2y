@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Loader2, Search, UserRound, Users, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
+import { normalizarTexto } from '@/lib/texto'
 
 /** Rótulo para exibição de um contato (nome canônico da escola). */
 export const nomeDeContato = (c: { canonical_name?: string; name?: string }): string =>
@@ -53,24 +54,16 @@ export function useBuscarContatos(
     let ativo = true
     setBuscando(true)
     const digitos = chaveTelefone(q)
-    const filtro = [
-      `team = "${teamId}"`,
-      `id != "${excluirId || ''}"`,
-      q && digitos.length >= 8
-        ? // Telefone: os últimos 8 dígitos casam o json phones (a API não
-          // consulta dentro do array — o refinamento por nome é feito aqui).
-          `team = "${teamId}"`
-        : q
-          ? `canonical_name ~ "${q}"`
-          : '',
-    ]
-      .filter(Boolean)
-      .join(' && ')
+    // SEM ACENTO (regra geral): "Antônio" ≡ "Antonio" — o LIKE (~) do
+    // PocketBase não ignora acento, então o nome é refinado em memória
+    // (normalizarTexto); o servidor só filtra o time.
+    const qNorm = normalizarTexto(q)
+    const filtro = [`team = "${teamId}"`, `id != "${excluirId || ''}"`].filter(Boolean).join(' && ')
     // Busca por telefone: a API não consulta dentro do array json `phones`,
     // então trazemos uma fatia maior e filtramos aqui pelos últimos 8 dígitos.
     const porTelefone = q.length > 0 && digitos.length >= 8
     pb.collection('contacts')
-      .getList(1, porTelefone ? 300 : limite, { filter: filtro, sort: 'canonical_name' })
+      .getList(1, porTelefone ? 300 : 500, { filter: filtro, sort: 'canonical_name' })
       .then((res) => {
         if (!ativo) return
         const mapeados = res.items.map((r) => ({
@@ -82,7 +75,9 @@ export function useBuscarContatos(
         }))
         const finais = porTelefone
           ? mapeados.filter((c) => c.phones.some((tel) => chaveTelefone(tel) === digitos))
-          : mapeados
+          : qNorm
+            ? mapeados.filter((c) => normalizarTexto(c.nome).includes(qNorm))
+            : mapeados
         setResultados(finais.slice(0, limite).map(({ id, nome }) => ({ id, nome })))
       })
       .catch(() => ativo && setResultados([]))
@@ -111,23 +106,22 @@ export function useBuscarAlunos(
     if (!teamId) return
     let ativo = true
     setBuscando(true)
-    const filtro = [
-      `team = "${teamId}"`,
-      `id != "${excluirId || ''}"`,
-      q ? `full_name ~ "${q}"` : '',
-    ]
-      .filter(Boolean)
-      .join(' && ')
+    // SEM ACENTO (regra geral): varredura em memória após a leitura — o LIKE
+    // (~) do PocketBase não ignora acento.
+    const qNorm = normalizarTexto(q)
+    const filtro = [`team = "${teamId}"`, `id != "${excluirId || ''}"`].filter(Boolean).join(' && ')
     pb.collection('students')
-      .getList(1, limite, { filter: filtro, sort: 'full_name' })
+      .getList(1, 500, { filter: filtro, sort: 'full_name' })
       .then((res) => {
         if (!ativo) return
-        setResultados(
-          res.items.map((r) => ({
-            id: r.id,
-            nome: nomeDeAluno(r as { full_name?: string }),
-          })),
-        )
+        const mapeados = res.items.map((r) => ({
+          id: r.id,
+          nome: nomeDeAluno(r as { full_name?: string }),
+        }))
+        const finais = qNorm
+          ? mapeados.filter((c) => normalizarTexto(c.nome).includes(qNorm))
+          : mapeados
+        setResultados(finais.slice(0, limite).map(({ id, nome }) => ({ id, nome })))
       })
       .catch(() => ativo && setResultados([]))
       .finally(() => ativo && setBuscando(false))

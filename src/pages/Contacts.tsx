@@ -57,6 +57,7 @@ import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
 import { carregarContatos } from '@/services/contatosImport'
+import { normalizarTexto, compararNome } from '@/lib/texto'
 import { ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import pb from '@/lib/pocketbase/client'
@@ -302,11 +303,13 @@ export const Contacts: React.FC = () => {
   }, [deals, conversas, conversaPorTelefone, basePorTelefone])
 
   // ---------------- filtro ----------------
+  // SEM ACENTO (regra geral): "Antônio" ≡ "Antonio" — nome comparado via
+  // normalizarTexto (src/lib/texto.ts).
   const filtrados = useMemo(() => {
-    const q = busca.toLowerCase().trim()
+    const q = normalizarTexto(busca)
     const digitos = busca.replace(/\D/g, '')
 
-    return contatos.filter((c) => {
+    const lista = contatos.filter((c) => {
       if (filtroConversa === 'com' && !c.temConversa) return false
       if (filtroConversa === 'sem' && c.temConversa) return false
 
@@ -325,8 +328,8 @@ export const Contacts: React.FC = () => {
           c.deal?.contact_email,
         ]
           .filter(Boolean)
+          .map((s) => normalizarTexto(s as string))
           .join(' ')
-          .toLowerCase()
         const porNome = alvo.includes(q)
         const porTelefone =
           digitos.length >= 3 && (c.telefone || '').replace(/\D/g, '').includes(digitos)
@@ -335,6 +338,9 @@ export const Contacts: React.FC = () => {
 
       return true
     })
+
+    // ORDEM ALFABÉTICA: pelo nome, ignorando acentos e caixa (compararNome).
+    return [...lista].sort((a, b) => compararNome(a.nome, b.nome))
   }, [contatos, busca, filtroConversa, filtroOrigem, filtroTelefone])
 
   // ---------------- seleção ----------------

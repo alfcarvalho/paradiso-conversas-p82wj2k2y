@@ -23,6 +23,7 @@ import { studentService, schoolStructureService } from '@/services/crm'
 import pb from '@/lib/pocketbase/client'
 import { chaveTelefone, ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
+import { normalizarTexto } from '@/lib/texto'
 import {
   type Student,
   type SchoolGrade,
@@ -248,12 +249,14 @@ export const Students: React.FC = () => {
   const filteredStudents = useMemo(() => {
     return students.filter((s) => {
       // Search query (student, father, mother)
-      const q = searchQuery.toLowerCase().trim()
+      // SEM ACENTO (regra geral): nome comparado ignorando acentos/caixa
+      // (normalizarTexto, src/lib/texto.ts).
+      const q = normalizarTexto(searchQuery)
       if (q) {
-        const responsavelCanonic = (nomeResponsavel(s) || '').toLowerCase()
-        const matchesName = (s.full_name || '').toLowerCase().includes(q)
-        const matchesFather = (s.father_name || '').toLowerCase().includes(q)
-        const matchesMother = (s.mother_name || '').toLowerCase().includes(q)
+        const responsavelCanonic = normalizarTexto(nomeResponsavel(s) || '')
+        const matchesName = normalizarTexto(s.full_name || '').includes(q)
+        const matchesFather = normalizarTexto(s.father_name || '').includes(q)
+        const matchesMother = normalizarTexto(s.mother_name || '').includes(q)
         const matchesContato = responsavelCanonic.includes(q)
         if (!matchesName && !matchesFather && !matchesMother && !matchesContato) {
           return false

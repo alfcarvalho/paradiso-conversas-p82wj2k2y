@@ -26,6 +26,7 @@ import { ComposerEnvio } from './ComposerEnvio'
 import { PainelContato } from './PainelContato'
 import { TiqueStatus } from './TiqueStatus'
 import { TransferirModal } from './TransferirModal'
+import { dataHoraBolha, mudaDia, rotuloDeDia } from './datasBolha'
 
 type TagsDe = (
   c: Pick<WhatsAppConversa, 'deal' | 'phone_number' | 'ad_id' | 'ctwa_clid'>,
@@ -310,56 +311,66 @@ export function JanelaConversa({
             }
             const recebida = ehRecebida(m)
             return (
-              <div
-                key={`${m.timestamp || ''}-${i}`}
-                className={cn('flex', recebida ? 'justify-start' : 'justify-end')}
-              >
-                <div className="relative max-w-[75%]">
-                  <div
-                    className={cn(
-                      'whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm shadow-sm',
-                      recebida
-                        ? 'rounded-bl-sm bg-slate-800 text-white'
-                        : 'rounded-br-sm bg-teal-600 text-white',
-                    )}
-                  >
-                    {/* Mídia (imagem/áudio/documento) no lugar do texto — o
-                        texto da bolha vira legenda quando existe. */}
-                    {m.kind ? (
-                      <>
-                        <BolhaMidia msg={m} />
-                        {m.text.trim() &&
-                          m.text !== 'Enviei uma imagem' &&
-                          m.text !== 'Enviei um áudio' &&
-                          m.text !== 'Enviei um documento' && (
-                            <div className="mt-1.5">{m.text}</div>
-                          )}
-                      </>
-                    ) : (
-                      <div>{m.text}</div>
-                    )}
-                    <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
-                      <span className="opacity-70">
-                        {formatarHoraBolha(m.timestamp)}
-                        {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
-                      </span>
-                      {!recebida && <TiqueStatus status={m.status} falha={m.falha} />}
-                    </div>
+              <div key={`${m.timestamp || ''}-${i}`}>
+                {/* MARCADOR CENTRAL DE DIA (estilo WhatsApp): aparece antes da
+                    primeira mensagem visível e sempre que o dia muda. */}
+                {mudaDia(mensagens, i) && m.timestamp && (
+                  <div className="flex justify-center py-1">
+                    <span className="rounded-full bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-sm">
+                      {rotuloDeDia(m.timestamp)}
+                    </span>
                   </div>
-                  {/* Pílula de reação (padrão WhatsApp): emoji ancorado na
-                      bolha que foi reagida, sobreposta ao canto. Vem do campo
-                      `reaction` gravado pelo webhook junto da mensagem-alvo. */}
-                  {m.reaction ? (
-                    <span
-                      title="Reação"
+                )}
+                <div className={cn('flex', recebida ? 'justify-start' : 'justify-end')}>
+                  <div className="relative min-w-[11rem] max-w-[75%]">
+                    <div
                       className={cn(
-                        'absolute -bottom-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-100 px-1 text-[11px] leading-none shadow ring-1 ring-teal-200',
-                        recebida ? '-right-1' : '-left-1',
+                        'whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm shadow-sm',
+                        recebida
+                          ? 'rounded-bl-sm bg-slate-800 text-white'
+                          : 'rounded-br-sm bg-teal-600 text-white',
                       )}
                     >
-                      {m.reaction}
-                    </span>
-                  ) : null}
+                      {/* Mídia (imagem/áudio/documento) no lugar do texto — o
+                        texto da bolha vira legenda quando existe. */}
+                      {m.kind ? (
+                        <>
+                          <BolhaMidia msg={m} />
+                          {m.text.trim() &&
+                            m.text !== 'Enviei uma imagem' &&
+                            m.text !== 'Enviei um áudio' &&
+                            m.text !== 'Enviei um documento' && (
+                              <div className="mt-1.5">{m.text}</div>
+                            )}
+                        </>
+                      ) : (
+                        <div>{m.text}</div>
+                      )}
+                      {/* DATA+HORA (fonte reduzida) junto ao nome do operador —
+                        a bolha tem min-w para a linha nunca quebrar. */}
+                      <div className="mt-1 flex items-center justify-end gap-1 text-[10px] whitespace-nowrap">
+                        <span className="opacity-70">
+                          {dataHoraBolha(m.timestamp)}
+                          {!recebida && m.sender_name ? ` · ${m.sender_name}` : ''}
+                        </span>
+                        {!recebida && <TiqueStatus status={m.status} falha={m.falha} />}
+                      </div>
+                    </div>
+                    {/* Pílula de reação (padrão WhatsApp): emoji ancorado na
+                      bolha que foi reagida, sobreposta ao canto. Vem do campo
+                      `reaction` gravado pelo webhook junto da mensagem-alvo. */}
+                    {m.reaction ? (
+                      <span
+                        title="Reação"
+                        className={cn(
+                          'absolute -bottom-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-100 px-1 text-[11px] leading-none shadow ring-1 ring-teal-200',
+                          recebida ? '-right-1' : '-left-1',
+                        )}
+                      >
+                        {m.reaction}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             )

@@ -21,6 +21,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { segmentsService, tagsService, walletsService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
+import { normalizarTexto } from '@/lib/texto'
 import type { Segment, SegmentFilters, Tag, Wallet, SegmentContact } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -259,8 +260,9 @@ export const Segments: React.FC = () => {
   }
 
   const filtrada = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    return q ? lista.filter((s) => s.name.toLowerCase().includes(q)) : lista
+    // SEM ACENTO (regra geral): nome ignorando acentos/caixa (src/lib/texto.ts).
+    const q = normalizarTexto(busca)
+    return q ? lista.filter((s) => normalizarTexto(s.name).includes(q)) : lista
   }, [lista, busca])
 
   const totalPaginas = Math.max(1, Math.ceil(filtrada.length / porPagina))

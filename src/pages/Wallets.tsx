@@ -16,6 +16,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { walletsService, tagsService, teamService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
+import { normalizarTexto } from '@/lib/texto'
 import type { Wallet as WalletType, WalletBusinessDay, TeamMember } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -254,13 +255,14 @@ export const Wallets: React.FC = () => {
   }
 
   const filtrada = useMemo(() => {
-    const q = busca.trim().toLowerCase()
+    // SEM ACENTO (regra geral): nome ignorando acentos/caixa (src/lib/texto.ts).
+    const q = normalizarTexto(busca)
     if (!q) return lista
     return lista.filter(
       (w) =>
-        w.name.toLowerCase().includes(q) ||
-        (w.responsible || '').toLowerCase().includes(q) ||
-        (w.code || '').toLowerCase().includes(q),
+        normalizarTexto(w.name).includes(q) ||
+        normalizarTexto(w.responsible || '').includes(q) ||
+        normalizarTexto(w.code || '').includes(q),
     )
   }, [lista, busca])
 

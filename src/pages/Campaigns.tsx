@@ -256,8 +256,9 @@ export const Campaigns: React.FC = () => {
   }
 
   const filtradas = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    return q ? lista.filter((c) => c.name.toLowerCase().includes(q)) : lista
+    // SEM ACENTO (regra geral): nome ignorando acentos/caixa (src/lib/texto.ts).
+    const t = normalizarTexto(busca)
+    return t ? lista.filter((c) => normalizarTexto(c.name).includes(t)) : lista
   }, [lista, busca])
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / porPagina))

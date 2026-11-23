@@ -4,6 +4,7 @@ import {
   carregarContatos,
   type ContatoMirror,
 } from '@/services/contatosImport'
+import { normalizarTexto } from '@/lib/texto'
 import type {
   Team,
   TeamMember,
@@ -58,13 +59,7 @@ export function getPocketBaseFileUrl(
  * Remove acentuação via NFD, passa para minúsculas, remove espaços extras e trim.
  */
 export function normalizeCrmText(text?: string | null): string {
-  if (!text) return ''
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
+  return normalizarTexto(text || '').replace(/\s+/g, ' ')
 }
 
 /**
@@ -1410,19 +1405,33 @@ export const whatsappService = {
     return await pb.collection('whatsapp_conversations').getFullList<WhatsAppConversation>(opcoes)
   },
 
-  /** Busca conversa por telefone/nome no servidor (usada pela busca). */
+  /**
+   * Busca conversa por telefone/nome no servidor. SEM ACENTO (regra geral):
+   * "Antônio" ≡ "Antonio" — o PocketBase não normaliza acento no LIKE (~),
+   * então o nome é buscado por varredura em memória (mesma regra da busca da
+   * tela, src/lib/texto.ts); telefone e última mensagem continuam no servidor.
+   */
   async buscarConversas(teamId: string, termo: string): Promise<WhatsAppConversation[]> {
     const t = (termo || '').replace(/'/g, '').trim()
     if (!t) return []
-    const filtro =
-      `team = '${teamId}' && ` +
-      `(family_name ~ '${t}' || phone_number ~ '${t}' || last_message ~ '${t}')`
-    const r = await pb.collection('whatsapp_conversations').getList<WhatsAppConversation>(1, 50, {
-      filter: filtro,
-      expand: 'deal',
-      sort: '-last_message_at',
-    })
-    return r.items
+    const digitos = t.replace(/\D/g, '')
+    const soTelefone = digitos.length >= 3
+    const filtro = `team = '${teamId}'` + (soTelefone ? ` && phone_number ~ '${digitos}'` : '')
+    const r = await pb
+      .collection('whatsapp_conversations')
+      .getList<WhatsAppConversation>(1, soTelefone ? 50 : 500, {
+        filter: filtro,
+        expand: 'deal',
+        sort: '-last_message_at',
+      })
+    if (soTelefone) return r.items
+    const q = normalizarTexto(t)
+    return r.items.filter(
+      (c) =>
+        q &&
+        (normalizarTexto(c.family_name || '').includes(q) ||
+          normalizarTexto(c.last_message || '').includes(q)),
+    )
   },
   async getConversation(id: string): Promise<WhatsAppConversation> {
     return await pb.collection('whatsapp_conversations').getOne<WhatsAppConversation>(id, {

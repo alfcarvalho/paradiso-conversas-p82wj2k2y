@@ -13,6 +13,7 @@ import {
   nomeDaConversa,
   ordenarPorAtividade,
 } from './conversasUtils'
+import { normalizarTexto } from '@/lib/texto'
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
 import { enriquecerComContatos, useNomesContatos } from './useNomesContatos'
@@ -138,14 +139,16 @@ export function Conversas() {
   // casado com a base de contatos — e os últimos dígitos do telefone,
   // case-insensitive.
   const passaNaBusca = (c: WhatsAppConversa) => {
-    const t = busca.trim().toLowerCase()
+    // SEM ACENTO (regra geral): nome comparado ignorando acentos/caixa
+    // (normalizarTexto, src/lib/texto.ts).
+    const t = normalizarTexto(busca)
     if (!t) return true
     const tSohDigitos = t.replace(/\D/g, '')
     if (tSohDigitos.length >= 3) {
       const digitos = (c.phone_number || '').replace(/\D/g, '')
       if (digitos.endsWith(tSohDigitos)) return true
     }
-    return nomeDaConversa(c).toLowerCase().includes(t)
+    return normalizarTexto(nomeDaConversa(c)).includes(t)
   }
 
   const abertas = conversasComNome.filter((c) => !ehArquivada(c))

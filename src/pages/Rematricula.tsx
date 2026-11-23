@@ -357,11 +357,12 @@ export const Rematricula: React.FC = () => {
 
   // Filtered Rematricula List
   const filteredEnrollments = enrollments.filter((e) => {
-    const q = search.toLowerCase().trim()
+    // SEM ACENTO (regra geral): nome ignorando acentos/caixa (src/lib/texto.ts).
+    const q = normalizarTexto(search)
     if (q) {
-      const matchName = e.student_name?.toLowerCase().includes(q)
+      const matchName = normalizarTexto(e.student_name).includes(q)
       const matchParent =
-        e.father_name?.toLowerCase().includes(q) || e.mother_name?.toLowerCase().includes(q)
+        normalizarTexto(e.father_name).includes(q) || normalizarTexto(e.mother_name).includes(q)
       if (!matchName && !matchParent) return false
     }
 

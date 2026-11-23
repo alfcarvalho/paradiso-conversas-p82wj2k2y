@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { foundingFamiliesService } from '@/services/crm'
+import { normalizarTexto } from '@/lib/texto'
 import {
   FOUNDING_FAMILY_DISCOUNTS,
   type FoundingFamily,
@@ -469,14 +470,15 @@ export const FoundingFamilies: React.FC = () => {
       if (selectedTierFilter !== 'ALL' && f.tier !== selectedTierFilter) {
         return false
       }
-      // Search query
+      // Search query — SEM ACENTO (regra geral): nome ignorando acentos/caixa
+      // (normalizarTexto, src/lib/texto.ts).
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
-        const motherMatch = f.mother_name?.toLowerCase().includes(q)
-        const fatherMatch = f.father_name?.toLowerCase().includes(q)
+        const q = normalizarTexto(searchQuery)
+        const motherMatch = normalizarTexto(f.mother_name || '').includes(q)
+        const fatherMatch = normalizarTexto(f.father_name || '').includes(q)
         const motherPhoneMatch = f.mother_phone?.includes(q)
         const fatherPhoneMatch = f.father_phone?.includes(q)
-        const notesMatch = f.notes?.toLowerCase().includes(q)
+        const notesMatch = normalizarTexto(f.notes || '').includes(q)
         return motherMatch || fatherMatch || motherPhoneMatch || fatherPhoneMatch || notesMatch
       }
       return true

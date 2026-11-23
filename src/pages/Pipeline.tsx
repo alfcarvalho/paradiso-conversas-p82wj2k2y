@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { normalizarTexto } from '@/lib/texto'
 import { DealDetailDrawer } from '@/components/DealDetailDrawer'
 import { CreateDealModal } from '@/components/CreateDealModal'
 import { DealInboxCard } from '@/components/DealInboxCard'
@@ -182,16 +183,17 @@ export const Pipeline: React.FC = () => {
       if (!criadoEm || criadoEm < limite) return false
     }
 
-    // Search query
+    // Search query — SEM ACENTO (regra geral): nome comparado ignorando
+    // acentos/caixa (normalizarTexto, src/lib/texto.ts).
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim()
-      const matchTitle = deal.title?.toLowerCase().includes(q)
-      const matchChild = deal.child_name?.toLowerCase().includes(q)
-      const matchFather = deal.father_name?.toLowerCase().includes(q)
-      const matchMother = deal.mother_name?.toLowerCase().includes(q)
-      const matchContact = deal.contact_name?.toLowerCase().includes(q)
-      const matchEmail = deal.contact_email?.toLowerCase().includes(q)
-      const matchPhone = deal.contact_phone?.toLowerCase().includes(q)
+      const q = normalizarTexto(searchQuery)
+      const matchTitle = normalizarTexto(deal.title || '').includes(q)
+      const matchChild = normalizarTexto(deal.child_name || '').includes(q)
+      const matchFather = normalizarTexto(deal.father_name || '').includes(q)
+      const matchMother = normalizarTexto(deal.mother_name || '').includes(q)
+      const matchContact = normalizarTexto(deal.contact_name || '').includes(q)
+      const matchEmail = normalizarTexto(deal.contact_email || '').includes(q)
+      const matchPhone = normalizarTexto(deal.contact_phone || '').includes(q)
 
       if (
         !matchTitle &&
