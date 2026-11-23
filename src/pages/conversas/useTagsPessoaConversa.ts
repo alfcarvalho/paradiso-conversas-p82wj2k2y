@@ -5,7 +5,7 @@
  * canônicos `contacts` e `students` — nunca a deals/conversas. Este hook
  * resolve o contato canônico da conversa pelo TELEFONE (chaveTelefone +
  * chavesCasam, mesmos critérios do useNomesContatos) e os alunos vinculados
- * (students.parent_contact), e lê/escreve o campo `tags` desses registros.
+ * (students.parents), e lê/escreve o campo `tags` desses registros.
  *
  * Escopo (coleção tags, campo scope: contact | student | both; vazio = both,
  * via escopoAplica):
@@ -126,10 +126,12 @@ export function useTagsPessoaConversa(
           setPronto(true)
           return
         }
-        // Alunos vinculados ao responsável (parent_contact) — recebem tags de
-        // escopo student/both (turma, turno).
+        // Alunos vinculados ao responsável via `parents` (lista de ids de
+        // contatos, populada pelo hook familia_relacoes — `parent_contact` não
+        // existe em students) — recebem tags de escopo student/both (turma,
+        // turno).
         const filhos = await pb.collection('students').getFullList<AlunoRegistro>({
-          filter: `parent_contact = "${achado.id}"`,
+          filter: `parents ?= "${achado.id}"`,
           fields: 'id,full_name,first_name,tags',
         })
         if (cancelado) return

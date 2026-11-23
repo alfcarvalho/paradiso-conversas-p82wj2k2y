@@ -3,14 +3,15 @@
  *
  * Agora é só o CONTAINER: monta a FichaContato única (mesma ficha de
  * /contatos) com os dados resolvidos da conversa — nome canônico casado por
- * telefone, tags automáticas da conversa e tags da família (contato + filhos).
+ * telefone e tags automáticas da conversa. O espelho das tags dos FILHOS vive
+ * dentro da FichaContato (fonte única — useTagsDaFamilia foi removido).
  * A estrutura interna (cabeçalho → dados gerais → relações → tags) vive na
  * FichaContato; nada aqui decide a ordem das seções.
  */
 import React, { useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { FichaContato } from '@/components/FichaContato'
-import { Chip, carregarTagsDoTime, useTagsDaFamilia } from '@/components/TagsPessoa'
+import { carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { DadosContato } from '@/components/FormDadosContato'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { useAuth } from '@/context/AuthContext'
@@ -41,7 +42,6 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
   const [contato, setContato] = useState<DadosContato | null>(null)
   const [contatoId, setContatoId] = useState<string | null>(null)
   const [idsTags, setIdsTags] = useState<string[]>([])
-  const { filhos, tagsContato } = useTagsDaFamilia(contatoId, tagsDoTime)
 
   useEffect(() => {
     let cancelado = false
@@ -165,27 +165,8 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         dealId={conversa.deal}
       />
 
-      {/* Tags da família: as de cada filho (students via parent_contact), com
-          etiqueta do filho ao lado do chip — específico do painel de conversa. */}
-      {contatoId && filhos.length > 0 && (
-        <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
-            Tags dos alunos da família
-          </span>
-          {filhos.map((f) =>
-            f.tags.length === 0 ? null : (
-              <div key={f.aluno} className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                  {f.aluno}
-                </span>
-                {f.tags.map((t) => (
-                  <Chip key={`${f.aluno}-${t.id}`} tag={t} />
-                ))}
-              </div>
-            ),
-          )}
-        </div>
-      )}
+      {/* Espelho das tags dos FILHOS já vive DENTRO da FichaContato (seção
+          Tags, idsEspelho) — fonte única, sem duplicar aqui. */}
     </div>
   )
 }

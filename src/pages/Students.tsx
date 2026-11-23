@@ -838,6 +838,7 @@ export const Students: React.FC = () => {
                   escopo="student"
                   colecao="students"
                   registroId={selectedStudent.id}
+                  idsAtuais={tagsOverride[selectedStudent.id] ?? selectedStudent.tags ?? []}
                   // Leitura por escopo: tags de pai (escopo contact) nunca
                   // aparecem na ficha do aluno, mesmo se o registro tiver.
                   // A escrita continua pelo array completo do registro.
