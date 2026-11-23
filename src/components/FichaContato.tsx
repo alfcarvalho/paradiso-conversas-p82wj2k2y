@@ -5,9 +5,9 @@
  * em /contatos (Sheet). Estrutura e ordem SEMPRE iguais:
  *   1. Cabeçalho: nome no topo + telefone (nunca um botão antes do nome);
  *   2. Dados gerais editáveis (FormDadosContato — todos os usuários editam);
- *   3. Relações de família (PainelRelacoesContato — sempre visíveis; quando o
- *      contato ainda não está casado com a base, mostra orientação e, após
- *      salvar a ficha, já fica editável sem reabrir o painel);
+ *   3. Relações de família (PainelRelacoesContato — SEMPRE editáveis: sem
+ *      registro canônico ainda, vincular cônjuge/filho cria o registro na
+ *      sequência, sem "salve primeiro");
  *   4. Tags (TagsPessoa — só admin edita).
  *
  * Cada tela decide apenas o CONTAINER (Sheet, lateral da conversa etc.).
@@ -17,6 +17,7 @@ import { ExternalLink, UserRound } from 'lucide-react'
 import { FormDadosContato } from '@/components/FormDadosContato'
 import type { DadosContato } from '@/components/FormDadosContato'
 import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
+import type { ContatoFichaBase } from '@/components/PainelRelacoesContato'
 import { TagsPessoa } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 
@@ -45,6 +46,8 @@ export interface FichaContatoProps {
   onTagsAlterado?: (novosIds: string[]) => void
   /** Notifica o pai após salvar a ficha (recarrega lista/nomes). */
   onSalvo?: (atualizado: DadosContato) => Promise<void> | void
+  /** O painel de relações criou o registro canônico (contato não casado). */
+  onContatoCriado?: (id: string) => void
   /** Detalhe opcional no cabeçalho (ex.: nome do filho no deal). */
   detalhe?: string
   /** Deal de referência — link "Ver família na base". */
@@ -64,6 +67,7 @@ export function FichaContato({
   podeEditarTags,
   onTagsAlterado,
   onSalvo,
+  onContatoCriado,
   detalhe,
   dealId,
 }: FichaContatoProps) {
@@ -108,10 +112,17 @@ export function FichaContato({
         />
       </div>
 
-      {/* 3. Relações de família — SEMPRE visíveis: sem registro canônico ainda,
-          mostra a orientação; após salvar a ficha (contatoId muda), o painel
-          remonta e as relações já ficam editáveis. */}
-      {teamId && <PainelRelacoesContato contatoId={contatoId} teamId={teamId} />}
+      {/* 3. Relações de família — SEMPRE visíveis e SEMPRE editáveis: sem
+          registro canônico ainda, vincular cônjuge/filho cria o registro na
+          sequência (uma única ação; dados da própria ficha). */}
+      {teamId && (
+        <PainelRelacoesContato
+          contatoId={contatoId}
+          teamId={teamId}
+          ficha={{ nome, telefone, refConversa }}
+          onContatoCriado={onContatoCriado}
+        />
+      )}
 
       {/* 4. Tags do time — só admin edita (regra do usuário). */}
       <div

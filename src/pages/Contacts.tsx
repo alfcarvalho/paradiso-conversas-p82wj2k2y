@@ -834,6 +834,13 @@ export const Contacts: React.FC = () => {
                 }
                 void carregar()
               }}
+              onContatoCriado={(novoId) => {
+                // O painel de relações criou o registro canônico (contato não
+                // casado): destrava tags/relações sem reabrir o painel.
+                setPainel((prev) => (prev ? { ...prev, contatoId: novoId } : prev))
+                setTagsOverride((prev) => ({ ...prev, [novoId]: [] }))
+                void carregar()
+              }}
             />
           )}
         </SheetContent>

@@ -145,6 +145,11 @@ export function PainelContato({ conversa, teamId, tagsDe, onNomeAlterado }: Pain
         podeEditarTags={ehAdmin}
         onTagsAlterado={setIdsTags}
         onSalvo={aposSalvar}
+        onContatoCriado={(novoId) => {
+          // O painel de relações criou o registro canônico (contato não casado):
+          // destrava relações/tags na hora, sem reabrir nada.
+          setContatoId(novoId)
+        }}
         dealId={conversa.deal}
       />
 

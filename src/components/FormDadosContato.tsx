@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { criarOuReusarContato } from '@/services/contatoFicha'
 
 export type DadosContato = {
   id: string
@@ -139,13 +140,26 @@ export function FormDadosContato({
       }
       let atualizado: DadosContato
       if (ehNovo || contato.id === '__novo__') {
-        // Contato ainda não casado com a base — editar também cadastra.
+        // Contato ainda não casado com a base — editar também cadastra. A
+        // criação é SEMPRE deduplicada: se já existe registro no mesmo team
+        // com o mesmo telefone (últimos 8 dígitos), ATUALIZA em vez de criar.
         if (!teamId) throw new Error('Time não definido para criar o contato.')
-        atualizado = await pb.collection('contacts').create<DadosContato>({
-          ...dados,
-          team: teamId,
-          origin: 'whatsapp',
-          source_refs: refConversa ? [refConversa] : [],
+        atualizado = await criarOuReusarContato({
+          teamId,
+          nome,
+          telefone: telefoneNovo,
+          campos: {
+            email: dados.email,
+            address_street: dados.address_street,
+            address_number: dados.address_number,
+            address_complement: dados.address_complement,
+            address_neighborhood: dados.address_neighborhood,
+            address_city: dados.address_city,
+            address_state: dados.address_state,
+            address_zip: dados.address_zip,
+            notes: dados.notes,
+          },
+          refConversa,
         })
       } else {
         atualizado = await pb.collection('contacts').update<DadosContato>(contato.id, dados)

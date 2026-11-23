@@ -11,16 +11,17 @@
  *  - "Filhos": autocomplete em students, grava contacts.children — o hook
  *    grava o contato em students.parents de cada filho.
  *  - Registro já relacionado vira link clicável para o registro dele.
- *  - SEMPRE visível: quando contatoId é null (contato não casado), mostra as
- *    duas seções com orientação ("salve os dados para cadastrar o contato e
- *    vincular a família") — e, quando o contatoId passa a existir (ficha
- *    salva), o painel remonta já editável, sem reabrir nada.
+ *  - SEMPRE visível e SEMPRE editável: quando contatoId é null (contato ainda
+ *    não casado), ao selecionar um cônjuge/filho o painel cria o registro
+ *    canônico do contato na sequência (dados já preenchidos na ficha) e grava
+ *    a relação — uma única ação do usuário, sem "salve primeiro".
  */
 import { useEffect, useState } from 'react'
 import { Baby, Heart, Loader2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { useToast } from '@/hooks/use-toast'
+import { criarOuReusarContato } from '@/services/contatoFicha'
 import {
   BuscaRelacao,
   ItemSelecionado,
@@ -41,15 +42,32 @@ interface ContatoRelacoes {
   }
 }
 
+/** Dados da ficha necessários para criar o registro canônico na sequência. */
+export interface ContatoFichaBase {
+  nome: string
+  telefone?: string
+  refConversa?: { type: string; id: string }
+}
+
 interface PainelRelacoesProps {
-  /** Id canônico (null = contato ainda não casado — seções só leem orientação). */
+  /** Id canônico (null = contato ainda não casado — painel cria ao vincular). */
   contatoId: string | null
   teamId: string
+  /** Dados da ficha p/ criar o registro canônico quando contatoId é null. */
+  ficha: ContatoFichaBase
+  /** Após o painel criar o registro canônico — o pai passa a usar o novo id. */
+  onContatoCriado?: (id: string) => void
   /** Recarrega o painel pai (opcional — reflete mudança em outros registros). */
   onAlterado?: () => void
 }
 
-export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelRelacoesProps) {
+export function PainelRelacoesContato({
+  contatoId,
+  teamId,
+  ficha,
+  onContatoCriado,
+  onAlterado,
+}: PainelRelacoesProps) {
   const { toast } = useToast()
   const [contato, setContato] = useState<ContatoRelacoes | null>(null)
   const [carregando, setCarregando] = useState(Boolean(contatoId))
@@ -88,12 +106,45 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
   )
   const { resultados: alunos, buscando: buscandoAluno } = useBuscarAlunos(teamId, buscaFilho, '')
 
+  /**
+   * Resolve o id canônico: se o contato ainda não está casado (contatoId
+   * null), CRIA o registro canônico com os dados já preenchidos na ficha —
+   * deduplicado por telefone (criarOuReusarContato reusa registro existente
+   * que case pelos últimos 8 dígitos). Devolve o id ou null (com toast).
+   */
+  const garantirContato = async (): Promise<string | null> => {
+    if (contatoId) return contatoId
+    try {
+      const r = await criarOuReusarContato({
+        teamId,
+        nome: ficha.nome,
+        telefone: ficha.telefone,
+        refConversa: ficha.refConversa ?? null,
+      })
+      if (r.reusado) {
+        toast({ title: 'Contato já existia na base', description: 'A relação foi gravada nele.' })
+      } else {
+        toast({ title: 'Contato cadastrado', description: 'Registro criado com a relação.' })
+        onContatoCriado?.(r.id)
+      }
+      return r.id
+    } catch (err: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao cadastrar o contato',
+        description: getErrorMessage(err),
+      })
+      return null
+    }
+  }
+
   const gravar = async (dados: Record<string, unknown>) => {
-    if (!contatoId) return false
     setOcupado(true)
     try {
-      await pb.collection('contacts').update(contatoId, dados)
-      await carregar(contatoId)
+      const idAlvo = await garantirContato()
+      if (!idAlvo) return false
+      await pb.collection('contacts').update(idAlvo, dados)
+      await carregar(idAlvo)
       onAlterado?.()
       return true
     } catch (err: unknown) {
@@ -128,13 +179,6 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
 
   return (
     <div className="space-y-4">
-      {!contatoId && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-          Salve os dados acima para cadastrar o contato e vincular a família — as seções abaixo já
-          ficam editáveis na sequência.
-        </p>
-      )}
-
       {/* Cônjuge */}
       <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex items-center gap-1.5">
@@ -161,7 +205,6 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
             resultados={conjuges}
             buscando={buscandoConjuge}
             onTermoMudou={setBuscaConjuge}
-            desabilitado={!contatoId}
             onSelecionar={async (id, nome) => {
               const ok = await gravar({ spouse: id })
               if (ok) {
@@ -212,7 +255,6 @@ export function PainelRelacoesContato({ contatoId, teamId, onAlterado }: PainelR
           resultados={alunos}
           buscando={buscandoAluno}
           onTermoMudou={setBuscaFilho}
-          desabilitado={!contatoId}
           onSelecionar={async (id, nome) => {
             const atuais = idsFilhos
             if (atuais.includes(id)) return
