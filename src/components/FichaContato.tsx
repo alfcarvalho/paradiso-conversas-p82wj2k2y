@@ -20,6 +20,7 @@ import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
 import type { ContatoFichaBase } from '@/components/PainelRelacoesContato'
 import { TagsPessoa } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
+import { idsPorEscopo, useTagsFilhos } from '@/components/tagsEscopo'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 
 export interface FichaContatoProps {
@@ -75,6 +76,14 @@ export function FichaContato({
   detalhe,
   dealId,
 }: FichaContatoProps) {
+  // Espelho de tags por escopo: tags de escopo student+both dos FILHOS
+  // vinculados (students.parents) sobem para a ficha do pai — turma/turno dos
+  // filhos aparecem aqui; tags de pai NUNCA descem para o aluno (o filtro
+  // inverso vive em Students.tsx).
+  const { idsFilhos } = useTagsFilhos(contatoId, tagsDoTime)
+  const idsComEscopo = idsPorEscopo(idsTags ?? [], tagsDoTime, 'contact')
+  const idsEspelho = idsFilhos.filter((id) => !idsComEscopo.includes(id))
+
   return (
     <div className={compacto ? 'space-y-3' : 'space-y-5'}>
       {/* 1. Cabeçalho — nome no topo, telefone abaixo (nunca botão antes). */}
@@ -145,7 +154,12 @@ export function FichaContato({
             escopo="contact"
             colecao="contacts"
             registroId={contatoId}
-            idsAtuais={idsTags}
+            idsAtuais={idsTags ?? []}
+            // Exibição por escopo: tags próprias (contact+both) e, como
+            // espelho de leitura, as de escopo student+both dos FILHOS
+            // vinculados (turma/turno da filha aparecem na ficha do pai) —
+            // sem popover nem remoção (a escrita do filho é na ficha dele).
+            idsExibicao={[...idsComEscopo, ...idsEspelho]}
             tagsDoTime={tagsDoTime}
             podeEditar={podeEditarTags}
             onAlterado={onTagsAlterado}

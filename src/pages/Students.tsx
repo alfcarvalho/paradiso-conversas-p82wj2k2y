@@ -35,6 +35,7 @@ import {
 import { GradePicker } from '@/components/GradePicker'
 import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
+import { idsPorEscopo } from '@/components/tagsEscopo'
 import { PainelRelacoesAluno } from '@/components/PainelRelacoesAluno'
 import { FormDadosAluno } from '@/components/FormDadosAluno'
 import { useSearchParams } from 'react-router-dom'
@@ -837,7 +838,14 @@ export const Students: React.FC = () => {
                   escopo="student"
                   colecao="students"
                   registroId={selectedStudent.id}
-                  idsAtuais={tagsOverride[selectedStudent.id] ?? selectedStudent.tags ?? []}
+                  // Leitura por escopo: tags de pai (escopo contact) nunca
+                  // aparecem na ficha do aluno, mesmo se o registro tiver.
+                  // A escrita continua pelo array completo do registro.
+                  idsExibicao={idsPorEscopo(
+                    tagsOverride[selectedStudent.id] ?? selectedStudent.tags ?? [],
+                    tagsDoTime,
+                    'student',
+                  )}
                   tagsDoTime={tagsDoTime}
                   podeEditar={ehAdmin}
                   onAlterado={(novosIds) =>

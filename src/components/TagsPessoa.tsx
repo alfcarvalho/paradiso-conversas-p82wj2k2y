@@ -116,6 +116,10 @@ interface TagsPessoaProps {
   registroId: string
   /** Ids de tag já aplicados no registro (campo `tags`). */
   idsAtuais: string[]
+  /** Lista só de EXIBIÇÃO (opcional) — filtro por escopo na tela. A escrita
+      continua SEMPRE pelo idsAtuais completo: filtrar aqui não apaga tags
+      escondidas do registro (leitura por escopo nunca altera dados). */
+  idsExibicao?: string[]
   /** Catálogo de tags do time (registros reais da coleção tags). */
   tagsDoTime: TagCatalogo[]
   /** Somente admin aplica/remove; não-admin apenas visualiza. */
@@ -134,6 +138,7 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
   colecao,
   registroId,
   idsAtuais,
+  idsExibicao,
   tagsDoTime,
   podeEditar,
   onAlterado,
@@ -144,10 +149,10 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
 
   const aplicadas = useMemo(
     () =>
-      idsAtuais
+      (idsExibicao ?? idsAtuais)
         .map((id) => tagsDoTime.find((t) => t.id === id))
         .filter((t): t is TagCatalogo => Boolean(t?.name)),
-    [idsAtuais, tagsDoTime],
+    [idsExibicao, idsAtuais, tagsDoTime],
   )
 
   const disponiveis = useMemo(() => {
@@ -193,7 +198,13 @@ export const TagsPessoa: React.FC<TagsPessoaProps> = ({
           <span className="text-[11px] text-slate-400 italic">Nenhuma tag aplicada</span>
         )}
         {aplicadas.map((t) => (
-          <Chip key={t.id} tag={t} onRemover={podeEditar ? () => void remover(t) : undefined} />
+          <Chip
+            key={t.id}
+            tag={t}
+            // O × só em tags do PRÓPRIO registro: chip espelhado (tag de
+            // filho na ficha do pai) é só leitura — remove-se na ficha dele.
+            onRemover={podeEditar && idsAtuais.includes(t.id) ? () => void remover(t) : undefined}
+          />
         ))}
         {salvando && <Loader2 className="h-3 w-3 animate-spin text-slate-400" />}
       </div>

@@ -13,6 +13,7 @@ import React, { useMemo, useState } from 'react'
 import { Loader2, Plus, Tag } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Chip, escopoAplica, type TagCatalogo } from '@/components/TagsPessoa'
+import { idsPorEscopo, useTagsFilhos } from '@/components/tagsEscopo'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -36,12 +37,21 @@ export const TagsLinhaContato: React.FC<TagsLinhaContatoProps> = ({
   const [busca, setBusca] = useState('')
   const [salvando, setSalvando] = useState(false)
 
+  // Leitura por escopo: tags próprias (contact+both) + espelho das de escopo
+  // student+both dos FILHOS vinculados. A ESCRITA continua sempre pelo
+  // idsAtuais completo — filtrar aqui não apaga tag nenhuma do registro.
+  const { idsFilhos } = useTagsFilhos(contatoId, tagsDoTime)
+  const idsExibicao = useMemo(() => {
+    const proprios = idsPorEscopo(idsAtuais, tagsDoTime, 'contact')
+    return [...proprios, ...idsFilhos.filter((id) => !proprios.includes(id))]
+  }, [idsAtuais, tagsDoTime, idsFilhos])
+
   const aplicadas = useMemo(
     () =>
-      idsAtuais
+      idsExibicao
         .map((id) => tagsDoTime.find((t) => t.id === id))
         .filter((t): t is TagCatalogo => Boolean(t?.name)),
-    [idsAtuais, tagsDoTime],
+    [idsExibicao, tagsDoTime],
   )
 
   const disponiveis = useMemo(() => {
