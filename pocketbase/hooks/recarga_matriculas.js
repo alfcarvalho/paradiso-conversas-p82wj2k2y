@@ -61,7 +61,8 @@ routerAdd(
           : /integral/.test(t)
             ? 'integral'
             : ''
-      const inf = t.match(/^(?:infantil|inf)\s+([ivx]+)\s*([a-z])?\b/)
+      // letra da turma só vem depois de " - " ou espaço e não pode ser início do turno ("vesp")
+      const inf = t.match(/^(?:infantil|inf)\s+([ivx]+)(?:\s*[-\s]\s*([a-z])(?![a-z]))?/)
       if (inf && ROMANOS[inf[1]]) {
         return {
           grade: 'Infantil ' + inf[1].toUpperCase(),
@@ -133,7 +134,111 @@ routerAdd(
       relatorio.atualizados++
     }
 
-    return e.json(200, { aplicado: aplicar, ...relatorio })
+    // Revalidação das tags de turma (só após aplicar=1). Mesma regra da migration 0111:
+    // garante a tag da série+turma atual e remove tags de turma antigas do próprio aluno.
+    let tags = null
+    if (aplicar) {
+      const chaveNome = (n) =>
+        String(n || '')
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+      const romanoParaNum = (grade) => {
+        const s = String(grade || '')
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+        const m = s.match(/^(.*\S)\s+([ivx]+)$/)
+        const R = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 }
+        return m && R[m[2]] ? m[1] + ' ' + R[m[2]] : s
+      }
+      const porChave = {}
+      const infoPorId = {}
+      for (const tag of $app.findRecordsByFilter('tags', '', '', 5000, 0)) {
+        const id = String(tag.id)
+        const scope = String(tag.getString('scope') || 'both')
+        const nome = chaveNome(tag.getString('name'))
+        infoPorId[id] = { scope: scope, nome: nome }
+        porChave[String(tag.getString('team') || '') + '|' + nome] = { id: id, scope: scope }
+      }
+      const tagsCriadas = []
+      const tagsRemovidas = []
+      let alterados = 0
+      const alunosAtuais = $app.findRecordsByFilter('students', 'team = {:t}', '', 0, 0, {
+        t: TEAM,
+      })
+      for (const aluno of alunosAtuais) {
+        const serie = romanoParaNum(aluno.getString('grade'))
+        const turno = String(aluno.getString('shift') || '')
+          .trim()
+          .toLowerCase()
+        if (!serie || !turno) continue
+        const letra = String(aluno.getString('class') || '')
+          .trim()
+          .toLowerCase()
+        const candidatos = []
+        if (letra) candidatos.push(serie + '-' + letra + ' (' + turno + ')')
+        candidatos.push(serie + ' (' + turno + ')')
+        let tagId = null
+        for (const nomeCand of candidatos) {
+          const achou = porChave[TEAM + '|' + chaveNome(nomeCand)]
+          if (achou && achou.scope !== 'contact') {
+            tagId = achou.id
+            break
+          }
+        }
+        if (!tagId) {
+          const coll = $app.findCollectionByNameOrId('tags')
+          const rec = new Record(coll)
+          rec.set('team', TEAM)
+          rec.set('name', candidatos[0])
+          rec.set('color', '#64748B')
+          rec.set('scope', 'student')
+          rec.set('created_by_name', 'Recarga matrículas')
+          rec.set('updated_by_name', 'Recarga matrículas')
+          rec.set('clients_count', 0)
+          $app.save(rec)
+          tagId = String(rec.id)
+          infoPorId[tagId] = { scope: 'student', nome: candidatos[0] }
+          porChave[TEAM + '|' + candidatos[0]] = { id: tagId, scope: 'student' }
+          tagsCriadas.push(candidatos[0])
+        }
+        const atuais = (aluno.getStringSlice('tags') || []).map((t) => String(t))
+        const mantidas = []
+        let mudou = false
+        for (const id of atuais) {
+          const info = infoPorId[id]
+          const turmaErrada =
+            info &&
+            (info.scope === 'student' || info.scope === 'both') &&
+            /^(infantil \d|\d+\s*[º°o]\s*ano)/.test(info.nome) &&
+            /\((matutino|vespertino|integral)\)$/.test(info.nome) &&
+            id !== tagId
+          if (turmaErrada) {
+            mudou = true
+            tagsRemovidas.push(aluno.getString('full_name') + ' ← ' + info.nome)
+            continue
+          }
+          mantidas.push(id)
+        }
+        if (mantidas.indexOf(tagId) === -1) {
+          mantidas.push(tagId)
+          mudou = true
+        }
+        if (mudou) {
+          aluno.set('tags', mantidas)
+          $app.save(aluno)
+          alterados++
+        }
+      }
+      tags = {
+        students_alterados: alterados,
+        tags_criadas: tagsCriadas,
+        tags_removidas: tagsRemovidas,
+      }
+    }
+
+    return e.json(200, { aplicado: aplicar, ...relatorio, tags: tags })
   },
   $apis.requireSuperuserAuth(),
 )
