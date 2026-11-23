@@ -17,6 +17,7 @@ import {
   Bot,
   GitMerge,
   Baby,
+  Pencil,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
@@ -801,9 +802,20 @@ export const Layout: React.FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
+                onClick={() => setEditarNomeAberto(true)}
+                className="h-8 w-8 p-0 text-slate-400 hover:text-teal-300 hover:bg-[#132A42] rounded-lg shrink-0"
+                title="Editar meu nome"
+                aria-label="Editar meu nome"
+              >
+                <Pencil className="w-4 h-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={logout}
                 className="h-8 w-8 p-0 text-slate-400 hover:text-rose-400 hover:bg-[#132A42] rounded-lg shrink-0"
                 title="Sair"
+                aria-label="Sair da conta"
               >
                 <LogOut className="w-4 h-4" />
               </Button>
@@ -988,6 +1000,9 @@ export const Layout: React.FC = () => {
 
         {/* Embedded Copilot Assistant (Módulo 5: LGPD Sanitized) */}
         <NexoAssistant />
+
+        {/* Diálogo de edição do PRÓPRIO nome (sidebar e menu mobile usam o mesmo estado) */}
+        <EditarNomeUsuario aberto={editarNomeAberto} onAberto={setEditarNomeAberto} />
       </div>
     </TooltipProvider>
   )
