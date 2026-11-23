@@ -188,7 +188,11 @@ export interface FontesTags {
   referrals: { referred_phone: string }[]
   /** founding_families do time (tier + telefones — só para a tier do painel). */
   fundadoras: { tier: 'A' | 'B' | 'C'; phones: string[] }[]
-  /** Regras lidas de tags_regras (chave → ligada?). Falta de registro = ligada. */
+  /**
+   * Regras lidas de tags_regras (chave → ligada?). DIRETRIZ VIGENTE: o motor de
+   * automáticas fica DESLIGADO por padrão — falta de registro = DESLIGADA.
+   * Cada time liga explicitamente as exceções que quer (hoje: anuncio, lead_novo).
+   */
   regrasAtivas?: Partial<Record<ChaveRegra, boolean>>
 }
 
@@ -373,13 +377,13 @@ export interface IndiceTags {
   referidos: Set<string>
   /** famílias fundadoras com chaves pré-calculadas (tier do painel). */
   fundadoras: { tier: 'A' | 'B' | 'C'; chaves: string[] }[]
-  /** regras do time: chave → ligada (falta de registro = ligada). */
+  /** regras do time: chave → ligada (falta de registro = DESLIGADA — diretriz). */
   regras: Record<ChaveRegra, boolean>
 }
 
-/** Regra ligada? (sem registro em tags_regras = ligada — padrão seguro). */
+/** Regra ligada? Sem registro em tags_regras = DESLIGADA (motor off por padrão). */
 function regraLigada(regras: Record<ChaveRegra, boolean>, chave: ChaveRegra): boolean {
-  return regras[chave] !== false
+  return regras[chave] === true
 }
 
 export function criarIndiceTags(fontes: FontesTags): IndiceTags {
@@ -443,7 +447,7 @@ export function criarIndiceTags(fontes: FontesTags): IndiceTags {
   }
 
   const regras = {} as Record<ChaveRegra, boolean>
-  for (const chave of CHAVES_REGRA) regras[chave] = fontes.regrasAtivas?.[chave] !== false
+  for (const chave of CHAVES_REGRA) regras[chave] = fontes.regrasAtivas?.[chave] === true
 
   return {
     fontes,
