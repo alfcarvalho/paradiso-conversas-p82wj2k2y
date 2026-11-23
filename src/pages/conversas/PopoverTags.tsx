@@ -1,290 +1,193 @@
 /**
- * Popover de GERÊNCIA MANUAL DE TAGS da conversa (botão "+", linha 2 do
- * cabeçalho da JanelaConversa).
+ * Popover "Aplicar tag" do cabeçalho da conversa (MODELO-PESSOA).
  *
- * O que faz:
- *  - busca com autocomplete nas tags do time (excluindo as ocultas/mescladas
- *    pela 0076 — barreira `semTagsOcultas`);
- *  - adiciona/remove a tag na conversa gravando em deals.tags (idempotente:
- *    união sem duplicar; tag automática nunca é gravada/removida aqui);
- *  - cria tag nova (nome + cor de uma paleta) quando a busca não acha nada —
- *    botão 'Criar "X"' no rodapé;
- *  - tags AUTOMÁTICAS: visíveis na lista com selo ⚡, mas NÃO selecionáveis —
- *    gerenciadas pelas regras (Configurações > Regras de tags).
+ * Grava em contacts.tags (escopo contact/both) e students.tags (quando a
+ * conversa tem aluno via parent_contact e o escopo é student/both — tags de
+ * turma caem no aluno). NADA aqui grava deals.tags: tags pertencem a PESSOAS.
+ *
+ * As gravações são do hook useTagsPessoaConversa — o popover só chama
+ * aplicar/remover/criar e o estado local do hook atualiza a chip na hora.
  */
 import { useMemo, useState } from 'react'
-import { Check, Loader2, Plus, Search, Zap } from 'lucide-react'
+import { Check, Loader2, Plus, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import pb from '@/lib/pocketbase/client'
-import { getErrorMessage } from '@/lib/pocketbase/errors'
-import { useToast } from '@/hooks/use-toast'
-import {
-  corDaTag,
-  ehTagAutomatica,
-  semTagsOcultas,
-  type TagCompleta,
-} from '@/services/tagsAutomaticas'
 import type { Tag } from '@/types/crm'
+import { NOMES_AUTOMATICAS, corDaTag, semTagsOcultas } from '@/services/tagsAutomaticas'
 
-const PALETA = [
-  '#0EA5E9', // azul
-  '#0D9488', // teal
-  '#22C55E', // verde
-  '#EAB308', // amarelo
-  '#F59E0B', // âmbar
-  '#F97316', // laranja
-  '#EF4444', // vermelho
-  '#EC4899', // rosa
-  '#8B5CF6', // violeta
-  '#64748B', // cinza
-]
+const CORES = ['#0F766E', '#B45309', '#4338CA', '#BE123C', '#0369A1', '#6D28D9', '#15803D']
 
 interface PopoverTagsProps {
-  /** Todas as tags da conversa (automáticas + manuais) — as atuais vêm daqui. */
-  tagsDaConversa: TagCompleta[]
-  /** Catálogo de tags do time (coleção tags) — base da busca/autocomplete. */
+  /** Nomes de tags JÁ aplicados na pessoa (chips do cabeçalho). */
+  tags: string[]
+  /** Catálogo real (coleção tags) do time. */
   tagsDoTime: Tag[]
-  /** Id do deal da conversa (gravação de deals.tags) — null = só visualizar. */
-  dealId: string | null
-  /** Recarrega as fontes de tags (chamado após criar/adicionar/remover). */
-  onAlterado?: () => Promise<void> | void
+  aplicar: (nome: string) => Promise<void>
+  remover: (nome: string) => Promise<void>
+  criar: (nome: string, cor: string) => Promise<void>
+  /** Evita duplo clique durante o write (estado do hook). */
+  ocupado: boolean
+  onFechar: () => void
 }
 
-export function PopoverTags({ tagsDaConversa, tagsDoTime, dealId, onAlterado }: PopoverTagsProps) {
-  const { toast } = useToast()
-  const [busca, setBusca] = useState('')
-  const [corNova, setCorNova] = useState(PALETA[0])
-  const [ocupado, setOcupado] = useState(false)
+export const PopoverTags: React.FC<PopoverTagsProps> = ({
+  tags,
+  tagsDoTime,
+  aplicar,
+  remover,
+  criar,
+  ocupado,
+  onFechar,
+}) => {
+  const [novoNome, setNovoNome] = useState('')
+  const [novaCor, setNovaCor] = useState(CORES[0])
 
-  /** Nomes já aplicados na conversa (lowercase). */
-  const nomesAplicados = useMemo(
-    () => new Set(tagsDaConversa.map((t) => t.nome.toLowerCase())),
-    [tagsDaConversa],
-  )
-
-  /** Catálogo do time sem ocultas/mescladas e sem duplicar automática+manual. */
   const catalogo = useMemo(() => {
-    const vistos = new Set<string>()
-    const saida: { id: string; nome: string; cor: string; automatica: boolean }[] = []
-    for (const t of semTagsOcultas(tagsDoTime.map((x) => x.name || ''))) {
-      const nome = t
-      const chave = nome.toLowerCase()
-      if (vistos.has(chave)) continue
-      vistos.add(chave)
-      saida.push({
-        id: tagsDoTime.find((x) => (x.name || '').toLowerCase() === chave)?.id || '',
-        nome,
-        cor: corDaTag(nome, tagsDoTime, '#64748B'),
-        automatica: ehTagAutomatica(nome),
-      })
-    }
-    // Automáticas calculadas que ainda não existem como registro no time
-    // (ex.: "Vespertino" recém-migrada) também aparecem na lista — mas só como
-    // informativas (não selecionáveis).
-    for (const t of tagsDaConversa) {
-      if (t.automatica && !vistos.has(t.nome.toLowerCase())) {
-        vistos.add(t.nome.toLowerCase())
-        saida.push({ id: '', nome: t.nome, cor: t.cor, automatica: true })
-      }
-    }
-    return saida.sort((a, b) => {
-      if (a.automatica !== b.automatica) return a.automatica ? -1 : 1
-      return a.nome.localeCompare(b.nome, 'pt-BR')
-    })
-  }, [tagsDoTime, tagsDaConversa])
-
-  /** Resultado da busca (case/diacrítico-insensível, prefixo ou conteúdo). */
-  const resultados = useMemo(() => {
-    const q = busca
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-    if (!q) return catalogo
-    return catalogo.filter((t) =>
-      t.nome
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .includes(q),
+    const nomes = new Set<string>(
+      semTagsOcultas((tagsDoTime as unknown as { name?: string }[]).map((t) => t.name || '')),
     )
-  }, [busca, catalogo])
+    return [...nomes]
+  }, [tagsDoTime])
 
-  const criavel =
-    busca.trim().length >= 2 &&
-    !resultados.some((t) => t.nome.toLowerCase() === busca.trim().toLowerCase())
+  const aplicadas = useMemo(() => new Set(tags.map((t) => t.toLowerCase())), [tags])
 
-  /** União idempotente de ids (ordem estável, sem duplicar). */
-  const unir = (atuais: string[], id: string) => (atuais.includes(id) ? atuais : [...atuais, id])
-
-  /** Remove id mantendo os demais (dedup defensivo). */
-  const tirar = (atuais: string[], id: string) => [...new Set(atuais.filter((x) => x !== id))]
-
-  const gravar = async (novosIds: string[]) => {
-    if (!dealId) return
-    setOcupado(true)
-    try {
-      await pb.collection('deals').update(dealId, { tags: novosIds })
-      await onAlterado?.()
-    } catch (err: unknown) {
-      toast({
-        title: 'Erro ao salvar tag',
-        description: getErrorMessage(err),
-        variant: 'destructive',
-      })
-      throw err
-    } finally {
-      setOcupado(false)
+  const aplicaveis = catalogo.filter((nome) => !aplicadas.has(nome.toLowerCase()))
+  // Automáticas também podem ser fixadas manualmente (decisão 0.0.469).
+  const automaticas = useMemo(() => {
+    const nomes = new Set<string>()
+    for (const n of NOMES_AUTOMATICAS) {
+      if (!aplicadas.has(n.toLowerCase())) nomes.add(n)
     }
-  }
-
-  const resolverOuCriar = async (nome: string, cor: string): Promise<string | null> => {
-    const chave = nome.trim().toLowerCase()
-    const existente = tagsDoTime.find((t) => (t.name || '').toLowerCase() === chave)
-    if (existente) return existente.id
-    const quem = 'Popover de tags'
-    const criada = await pb.collection('tags').create({
-      team: (tagsDoTime[0] as unknown as { team?: string })?.team || '',
-      name: nome.trim(),
-      description: '',
-      color: cor,
-      created_by_name: quem,
-      updated_by_name: quem,
-      clients_count: 0,
-    })
-    return criada.id
-  }
-
-  const adicionar = async (nome: string, cor?: string) => {
-    if (!dealId || ocupado) return
-    try {
-      const id = await resolverOuCriar(nome, cor || PALETA[0])
-      if (!id) return
-      const deal = await pb.collection('deals').getOne(dealId)
-      await gravar(unir([...(deal.tags || [])], id))
-      setBusca('')
-      toast({ title: 'Tag adicionada', description: `"${nome}" aplicada à conversa.` })
-    } catch {
-      /* toast de erro já mostrado em gravar/resolverOuCriar */
-    }
-  }
-
-  const criar = async () => {
-    if (!dealId || !criavel || ocupado) return
-    await adicionar(busca.trim(), corNova)
-  }
-
-  const remover = async (nome: string) => {
-    if (!dealId || ocupado) return
-    const tag = tagsDoTime.find((t) => (t.name || '').toLowerCase() === nome.toLowerCase())
-    if (!tag) return // automática sem registro: nada a remover em deals.tags
-    try {
-      const deal = await pb.collection('deals').getOne(dealId)
-      await gravar(tirar([...(deal.tags || [])], tag.id))
-      toast({ title: 'Tag removida', description: `"${nome}" saiu da conversa.` })
-    } catch {
-      /* toast de erro já mostrado em gravar */
-    }
-  }
-
-  const linhaDesabilitada = (t: { automatica: boolean; id: string }) =>
-    t.automatica || !dealId || (t.id ? false : true)
+    return [...nomes]
+  }, [aplicadas])
 
   return (
-    <div className="w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-        <input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar ou criar tag…"
-          autoFocus
-          className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2 text-xs outline-none placeholder:text-slate-400 focus:border-teal-400 focus:bg-white"
-        />
+    <div
+      className="w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Tags da pessoa
+        </p>
+        <button
+          type="button"
+          title="Fechar"
+          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          onClick={onFechar}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      <div className="mt-2 max-h-56 overflow-y-auto">
-        {resultados.length === 0 && !criavel && (
-          <p className="px-1 py-3 text-center text-xs text-slate-400">Nenhuma tag encontrada.</p>
+      <div className="max-h-56 space-y-1 overflow-y-auto">
+        {aplicaveis.length === 0 && automaticas.length === 0 && (
+          <p className="py-2 text-center text-xs text-slate-400">Todas as tags já aplicadas.</p>
         )}
-        <div className="flex flex-col gap-0.5">
-          {resultados.map((t) => {
-            const aplicada = nomesAplicados.has(t.nome.toLowerCase())
-            const desabilitada = linhaDesabilitada(t)
-            return (
-              <button
-                key={t.id || t.nome}
-                type="button"
-                disabled={desabilitada || ocupado}
-                onClick={() => (aplicada ? remover(t.nome) : adicionar(t.nome))}
-                title={
-                  t.automatica
-                    ? 'Gerenciada automaticamente — regras em Configurações > Regras de tags'
-                    : aplicada
-                      ? 'Clique para remover da conversa'
-                      : 'Clique para adicionar à conversa'
-                }
-                className={cn(
-                  'flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors',
-                  desabilitada ? 'cursor-default' : 'hover:bg-slate-100',
-                )}
-              >
-                <span
-                  className="inline-block h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: t.cor || '#64748B' }}
-                />
-                <span className="min-w-0 flex-1 truncate text-slate-700">{t.nome}</span>
-                {t.automatica && (
-                  <Zap className="h-3 w-3 shrink-0 text-amber-500" aria-label="Tag automática" />
-                )}
-                {aplicada && <Check className="h-3.5 w-3.5 shrink-0 text-teal-600" />}
-              </button>
-            )
-          })}
-        </div>
+        {aplicaveis.map((nome) => (
+          <div
+            key={nome}
+            className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: corDaTag(nome, tagsDoTime, '#64748B') }}
+              />
+              <span className="truncate text-sm text-slate-700">{nome}</span>
+            </span>
+            <button
+              type="button"
+              title="Aplicar tag"
+              disabled={ocupado}
+              className="ml-2 rounded p-1 text-slate-400 hover:bg-teal-50 hover:text-teal-600 disabled:opacity-40"
+              onClick={() => void aplicar(nome)}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+        {automaticas.length > 0 && (
+          <p className="pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            Automáticas
+          </p>
+        )}
+        {automaticas.map((nome) => (
+          <div
+            key={nome}
+            className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: corDaTag(nome, tagsDoTime, '#64748B') }}
+              />
+              <span className="truncate text-sm text-slate-700">{nome}</span>
+            </span>
+            <button
+              type="button"
+              title="Aplicar tag"
+              disabled={ocupado}
+              className="ml-2 rounded p-1 text-slate-400 hover:bg-teal-50 hover:text-teal-600 disabled:opacity-40"
+              onClick={() => void aplicar(nome)}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
       </div>
 
-      {criavel && (
-        <div className="mt-2 border-t border-slate-100 pt-2">
-          <p className="px-1 pb-1.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">
-            Criar tag nova
-          </p>
-          <div className="flex flex-wrap gap-1 px-1 pb-2">
-            {PALETA.map((hex) => (
+      <div className="mt-3 border-t border-slate-100 pt-3">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          Criar nova tag
+        </p>
+        <div className="flex items-center gap-1.5">
+          <input
+            value={novoNome}
+            onChange={(e) => setNovoNome(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && novoNome.trim()) {
+                void criar(novoNome.trim(), novaCor)
+                setNovoNome('')
+              }
+            }}
+            placeholder="Nome da tag"
+            className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-teal-500"
+          />
+          <div className="flex shrink-0 items-center gap-1">
+            {CORES.map((c) => (
               <button
-                key={hex}
+                key={c}
                 type="button"
-                aria-label={`Cor ${hex}`}
-                onClick={() => setCorNova(hex)}
+                title={`Cor ${c}`}
+                onClick={() => setNovaCor(c)}
                 className={cn(
-                  'h-4 w-4 rounded-full transition-transform',
-                  corNova === hex && 'ring-2 ring-slate-400 ring-offset-1',
+                  'h-4 w-4 rounded-full ring-offset-1',
+                  novaCor === c ? 'ring-2 ring-slate-400' : '',
                 )}
-                style={{ backgroundColor: hex }}
+                style={{ backgroundColor: c }}
               />
             ))}
           </div>
-          <button
-            type="button"
-            disabled={ocupado || !dealId}
-            onClick={criar}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2 py-1.5 text-xs font-medium text-white transition-colors hover:bg-teal-700 disabled:opacity-50"
-          >
-            {ocupado ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Plus className="h-3.5 w-3.5" />
-            )}
-            Criar "{busca.trim()}"
-          </button>
         </div>
-      )}
-
-      {!dealId && (
-        <p className="mt-2 px-1 text-[10px] text-slate-400">
-          Esta conversa não tem negócio vinculado — as tags automáticas não podem ser alteradas.
-        </p>
-      )}
+        <Button
+          type="button"
+          size="sm"
+          className="mt-2 h-8 w-full bg-teal-600 text-white hover:bg-teal-700"
+          disabled={ocupado || !novoNome.trim()}
+          onClick={() => {
+            void criar(novoNome.trim(), novaCor)
+            setNovoNome('')
+          }}
+        >
+          {ocupado ? (
+            <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Check className="mr-1 h-3.5 w-3.5" />
+          )}
+          Criar e aplicar
+        </Button>
+      </div>
     </div>
   )
 }

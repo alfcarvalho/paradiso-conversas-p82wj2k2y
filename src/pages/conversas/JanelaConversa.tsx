@@ -16,7 +16,9 @@ import {
   nomeDaConversa,
   rotuloStatus,
 } from './conversasUtils'
-import { dealDaConversa, type IndiceTags, type TagCompleta } from '@/services/tagsAutomaticas'
+import { useAuth } from '@/context/AuthContext'
+import { dedupTagsPorNome, useTagsPessoaConversa } from './useTagsPessoaConversa'
+import type { IndiceTags, TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
 import { ChipsCabecalho } from './ChipsCabecalho'
 import { ComposerEnvio } from './ComposerEnvio'
@@ -60,6 +62,8 @@ interface JanelaConversaProps {
   indiceTags?: IndiceTags
   /** Recarrega as fontes de tags (chamado após criar/adicionar/remover tag). */
   onTagsAlteradas?: () => Promise<void> | void
+  /** Tags são admin-only (Regra do projeto). */
+  podeEditarTags?: boolean
   /** Chamado após renomear o contato (grava em contacts): recarrega os nomes. */
   onNomeAlterado?: () => Promise<void> | void
 }
@@ -78,6 +82,7 @@ export function JanelaConversa({
   tagsDoTime = [],
   indiceTags,
   onTagsAlteradas,
+  podeEditarTags = false,
   onNomeAlterado,
 }: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
@@ -113,10 +118,10 @@ export function JanelaConversa({
     return (ia === -1 ? ORDEM_CABECALHO.length : ia) - (ib === -1 ? ORDEM_CABECALHO.length : ib)
   })
 
-  // Deal da conversa: alimenta o popover de gestão manual de tags (gravação em
-  // deals.tags). PROTEGIDO: só roda com conversa selecionada — com conversa
-  // null (nenhuma pré-selecionada) devolve null sem tocar em phone_number.
-  const dealId = conversa ? (dealDaConversa(conversa, indiceTags ?? undefined)?.id ?? null) : null
+  // MODELO-PESSOA: tags manuais lidas/gravadas no registro canônico da PESSOA
+  // (contato casado pelo telefone + alunos via parent_contact). Nada lê ou
+  // grava deals.tags no cabeçalho.
+  const tagsPessoa = useTagsPessoaConversa(teamId, conversa?.phone_number, tagsDoTime)
 
   // NOTA INTERNA (transferir/encerrar): entrada sender:'system' gravada no
   // histórico — fica no feed como nota centrada, não como bolha de fala.
@@ -264,10 +269,13 @@ export function JanelaConversa({
             turma) + pílula "+N" que AO CLIQUE abre popover com todas as tags
             (fechar ao clicar fora/Esc) + botão "+" de gestão manual. */}
         <ChipsCabecalho
-          tags={tags}
+          tags={dedupTagsPorNome([tagsSemFiltro, tagsPessoa.tagsPessoa])}
           tagsDoTime={tagsDoTime}
-          dealId={dealId}
-          onTagsAlteradas={onTagsAlteradas}
+          podeEditar={podeEditarTags}
+          aplicar={tagsPessoa.aplicar}
+          remover={tagsPessoa.remover}
+          criar={tagsPessoa.criar}
+          ocupado={tagsPessoa.ocupado}
         />
       </div>
 

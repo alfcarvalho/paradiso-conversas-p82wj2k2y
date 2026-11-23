@@ -30,7 +30,7 @@ const INTERVALO_POLLING_MS = 15000
  * (mesmo deal/telefone = mesma família) e o badge do final do número.
  */
 export function Conversas() {
-  const { team, user } = useAuth()
+  const { team, user, role } = useAuth()
   const { toast } = useToast()
   const [searchParams] = useSearchParams()
   const [conversas, setConversas] = useState<WhatsAppConversa[]>([])
@@ -263,6 +263,7 @@ export function Conversas() {
             tagsDoTime={fontesTags.tags}
             indiceTags={indiceTags}
             onTagsAlteradas={recarregarTags}
+            podeEditarTags={role === 'admin'}
             // Renomear no painel grava em contacts: nomes são relidos aqui.
             onNomeAlterado={aoAtualizar}
           />
