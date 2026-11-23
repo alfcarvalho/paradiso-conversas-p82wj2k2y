@@ -19,12 +19,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import {
-  dealService,
-  whatsappOfficialService,
-  whatsappService,
-  walletsService,
-} from '@/services/crm'
+import { dealService, whatsappOfficialService, whatsappService } from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -163,18 +158,12 @@ export const Contacts: React.FC = () => {
     if (!team) return
     setCarregando(true)
     try {
-      const [dls, convs, wal] = await Promise.all([
+      const [dls, convs] = await Promise.all([
         dealService.getDealsByTeam(team.id),
         whatsappService.getConversationsByTeam(team.id),
-        walletsService.getByTeam(team.id).catch(() => []),
       ])
       setDeals(dls)
       setConversas(convs)
-      const mapaCarteiras: Record<string, string> = {}
-      for (const w of wal as Array<{ id: string; name?: string }>) {
-        mapaCarteiras[w.id] = w.name || ''
-      }
-      setCarteiras(mapaCarteiras)
 
       // Base canônica (contacts) + catálogo de tags do time — o painel usa
       // os dois para aplicar/remover tags no registro certo.
@@ -657,16 +646,9 @@ export const Contacts: React.FC = () => {
                         {c.nome}
                       </span>
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                        {c.deal?.child_name && (
-                          <span className="text-[10px] text-teal-800 font-medium">
-                            {c.deal.child_name}
-                          </span>
-                        )}
-                        {c.deal?.grade && <TagChip label={c.deal.grade} variant="teal" size="xs" />}
-                        {c.deal?.wallet && carteiras[c.deal.wallet] && (
-                          <span className="text-[10px] text-slate-500 inline-flex items-center gap-0.5">
-                            <WalletIcon className="w-2.5 h-2.5" />
-                            {carteiras[c.deal.wallet]}
+                        {c.deal?.contact_email && (
+                          <span className="text-[10px] text-slate-500 truncate">
+                            {c.deal.contact_email}
                           </span>
                         )}
                       </div>
@@ -847,12 +829,6 @@ export const Contacts: React.FC = () => {
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                     <Mail className="w-3 h-3 text-slate-400" />
                     {contatoModal.deal.contact_email}
-                  </div>
-                )}
-                {contatoModal.deal?.child_name && (
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                    <Baby className="w-3 h-3 text-slate-400" />
-                    {contatoModal.deal.child_name}
                   </div>
                 )}
               </div>
