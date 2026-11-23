@@ -79,8 +79,6 @@ interface ContatoRow {
   nome: string
   telefone: string
   temConversa: boolean
-  ultimaMensagem?: string
-  ultimaMensagemEm?: string
   /** Id do registro na base canônica `contacts` (null = ainda sem registro). */
   contatoId: string | null
   /** Ids de tag aplicados no registro `contacts`. */
@@ -281,8 +279,6 @@ export const Contacts: React.FC = () => {
         nome,
         telefone: d.contact_phone || conversa?.phone_number || '',
         temConversa: Boolean(conversa),
-        ultimaMensagem: conversa?.last_message,
-        ultimaMensagemEm: conversa?.last_message_at,
         contatoId: base?.id ?? null,
         tagsIds: base?.tagsIds ?? [],
       })
@@ -301,8 +297,6 @@ export const Contacts: React.FC = () => {
         nome: (c.family_name || '').trim() || 'Sem nome',
         telefone: c.phone_number || '',
         temConversa: true,
-        ultimaMensagem: c.last_message,
-        ultimaMensagemEm: c.last_message_at,
         contatoId: base?.id ?? null,
         tagsIds: base?.tagsIds ?? [],
       })
@@ -618,12 +612,11 @@ export const Contacts: React.FC = () => {
         ) : (
           <div className="divide-y divide-[#E5E9F0]">
             {/* cabeçalho */}
-            <div className="hidden md:grid grid-cols-[36px_1.6fr_1fr_170px_1.5fr_150px] gap-3 px-4 py-2.5 bg-[#f8fafc] border-b border-[#E5E9F0] text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="hidden md:grid grid-cols-[36px_1.6fr_1fr_1.5fr_150px] gap-3 px-4 py-2.5 bg-[#f8fafc] border-b border-[#E5E9F0] text-[10px] font-bold uppercase tracking-wider text-slate-500">
               <span />
               <span>Contato</span>
               <span>Telefone</span>
               <span>Tags</span>
-              <span>Conversa</span>
               <span className="text-right">Ação</span>
             </div>
 
@@ -637,7 +630,7 @@ export const Contacts: React.FC = () => {
               return (
                 <div
                   key={id}
-                  className={`grid grid-cols-2 md:grid-cols-[36px_1.6fr_1fr_170px_1.5fr_150px] gap-2 md:gap-3 px-4 py-3 items-center transition-colors ${
+                  className={`grid grid-cols-2 md:grid-cols-[36px_1.6fr_1fr_1.5fr_150px] gap-2 md:gap-3 px-4 py-3 items-center transition-colors ${
                     marcado ? 'bg-teal-50/50' : 'hover:bg-slate-50/70'
                   }`}
                 >
@@ -681,6 +674,16 @@ export const Contacts: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* telefone */}
+                  <div className="text-[11px] text-slate-600 font-mono">
+                    {formatarTelefone(c.telefone)}
+                    {!telOk && (
+                      <span className="ml-1 text-[9px] text-amber-600 font-sans font-semibold">
+                        incompleto
+                      </span>
+                    )}
+                  </div>
+
                   {/* tags do registro canônico */}
                   <div className="min-w-0 py-0.5">
                     {c.contatoId ? (
@@ -706,34 +709,6 @@ export const Contacts: React.FC = () => {
                     )}
                   </div>
 
-                  {/* telefone */}
-                  <div className="text-[11px] text-slate-600 font-mono">
-                    {formatarTelefone(c.telefone)}
-                    {!telOk && (
-                      <span className="ml-1 text-[9px] text-amber-600 font-sans font-semibold">
-                        incompleto
-                      </span>
-                    )}
-                  </div>
-
-                  {/* conversa */}
-                  <div className="min-w-0">
-                    {c.temConversa ? (
-                      <>
-                        <span className="text-[11px] text-slate-600 block truncate">
-                          {c.ultimaMensagem || 'Conversa sem mensagem'}
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          {c.ultimaMensagemEm
-                            ? formatRelativeTimeBR(c.ultimaMensagemEm)
-                            : 'sem data'}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-[10px] text-slate-400 italic">Ainda não conversou</span>
-                    )}
-                  </div>
-
                   {/* ação */}
                   <div className="flex items-center gap-1.5 justify-start md:justify-end">
                     <Button
@@ -741,19 +716,10 @@ export const Contacts: React.FC = () => {
                       variant="outline"
                       onClick={() => setPainel(c)}
                       className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300"
-                      title="Abrir painel do contato"
+                      title="Abrir ficha do contato"
                     >
                       <UserRound className="w-3 h-3" />
-                      Painel
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => abrirNovaConversa(c)}
-                      className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300"
-                    >
-                      <MessageCircle className="w-3 h-3" />
-                      {c.temConversa ? 'Responder' : 'Iniciar'}
+                      Ficha
                     </Button>
                     {c.temConversa && (
                       <Button

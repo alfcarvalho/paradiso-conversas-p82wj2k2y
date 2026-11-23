@@ -7,7 +7,7 @@
  * enrollment do ano corrente — podem ser editados, mas é espelho.
  */
 import React, { useEffect, useState } from 'react'
-import { Loader2, Pencil, X } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,7 +45,10 @@ const dataBR = (iso?: string): string => {
 }
 
 export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
-  const [editando, setEditando] = useState(false)
+  // SEMPRE editável (decisão do usuário): sem botão "Editar" — abre com os
+  // campos ativos; "Salvar" só aparece quando há alteração pendente (sem
+  // edição, o usuário apenas fecha a ficha).
+  const [sujo, setSujo] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [form, setForm] = useState({
     full_name: '',
@@ -54,18 +57,30 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
   })
   const { toast } = useToast()
 
+  const formDoAluno = (a: DadosAluno) => ({
+    full_name: a.full_name || a.first_name || '',
+    birth_date: dataBR(a.birth_date),
+    notes: a.notes || a.obs || '',
+  })
+
   useEffect(() => {
-    setEditando(false)
+    setForm(formDoAluno(aluno))
+    setSujo(false)
     setSalvando(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aluno.id])
 
-  const abrirEdicao = () => {
-    setForm({
-      full_name: aluno.full_name || aluno.first_name || '',
-      birth_date: dataBR(aluno.birth_date),
-      notes: aluno.notes || aluno.obs || '',
-    })
-    setEditando(true)
+  // O registro mudou por fora (pai recarregou a ficha) e o usuário não
+  // editou nada: reflete o registro novo no formulário.
+  useEffect(() => {
+    if (sujo) return
+    setForm(formDoAluno(aluno))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aluno])
+
+  const setCampo = (campo: keyof typeof form, valor: string) => {
+    setSujo(true)
+    setForm((f) => ({ ...f, [campo]: valor }))
   }
 
   const salvar = async () => {
@@ -86,7 +101,7 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
         notes: form.notes.trim() || null,
       })
       toast({ title: 'Dados salvos', description: `Aluno “${nome}” atualizado.` })
-      setEditando(false)
+      setSujo(false)
       await onSalvo?.(atualizado)
     } catch (err: unknown) {
       toast({ title: 'Erro ao salvar', description: getErrorMessage(err), variant: 'destructive' })
@@ -95,44 +110,16 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
     }
   }
 
-  if (!editando) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-8 gap-1.5 text-xs"
-        onClick={abrirEdicao}
-      >
-        <Pencil className="h-3.5 w-3.5" />
-        Editar dados do aluno
-      </Button>
-    )
-  }
-
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-          Dados do aluno
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-6 w-6 p-0 text-slate-400"
-          onClick={() => setEditando(false)}
-          disabled={salvando}
-        >
-          <X className="h-3.5 w-3.5" />
-          <span className="sr-only">Cancelar edição</span>
-        </Button>
-      </div>
+      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+        Dados do aluno
+      </span>
       <div className="space-y-1">
         <Label className="text-[11px] text-slate-500">Nome completo *</Label>
         <Input
           value={form.full_name}
-          onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
+          onChange={(e) => setCampo('full_name', e.target.value)}
           placeholder="Nome do aluno"
           className="h-8 text-xs"
           disabled={salvando}
@@ -143,7 +130,7 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
         <Input
           type="date"
           value={form.birth_date}
-          onChange={(e) => setForm((f) => ({ ...f, birth_date: e.target.value }))}
+          onChange={(e) => setCampo('birth_date', e.target.value)}
           className="h-8 text-xs"
           disabled={salvando}
         />
@@ -152,35 +139,29 @@ export function FormDadosAluno({ aluno, onSalvo }: FormDadosAlunoProps) {
         <Label className="text-[11px] text-slate-500">Observações</Label>
         <Textarea
           value={form.notes}
-          onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+          onChange={(e) => setCampo('notes', e.target.value)}
           rows={3}
           className="text-xs"
           disabled={salvando}
           placeholder="Observações sobre o aluno"
         />
       </div>
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          className="h-8 gap-1.5 text-xs"
-          onClick={() => void salvar()}
-          disabled={salvando || !form.full_name.trim()}
-        >
-          {salvando && <Loader2 className="h-3 w-3 animate-spin" />}
-          Salvar
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-8 text-xs"
-          onClick={() => setEditando(false)}
-          disabled={salvando}
-        >
-          Cancelar
-        </Button>
-      </div>
+      {/* Salvar só aparece quando há alteração pendente — sem edição, o
+          usuário apenas fecha a ficha. */}
+      {sujo && (
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => void salvar()}
+            disabled={salvando || !form.full_name.trim()}
+          >
+            {salvando && <Loader2 className="h-3 w-3 animate-spin" />}
+            Salvar
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

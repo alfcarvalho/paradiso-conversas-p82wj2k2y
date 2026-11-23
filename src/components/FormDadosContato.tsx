@@ -6,7 +6,7 @@
  * Usado no painel do contato de /conversas (PainelContato) e em /contatos.
  */
 import React, { useEffect, useState } from 'react'
-import { Loader2, Pencil, X } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -68,7 +68,10 @@ export function FormDadosContato({
   teamId,
   refConversa,
 }: FormDadosContatoProps) {
-  const [editando, setEditando] = useState(false)
+  // SEMPRE editável (decisão do usuário): sem botão "Editar" — abre com os
+  // campos ativos; só aparece "Salvar" quando há alteração pendente (se o
+  // usuário não editar, apenas fecha a ficha).
+  const [sujo, setSujo] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [form, setForm] = useState({
     canonical_name: '',
@@ -85,27 +88,41 @@ export function FormDadosContato({
   })
   const { toast } = useToast()
 
+  const formDoContato = (c: DadosContato) => {
+    const phones = Array.isArray(c.phones) ? c.phones : []
+    return {
+      canonical_name: c.canonical_name || c.first_name || '',
+      email: c.email || '',
+      telefone: phones[0] || '',
+      address_street: c.address_street || '',
+      address_number: c.address_number || '',
+      address_complement: c.address_complement || '',
+      address_neighborhood: c.address_neighborhood || '',
+      address_city: c.address_city || '',
+      address_state: c.address_state || '',
+      address_zip: c.address_zip || '',
+      notes: c.notes || '',
+    }
+  }
+
   useEffect(() => {
-    setEditando(false)
+    setForm(formDoContato(contato))
+    setSujo(false)
     setSalvando(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contato.id])
 
-  const abrirEdicao = () => {
-    const phones = Array.isArray(contato.phones) ? contato.phones : []
-    setForm({
-      canonical_name: contato.canonical_name || contato.first_name || '',
-      email: contato.email || '',
-      telefone: phones[0] || '',
-      address_street: contato.address_street || '',
-      address_number: contato.address_number || '',
-      address_complement: contato.address_complement || '',
-      address_neighborhood: contato.address_neighborhood || '',
-      address_city: contato.address_city || '',
-      address_state: contato.address_state || '',
-      address_zip: contato.address_zip || '',
-      notes: contato.notes || '',
-    })
-    setEditando(true)
+  // O registro canônico mudou por fora (recarga pós-relação, pai adotou o id)
+  // e o usuário não editou nada: reflete o novo registro no formulário.
+  useEffect(() => {
+    if (sujo) return
+    setForm(formDoContato(contato))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contato])
+
+  const setCampo = (campo: keyof typeof form, valor: string) => {
+    setSujo(true)
+    setForm((f) => ({ ...f, [campo]: valor }))
   }
 
   const salvar = async () => {
@@ -165,7 +182,7 @@ export function FormDadosContato({
         atualizado = await pb.collection('contacts').update<DadosContato>(contato.id, dados)
       }
       toast({ title: 'Dados salvos', description: `Contato “${nome}” atualizado.` })
-      setEditando(false)
+      setSujo(false)
       await onSalvo?.(atualizado)
     } catch (err: unknown) {
       toast({ title: 'Erro ao salvar', description: getErrorMessage(err), variant: 'destructive' })
@@ -174,47 +191,16 @@ export function FormDadosContato({
     }
   }
 
-  const campo =
-    'h-8 rounded-md border-slate-200 bg-white px-2.5 py-1 text-xs focus-visible:ring-slate-300'
-
-  if (!editando) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={compacto ? 'h-7 w-full gap-1 text-[11px]' : 'h-8 gap-1.5 text-xs'}
-        onClick={abrirEdicao}
-      >
-        <Pencil className={compacto ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
-        Editar dados do contato
-      </Button>
-    )
-  }
-
   return (
     <div className={compacto ? 'space-y-2' : 'space-y-3'}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-          Dados do contato
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-6 w-6 p-0 text-slate-400"
-          onClick={() => setEditando(false)}
-          disabled={salvando}
-        >
-          <X className="h-3.5 w-3.5" />
-          <span className="sr-only">Cancelar edição</span>
-        </Button>
-      </div>
+      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+        Dados do contato
+      </span>
       <div className="space-y-2">
         <Label className="text-[11px] text-slate-500">Nome *</Label>
         <Input
           value={form.canonical_name}
-          onChange={(e) => setForm((f) => ({ ...f, canonical_name: e.target.value }))}
+          onChange={(e) => setCampo('canonical_name', e.target.value)}
           placeholder="Nome do contato"
           className="h-8 text-xs"
           disabled={salvando}
@@ -224,7 +210,7 @@ export function FormDadosContato({
         <Label className="text-[11px] text-slate-500">Telefone principal</Label>
         <Input
           value={form.telefone}
-          onChange={(e) => setForm((f) => ({ ...f, telefone: e.target.value }))}
+          onChange={(e) => setCampo('telefone', e.target.value)}
           placeholder="(61) 99999-9999"
           className="h-8 text-xs"
           disabled={salvando}
@@ -236,7 +222,7 @@ export function FormDadosContato({
             <Label className="text-[11px] text-slate-500">{rotulo}</Label>
             <Input
               value={String(form[k as keyof typeof form] ?? '')}
-              onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))}
+              onChange={(e) => setCampo(k as keyof typeof form, e.target.value)}
               placeholder={placeholder}
               className="h-8 text-xs"
               disabled={salvando}
@@ -248,35 +234,30 @@ export function FormDadosContato({
         <Label className="text-[11px] text-slate-500">Observações</Label>
         <Textarea
           value={form.notes}
-          onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+          onChange={(e) => setCampo('notes', e.target.value)}
           rows={compacto ? 2 : 3}
           className="text-xs"
           disabled={salvando}
           placeholder="Observações sobre o contato"
         />
       </div>
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          className="h-8 gap-1.5 text-xs"
-          onClick={() => void salvar()}
-          disabled={salvando || !form.canonical_name.trim()}
-        >
-          {salvando && <Loader2 className="h-3 w-3 animate-spin" />}
-          Salvar
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-8 text-xs"
-          onClick={() => setEditando(false)}
-          disabled={salvando}
-        >
-          Cancelar
-        </Button>
-      </div>
+      {/* Salvar só aparece quando há alteração pendente — sem edição, o
+          usuário apenas fecha a ficha. Ao salvar, a base é atualizada e o pai
+          recarrega o registro canônico (dedup por telefone preservada). */}
+      {sujo && (
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => void salvar()}
+            disabled={salvando || !form.canonical_name.trim()}
+          >
+            {salvando && <Loader2 className="h-3 w-3 animate-spin" />}
+            Salvar
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
