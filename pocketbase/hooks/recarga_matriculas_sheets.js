@@ -1,8 +1,20 @@
-// Recarga da aba Matrícula — caminho Google Sheets (GET), conta do construtor via conector.
+// Recarga da aba Matrícula — FONTE: coleção base_aux_matricula_2026 (base auxiliar
+// carregada pelo Maestro, migration 0115). A leitura via Google Sheets (conector +
+// RECARGA_SHEETS_ID/config_carga) foi REMOVIDA deste fluxo e não volta.
+//
 // GET /backend/v1/recarga-matriculas?aplicar=1  → grava;  sem ?aplicar=1 → só simulação.
-// ?diag=1|2 → paradas de diagnóstico do fluxo de leitura (antes/depois do conector).
-// Nenhum dado de linha da planilha vive no código: tudo vem da leitura viva da planilha.
+// O relatório completo é gravado em diag_carga_tmp (payload json, fase 'recarga').
+// Nenhum dado de linha da base vive no código: tudo vem da leitura viva da coleção.
 // Toda a lógica fica inline no callback (callbacks do JSVM não enxergam o escopo top-level).
+//
+// Regras mantidas:
+//   • casamento por nome normalizado (sem acento) + telefone de 8 dígitos (ignora
+//     "9" e prefixos, nunca inventa DDD);
+//   • parser de turma flexível: "Inf II B - Vesp" → Infantil II / B / vespertino;
+//     "1º ano - Vesp" → 1º ano Fundamental / vespertino;
+//   • nunca criar aluno novo; ambíguos e não-casados só entram no relatório;
+//   • idempotente (2ª execução = 0 mudanças);
+//   • revalidação de tags de turma com aplicar=1, mesma regra da migration 0111.
 
 routerAdd(
   'GET',
@@ -24,12 +36,7 @@ routerAdd(
       const d = String(s || '').replace(/\D/g, '')
       return d.length >= 8 ? d.slice(-8) : ''
     }
-    const limpaTurma = (c) => {
-      const s = String(c || '')
-      const m = s.match(/^Dados Principais:\s*(.*)$/i)
-      return m ? m[1] : s
-    }
-    // "Inf II B - Vesp" → Infantil II / B / vespertino; "1º ano - Mat" → 1º ano Fundamental
+    // "Inf II B - Vesp" → Infantil II / B / vespertino; "1º ano - Vesp" → 1º ano Fundamental
     const interpretaTurma = (texto) => {
       const t = semAcento(texto).replace(/[º°ª]/g, 'o')
       const turno = /vesp/.test(t)
@@ -55,78 +62,23 @@ routerAdd(
     const aplicar = e.request.url.query().get('aplicar') === '1'
     const ANO = 2026
     const TEAM = e.request.url.query().get('team') || '3oa9s5vp8qv4wsu'
-    const DIAG = e.request.url.query().get('diag') === '1'
-    const saida = { aplicado: aplicar, origem: 'sheets' }
+    const saida = { aplicado: aplicar, origem: 'base_aux_matricula_2026' }
     try {
-      // ---------- leitura da planilha (env → config_carga → conector) ----------
-      let SHEETS_ID = $os.getenv('RECARGA_SHEETS_ID')
-      if (!SHEETS_ID) {
-        try {
-          const cfg = $app.findFirstRecordByFilter('config_carga', "chave = 'RECARGA_SHEETS_ID'")
-          SHEETS_ID = cfg.getString('valor')
-        } catch (err) {}
-      }
-      if (!SHEETS_ID) throw new BadRequestError('RECARGA_SHEETS_ID não configurado')
-      let sheetTitle = $os.getenv('RECARGA_SHEETS_TAB')
-      if (!sheetTitle) {
-        try {
-          const cfg2 = $app.findFirstRecordByFilter('config_carga', "chave = 'RECARGA_SHEETS_TAB'")
-          sheetTitle = cfg2.getString('valor')
-        } catch (err) {}
-      }
-      if (!sheetTitle) sheetTitle = 'Matrícula'
-      saida.sheets_id = String(SHEETS_ID).slice(0, 4) + '…'
-      saida.sheets_tab = sheetTitle
-      if (DIAG) return e.json(200, { etapa: 'diag_antes_conector', ...saida })
+      // ---------- leitura da base auxiliar (coleção, sem Google Sheets) ----------
+      const linhas = $app.findRecordsByFilter('base_aux_matricula_2026', '', 'ordem', 0, 0)
+      if (!linhas.length) throw new BadRequestError('base_aux_matricula_2026 vazia')
 
-      let dados = null
-      let erroConector = ''
-      try {
-        dados = $connectors.executeAsOwner('GOOGLESHEETS_VALUES_GET', {
-          spreadsheet_id: SHEETS_ID,
-          range: "'" + sheetTitle + "'!A1:J400",
-        })
-      } catch (errExec) {
-        erroConector = 'EXCECAO: ' + String((errExec && errExec.message) || errExec)
+      // --- contagem ANTES (alunos do time com/sem ano preenchido) ---
+      const alunos = $app.findRecordsByFilter('students', 'team = {:t}', '', 0, 0, { t: TEAM })
+      let comAnoAntes = 0
+      for (const a of alunos) if (a.getInt('enrollment_year') > 0) comAnoAntes++
+      saida.contagem = {
+        alunos_time: alunos.length,
+        com_ano_antes: comAnoAntes,
+        sem_ano_antes: alunos.length - comAnoAntes,
       }
-      if (DIAG)
-        return e.json(200, {
-          etapa: 'diag_pos_conector',
-          ...saida,
-          conector_excecao: erroConector,
-          conector_successful: !!(dados && dados.successful),
-          conector_chaves: dados && dados.data ? Object.keys(dados.data) : null,
-          conector_data_amostra:
-            dados && dados.data ? JSON.stringify(dados.data).slice(0, 1500) : '',
-        })
-      if (erroConector) throw new BadRequestError(erroConector)
-      if (!dados.successful)
-        throw new BadRequestError(
-          'leitura dos valores falhou (conector): ' +
-            JSON.stringify(dados && dados.data ? dados.data : dados).slice(0, 300),
-        )
-      const rows =
-        (dados.data && (dados.data.values || (dados.data.data && dados.data.data.values))) || []
-      const linhas = rows.map((r) => {
-        const c = []
-        for (let i = 0; i < 10; i++)
-          c.push(String(r[i] === undefined || r[i] === null ? '' : r[i]).trim())
-        return c
-      })
-
-      // --- cabeçalho: a linha que contém "Nome Completo" ---
-      const iCab = linhas.findIndex((c) => c.some((x) => semAcento(x) === 'nome completo'))
-      if (iCab < 0) throw new BadRequestError("cabeçalho 'Nome Completo' não encontrado")
-      const cab = linhas[iCab]
-      const iNome = cab.findIndex((x) => semAcento(x) === 'nome completo')
-      const telIdx = []
-      cab.forEach((x, i) => {
-        if (semAcento(x) === 'telefone') telIdx.push(i)
-      })
-      const iTurma = iNome + 1
 
       // --- casamento por nome + telefone de 8 dígitos; nunca cria aluno ---
-      const alunos = $app.findRecordsByFilter('students', 'team = {:t}', '', 0, 0, { t: TEAM })
       const relatorio = {
         lidos: 0,
         casados: 0,
@@ -136,17 +88,19 @@ routerAdd(
         nao_casados: [],
         turma_nao_entendida: [],
       }
-      for (let i = iCab + 1; i < linhas.length; i++) {
-        const c = linhas[i]
-        const nome = c[iNome] || ''
+      for (const linha of linhas) {
+        const nome = String(linha.getString('aluno') || '').trim()
         if (!nome) continue
         relatorio.lidos++
-        const info = interpretaTurma(limpaTurma(c[iTurma]))
+        const info = interpretaTurma(linha.getString('turma'))
         if (!info) {
           relatorio.turma_nao_entendida.push(nome)
           continue
         }
-        const tel = [digitos8(c[telIdx[0]]), digitos8(c[telIdx[1]])].filter((x) => x)
+        const tel = [
+          digitos8(linha.getString('mae_tel')),
+          digitos8(linha.getString('pai_tel')),
+        ].filter((x) => x)
         const nomeK = semAcento(nome)
         const cand = alunos.filter((a) => {
           if (semAcento(a.getString('full_name')) !== nomeK) return false
@@ -286,16 +240,57 @@ routerAdd(
         }
       }
 
-      return e.json(200, {
-        ...saida,
-        linhas_lidas: rows.length,
-        ...relatorio,
+      // --- contagem DEPOIS ---
+      const alunosDepois = $app.findRecordsByFilter('students', 'team = {:t}', '', 0, 0, {
+        t: TEAM,
+      })
+      let comAnoDepois = 0
+      for (const a of alunosDepois) if (a.getInt('enrollment_year') > 0) comAnoDepois++
+      saida.contagem.com_ano_depois = comAnoDepois
+      saida.contagem.sem_ano_depois = alunosDepois.length - comAnoDepois
+
+      const resultado = Object.assign({}, saida, {
+        linhas_lidas: linhas.length,
+        aplicado: aplicar,
+        lidos: relatorio.lidos,
+        casados: relatorio.casados,
+        atualizados: relatorio.atualizados,
+        ja_ok: relatorio.ja_ok,
+        ambiguos: relatorio.ambiguos,
+        nao_casados: relatorio.nao_casados,
+        turma_nao_entendida: relatorio.turma_nao_entendida,
         tags: tags,
       })
+      // Relatório completo em diag_carga_tmp (não depende de o operador pegar a resposta)
+      try {
+        const coll = $app.findCollectionByNameOrId('diag_carga_tmp')
+        const diag = new Record(coll)
+        diag.set('fase', 'recarga')
+        diag.set('ok', true)
+        diag.set('http_status', 200)
+        diag.set('erro', '')
+        diag.set('payload', resultado)
+        $app.save(diag)
+      } catch (errDiag) {
+        console.log('recarga-matriculas: falha ao gravar diag: ' + String(errDiag))
+      }
+      return e.json(200, resultado)
     } catch (errGeral) {
       const msg = String((errGeral && errGeral.message) || errGeral)
       console.log('recarga-matriculas ERRO: ' + msg)
-      return e.json(200, { ...saida, etapa: 'erro_tratado', erro: msg })
+      try {
+        const coll = $app.findCollectionByNameOrId('diag_carga_tmp')
+        const diag = new Record(coll)
+        diag.set('fase', 'recarga')
+        diag.set('ok', false)
+        diag.set('http_status', 200)
+        diag.set('erro', msg)
+        diag.set('payload', saida)
+        $app.save(diag)
+      } catch (errDiag) {
+        console.log('recarga-matriculas: falha ao gravar diag: ' + String(errDiag))
+      }
+      return e.json(200, Object.assign({}, saida, { etapa: 'erro_tratado', erro: msg }))
     }
   },
   $apis.requireSuperuserAuth(),
