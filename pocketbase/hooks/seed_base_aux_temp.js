@@ -11,10 +11,13 @@
 // dado, não credencial) e não insere duas vezes. A rota é neutralizada assim
 // que a carga terminar.
 
-const SHA_ARQUIVO = 'ca0b39b4c85e9700e86f34a1afccc5f0331f35006abe42c06a157c538cbf7e2a'
-
 routerAdd('POST', '/backend/v1/public/seed-base-aux-t4w9', (e) => {
   const body = e.requestInfo().body || {}
+
+  // Dentro do callback: o JSVM do PocketBase executa cada callback num pool de
+  // VM separado, então constante declarada no topo do arquivo NÃO existe em
+  // runtime ("Hook scoping error" no QA).
+  const SHA_ARQUIVO = 'ca0b39b4c85e9700e86f34a1afccc5f0331f35006abe42c06a157c538cbf7e2a'
 
   // Conferência de contagens (não grava nada).
   if (body.ver === true) {

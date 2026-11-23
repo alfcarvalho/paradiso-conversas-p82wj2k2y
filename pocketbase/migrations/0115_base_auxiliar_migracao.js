@@ -12,78 +12,89 @@
 //     vezes for preciso, e a base auxiliar é apagada no fim.
 //
 // SEGURANÇA: as coleções nascem com regra `null` (ninguém além do superusuário
-// lê) — igual a `whatsapp_settings`. Não aparecem em tela para a secretaria e
-// não são alcançáveis pela API pública. `""` seria PÚBLICO; aqui é `null`.
+// lê) — igual a `config_carga` e `whatsapp_settings`. Não aparecem em tela
+// para a secretaria e não são alcançáveis pela API pública. `""` seria
+// PÚBLICO; aqui é `null`.
 //
 // DADO PESSOAL: nome de criança, nome de responsável e telefone — dado de
-// menor, finalidade única de migração. O rollback desta migration apaga as
-// coleções inteiras: é o caminho de saída quando o cruzamento terminar.
+// menor, finalidade única de migração. O rollback apaga as coleções inteiras:
+// é o caminho de saída quando o cruzamento terminar.
 //
-// A carga dos dados é feita por uma rota temporária (protegida por chave
-// interna) e não fica no projeto: arquivo de migration com 40 KB de dado
-// pessoal embutido é lixo permanente no repositório.
+// A CARGA NÃO FICA AQUI: os dados chegam por rota temporária e o arquivo desta
+// migration fica só com a estrutura. Guardar 40 KB de nome de criança no
+// repositório, para sempre, não se justifica.
 
 migrate(
   (app) => {
-    const criar = (nome, campos) => {
-      let col = null
-      try {
-        col = app.findCollectionByNameOrId(nome)
-      } catch (_) {
-        col = null
-      }
-      if (col) return col
-      col = new Collection({
-        name: nome,
+    // ---------- 1) Matrícula 2026 (aba "Matrícula") ----------
+    try {
+      app.findCollectionByNameOrId('base_aux_matricula_2026')
+    } catch (_) {
+      const colMat = new Collection({
+        name: 'base_aux_matricula_2026',
         type: 'base',
-        // null = somente superusuário. NÃO é "" (que significa público).
+        // null = somente superusuário.
         listRule: null,
         viewRule: null,
         createRule: null,
         updateRule: null,
         deleteRule: null,
-        fields: campos,
+        fields: [
+          { name: 'aluno', type: 'text', max: 0 },
+          { name: 'turma', type: 'text', max: 0 },
+          { name: 'periodo', type: 'text', max: 0 },
+          { name: 'plano', type: 'text', max: 0 },
+          { name: 'valor', type: 'text', max: 0 },
+          { name: 'mae', type: 'text', max: 0 },
+          { name: 'mae_tel', type: 'text', max: 0 },
+          { name: 'pai', type: 'text', max: 0 },
+          { name: 'pai_tel', type: 'text', max: 0 },
+          { name: 'ordem', type: 'text', max: 0 },
+          { name: 'origem', type: 'text', max: 0 },
+          { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+          { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
+        ],
       })
-      app.save(col)
-      return col
+      app.save(colMat)
     }
 
-    // ---------- 1) Matrícula 2026 (aba "Matrícula") ----------
-    criar('base_aux_matricula_2026', [
-      new TextField({ name: 'aluno', required: false, max: 0 }),
-      new TextField({ name: 'turma', required: false, max: 0 }),
-      new TextField({ name: 'periodo', required: false, max: 0 }),
-      new TextField({ name: 'plano', required: false, max: 0 }),
-      new TextField({ name: 'valor', required: false, max: 0 }),
-      new TextField({ name: 'mae', required: false, max: 0 }),
-      new TextField({ name: 'mae_tel', required: false, max: 0 }),
-      new TextField({ name: 'pai', required: false, max: 0 }),
-      new TextField({ name: 'pai_tel', required: false, max: 0 }),
-      new TextField({ name: 'ordem', required: false, max: 0 }),
-      new TextField({ name: 'origem', required: false, max: 0 }),
-    ])
-
     // ---------- 2) Cancelamento (aba "Cancelamento") ----------
-    criar('base_aux_cancelamento', [
-      new TextField({ name: 'aluno', required: false, max: 0 }),
-      new TextField({ name: 'turma', required: false, max: 0 }),
-      new TextField({ name: 'plano', required: false, max: 0 }),
-      new TextField({ name: 'valor', required: false, max: 0 }),
-      new TextField({ name: 'mae', required: false, max: 0 }),
-      new TextField({ name: 'mae_tel', required: false, max: 0 }),
-      new TextField({ name: 'pai', required: false, max: 0 }),
-      new TextField({ name: 'pai_tel', required: false, max: 0 }),
-      new TextField({ name: 'observacoes', required: false, max: 0 }),
-      new TextField({ name: 'data_cancelamento', required: false, max: 0 }),
-      new TextField({ name: 'origem', required: false, max: 0 }),
-    ])
+    try {
+      app.findCollectionByNameOrId('base_aux_cancelamento')
+    } catch (_) {
+      const colCan = new Collection({
+        name: 'base_aux_cancelamento',
+        type: 'base',
+        listRule: null,
+        viewRule: null,
+        createRule: null,
+        updateRule: null,
+        deleteRule: null,
+        fields: [
+          { name: 'aluno', type: 'text', max: 0 },
+          { name: 'turma', type: 'text', max: 0 },
+          { name: 'plano', type: 'text', max: 0 },
+          { name: 'valor', type: 'text', max: 0 },
+          { name: 'mae', type: 'text', max: 0 },
+          { name: 'mae_tel', type: 'text', max: 0 },
+          { name: 'pai', type: 'text', max: 0 },
+          { name: 'pai_tel', type: 'text', max: 0 },
+          { name: 'observacoes', type: 'text', max: 0 },
+          { name: 'data_cancelamento', type: 'text', max: 0 },
+          { name: 'origem', type: 'text', max: 0 },
+          { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+          { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
+        ],
+      })
+      app.save(colCan)
+    }
 
     console.log(
-      '0115: base_aux_matricula_2026 e base_aux_cancelamento criadas (regra null = só superusuário)',
+      '0115: bases auxiliares prontas (base_aux_matricula_2026, base_aux_cancelamento) — regra null = só superusuário',
     )
   },
   (app) => {
-    // Rollback: apaga as bases auxiliares POR INTEIRO. É o caminho de saída
+    // Rollback = apagar as bases auxiliares POR INTEIRO. É o caminho de saída
     // combinado: terminado o cruzamento, o dado pessoal bruto deixa de existir.
     try {
       app.delete(app.findCollectionByNameOrId('base_aux_matricula_2026'))
