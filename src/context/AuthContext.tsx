@@ -40,6 +40,8 @@ interface AuthContextType {
   canViewCRM: boolean
   canViewMarketing: boolean
   canViewDirection: boolean
+  /** Atualiza o nome do próprio usuário autenticado (coleção users). */
+  setNome: (novoNome: string) => Promise<void>
   refreshAuth: () => Promise<void>
   refreshFollowupsCount: () => Promise<void>
   switchTeam: (teamId: string) => Promise<void>
@@ -73,6 +75,7 @@ const AuthContext = createContext<AuthContextType>({
   canViewCRM: false,
   canViewMarketing: false,
   canViewDirection: false,
+  setNome: async () => {},
   refreshAuth: async () => {},
   refreshFollowupsCount: async () => {},
   switchTeam: async () => {},
@@ -176,6 +179,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false)
     }
   }, [refreshFollowupsCount])
+
+  /**
+   * Edita o nome do PRÓPRIO usuário logado (coleção users). A regra de API da
+   * coleção users já restringe: só o próprio registro, e role/team não mudam
+   * (@request.body.role:changed = false / team:changed = false). E-mail não é
+   * tocado. Após gravar, revalida o auth (atualiza sidebar, assinaturas e a
+   * variável 'operador' do seletor de templates).
+   */
+  const setNome = async (novoNome: string) => {
+    const nome = (novoNome || '').trim()
+    if (!user) throw new Error('Usuário não autenticado.')
+    if (!nome) throw new Error('O nome não pode ficar vazio.')
+    if (nome === (user.name || '').trim()) return // nada a fazer — idempotente
+    await pb.collection('users').update(user.id, { name: nome })
+    await refreshAuth()
+  }
 
   const switchTeam = async (teamId: string) => {
     if (!user) return
@@ -301,6 +320,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canViewCRM,
         canViewMarketing,
         canViewDirection,
+        setNome,
         refreshAuth,
         refreshFollowupsCount,
         switchTeam,

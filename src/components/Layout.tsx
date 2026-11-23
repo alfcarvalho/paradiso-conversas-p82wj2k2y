@@ -24,6 +24,7 @@ import { NexoAssistant } from '@/components/NexoAssistant'
 import { VinculoMark } from '@/components/VinculoBrand'
 import { getInitials } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
+import { EditarNomeUsuario } from '@/components/EditarNomeUsuario'
 import { ROLE_INFO, type Notification, type UserRole } from '@/types/crm'
 import {
   DropdownMenu,
@@ -77,6 +78,7 @@ export const Layout: React.FC = () => {
   const [unreadCount, setUnreadCount] = useState(0)
   const [openGroupId, setOpenGroupId] = useState<string | null>(null)
   const [panelPos, setPanelPos] = useState<{ top: number; left: number }>({ top: 0, left: 74 })
+  const [editarNomeAberto, setEditarNomeAberto] = useState(false)
   const groupButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const floatingPanelRef = useRef<HTMLDivElement | null>(null)
 
@@ -595,28 +597,42 @@ export const Layout: React.FC = () => {
 
           {/* Bottom Section: Compact User Card (Avatar + Logout button with tooltip) */}
           <div className="flex flex-col items-center gap-2 w-full px-2 pt-2 border-t border-[#132A42]">
-            {/* User Profile Popover / Tooltip */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div
-                  className="w-10 h-10 rounded-xl bg-[#132A42] hover:bg-[#1A3755] text-teal-300 font-bold text-xs flex items-center justify-center cursor-pointer border border-[#1E3A59] transition-colors shadow-sm select-none"
+            {/* User Profile Popover — com edição do PRÓPRIO nome (Run: nome editável) */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="w-10 h-10 rounded-xl bg-[#132A42] hover:bg-[#1A3755] text-teal-300 font-bold text-xs flex items-center justify-center cursor-pointer border border-[#1E3A59] transition-colors shadow-sm select-none outline-none"
                   aria-label={`Usuário: ${user?.name || user?.email}`}
                 >
                   {userInitials}
-                </div>
-              </TooltipTrigger>
-              <TooltipContent
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
                 side="right"
                 sideOffset={14}
-                className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs p-2.5 rounded-xl min-w-[180px] z-50"
+                className="w-56 bg-[#0E243A] border border-[#1E3A59] text-white shadow-xl p-3 rounded-xl z-50"
               >
-                <div className="font-bold text-slate-100 truncate">{user?.name || 'Usuário'}</div>
+                <div className="font-bold text-slate-100 truncate text-xs">
+                  {user?.name || 'Usuário'}
+                </div>
                 <div className="text-[11px] text-slate-400 truncate">{user?.email}</div>
                 <div className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-500/20 text-teal-300 border border-teal-500/30">
                   {roleBadge.label}
                 </div>
-              </TooltipContent>
-            </Tooltip>
+                <div className="mt-2.5 border-t border-[#1E3A59] pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditarNomeAberto(true)
+                    }}
+                    className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-[#132A42] hover:text-teal-200 transition-colors"
+                  >
+                    <Pencil className="h-3 w-3" /> Editar meu nome
+                  </button>
+                </div>
+              </PopoverContent>
+            </Popover>
 
             {/* Logout Button */}
             <Tooltip>
