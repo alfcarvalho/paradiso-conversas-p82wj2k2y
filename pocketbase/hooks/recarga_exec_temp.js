@@ -50,13 +50,15 @@ routerAdd(
     if (e.request.url.query().get('so_estado') === '1')
       return e.json(200, { etapa: 'estado', estado: estado() })
 
+    const diag = e.request.url.query().get('diag')
     const base = $os.getenv('PB_INSTANCE_URL')
     const token = $os.getenv('PB_SUPERUSER_TOKEN')
     if (!base || !token)
       return e.json(200, { etapa: 'sem_credenciais', base_ok: !!base, token_ok: !!token })
 
+    const qs = (diag ? '&diag=' + diag : '') + (aplicar ? '&aplicar=1' : '')
     const resp = $http.send({
-      url: base + '/backend/v1/recarga-matriculas' + (aplicar ? '?aplicar=1' : ''),
+      url: base + '/backend/v1/recarga-matriculas?diag=x' + qs,
       method: 'GET',
       headers: { Authorization: token },
       timeout: 120,
@@ -68,7 +70,7 @@ routerAdd(
       relatorio = { erro_parse: String(resp.body).slice(0, 800) }
     }
     return e.json(200, {
-      etapa: aplicar ? 'aplicado' : 'simulado',
+      etapa: diag ? 'diagnostico' : aplicar ? 'aplicado' : 'simulado',
       http_status: resp.statusCode,
       relatorio: relatorio,
       estado: estado(),
