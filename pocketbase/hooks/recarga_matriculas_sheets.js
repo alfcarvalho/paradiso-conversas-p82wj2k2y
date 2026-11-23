@@ -55,9 +55,22 @@ routerAdd(
     const ANO = 2026
     const TEAM = e.request.url.query().get('team') || '3oa9s5vp8qv4wsu'
 
-    const SHEETS_ID = $os.getenv('RECARGA_SHEETS_ID')
+    let SHEETS_ID = $os.getenv('RECARGA_SHEETS_ID')
+    if (!SHEETS_ID) {
+      try {
+        const cfg = $app.findFirstRecordByFilter('config_carga', "chave = 'RECARGA_SHEETS_ID'")
+        SHEETS_ID = cfg.getString('valor')
+      } catch (err) {}
+    }
     if (!SHEETS_ID) throw new BadRequestError('RECARGA_SHEETS_ID não configurado')
-    const sheetTitle = $os.getenv('RECARGA_SHEETS_TAB') || 'Matrícula'
+    let sheetTitle = $os.getenv('RECARGA_SHEETS_TAB')
+    if (!sheetTitle) {
+      try {
+        const cfg2 = $app.findFirstRecordByFilter('config_carga', "chave = 'RECARGA_SHEETS_TAB'")
+        sheetTitle = cfg2.getString('valor')
+      } catch (err) {}
+    }
+    if (!sheetTitle) sheetTitle = 'Matrícula'
     const dados = $connectors.executeAsOwner('GOOGLESHEETS_VALUES_GET', {
       spreadsheet_id: SHEETS_ID,
       range: "'" + sheetTitle + "'!A1:J400",
