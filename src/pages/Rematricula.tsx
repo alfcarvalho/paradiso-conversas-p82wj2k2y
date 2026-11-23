@@ -57,7 +57,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
-import { normalizarTexto } from '@/lib/texto'
+import { normalizarTexto } from '@/lib/texto' // busca sem acento/caixa (regra geral do projeto)
 
 export const Rematricula: React.FC = () => {
   const { team, canEditEnrollments } = useAuth()
