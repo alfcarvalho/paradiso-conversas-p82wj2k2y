@@ -95,7 +95,11 @@ export function FormDadosContato({
     const phones = Array.isArray(c.phones) ? c.phones : []
     return {
       canonical_name: c.canonical_name || c.first_name || '',
-      telefone: phones[0] || '',
+      // O campo EXIBE formatado ((61) 9928-8607, padrão da lista de /contatos).
+      // O valor cru gravado continua em contato.phones[0] — a edição parte do
+      // formato de exibição, mas o que vai para o banco é sempre normalizado
+      // em salvar() (somente dígitos) e o casamento por telefone usa dígitos.
+      telefone: formatarTelefoneExibicao(phones[0] || ''),
       address_street: c.address_street || '',
       address_number: c.address_number || '',
       address_complement: c.address_complement || '',
@@ -122,6 +126,10 @@ export function FormDadosContato({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contato])
 
+  // Remove a formatação de exibição antes de gravar — o banco continua
+  // recebendo o telefone como o usuário digitou (sem "(", ")", "-", " ").
+  const digitosDe = (v: string) => v.replace(/\D/g, '')
+
   const setCampo = (campo: keyof typeof form, valor: string) => {
     setSujo(true)
     setForm((f) => ({ ...f, [campo]: valor }))
@@ -140,10 +148,14 @@ export function FormDadosContato({
     setSalvando(true)
     try {
       const phonesAtuais = Array.isArray(contato.phones) ? contato.phones.map(String) : []
-      const telefoneNovo = form.telefone.trim()
-      const phones = telefoneNovo
-        ? [telefoneNovo, ...phonesAtuais.filter((p) => p !== telefoneNovo)]
-        : phonesAtuais
+      // Sai do formato de exibição ((61) 9928-8607) para o cru (6199288607).
+      const telefoneNovo = digitosDe(form.telefone)
+      const semTelefone = !telefoneNovo && !form.telefone.trim()
+      const phones = semTelefone
+        ? []
+        : telefoneNovo
+          ? [telefoneNovo, ...phonesAtuais.filter((p) => p !== telefoneNovo)]
+          : phonesAtuais
       const dados = {
         canonical_name: nome,
         phones,
@@ -215,12 +227,15 @@ export function FormDadosContato({
           className="h-8 text-xs"
           disabled={salvando}
         />
-        {/* Exibição do que está gravado — nunca inventa DDD; a gravação
-            continua exatamente como veio (dedup por telefone intacta). */}
+        {/* Texto de apoio usa o MESMO util da lista de /contatos — nunca
+            diverge do campo acima nem da lista. Só aparece quando a formatação
+            do que está digitado diverge do campo (valor já formatado = nada a
+            mostrar). A gravação em salvar() já normaliza (somente dígitos),
+            dedup por telefone intacta. */}
         {form.telefone.trim() &&
-          formatarTelefoneExibicao(form.telefone) !== form.telefone.trim() && (
+          formatarTelefoneExibicao(digitosDe(form.telefone)) !== form.telefone.trim() && (
             <p className="text-[11px] text-slate-400">
-              Exibição: {formatarTelefoneExibicao(form.telefone)}
+              Exibição: {formatarTelefoneExibicao(digitosDe(form.telefone))}
             </p>
           )}
       </div>
