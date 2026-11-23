@@ -138,10 +138,12 @@ function mesmoConjunto(a: string[], b: string[]): boolean {
   return a.every((id) => sb.has(id))
 }
 
-/** Grava a união em UM registro quando houve mudança. true = gravou. */
+/** Grava a união em UM registro quando houve mudança. true = gravou.
+ * tags é opcional (campo pode faltar no registro cru da coleção).
+ */
 async function aplicarEm(
   colecao: 'contacts' | 'students',
-  registro: { id: string; tags: unknown },
+  registro: { id: string; tags?: unknown },
   ids: string[],
 ): Promise<boolean> {
   if (ids.length === 0) return false
