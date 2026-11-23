@@ -26,6 +26,7 @@ import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { useToast } from '@/hooks/use-toast'
 import { escopoAplica } from '@/components/TagsPessoa'
+import { alunosDoTime } from '@/components/tagsEscopo'
 import { chaveTelefone, chavesCasam } from '@/lib/telefone'
 import { ehTagAutomatica, type TagCompleta } from '@/services/tagsAutomaticas'
 
@@ -129,18 +130,15 @@ export function useTagsPessoaConversa(
         // Alunos vinculados ao responsável via `parents` (lista de ids de
         // contatos, populada pelo hook familia_relacoes — `parent_contact` não
         // existe em students) — recebem tags de escopo student/both (turma,
-        // turno).
-        const filhos = await pb.collection('students').getFullList<AlunoRegistro>({
-          filter: `parents ?= "${achado.id}"`,
-          fields: 'id,full_name,first_name,tags',
-        })
+        // turno). Query ÚNICA por time + resolução em memória: `parents ?=`
+        // NÃO casa em leitura neste backend (200 com lista vazia, provado
+        // 23/11/2026) — o filtro pelo contato é feito aqui no cliente.
+        const todos = await alunosDoTime(teamId)
         if (cancelado) return
         setAlunos(
-          filhos.map((s) => ({
-            id: s.id,
-            nome: s.full_name || s.first_name || 'Aluno',
-            ids: Array.isArray(s.tags) ? s.tags.map(String) : [],
-          })),
+          todos
+            .filter((s) => s.parents.includes(achado!.id))
+            .map((s) => ({ id: s.id, nome: s.nome, ids: s.tags })),
         )
         setPronto(true)
       } catch {

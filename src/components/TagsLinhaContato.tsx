@@ -106,8 +106,12 @@ export const TagsLinhaContato: React.FC<TagsLinhaContatoProps> = ({
         >
           <Chip
             tag={t}
+            // O × só em tags do PRÓPRIO registro: chip espelhada (tag de filho
+            // na linha do pai) é só leitura — remove-se na ficha do filho.
             onRemover={
-              podeEditar ? () => void gravar(idsAtuais.filter((id) => id !== t.id)) : undefined
+              podeEditar && idsAtuais.includes(t.id)
+                ? () => void gravar(idsAtuais.filter((id) => id !== t.id))
+                : undefined
             }
           />
         </span>
