@@ -51,7 +51,7 @@ export const TagsLinhaContato: React.FC<TagsLinhaContatoProps> = ({
       .filter((t) => escopoAplica(t.scope, 'contact'))
       .filter((t) => !idsAplicadas.has(t.id))
       .filter((t) => !q || t.name.toLowerCase().includes(q))
-      .slice(0, 8)
+      .slice(0, 20)
   }, [tagsDoTime, idsAtuais, busca])
 
   if (!contatoId) {
