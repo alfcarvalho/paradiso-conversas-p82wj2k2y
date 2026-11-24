@@ -30,6 +30,7 @@ import {
 } from '@/services/tagsAutomaticas'
 import { recalcularTagsPessoaTodos } from '@/services/tagsPessoaWrite'
 import type { WhatsAppConversa } from '@/pages/conversas/conversasUtils'
+import type { Deal } from '@/types/crm'
 
 const FONTES_VAZIAS: FontesTags = {
   tags: [],
@@ -42,7 +43,18 @@ const FONTES_VAZIAS: FontesTags = {
 
 const INDICE_VAZIO: IndiceTags = criarIndiceTags(FONTES_VAZIAS)
 
-export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] = []) {
+export function useTagsConversas(
+  teamId: string,
+  conversas: WhatsAppConversa[] = [],
+  /**
+   * Deals JÁ carregados pelo pai (useNomesContatos em /conversas) — repassados
+   * a carregarFontesTags para NÃO reler a coleção deals completa uma segunda
+   * vez. `null` = a carga do pai ainda está em curso: o hook ESPERA (a recarga
+   * roda sozinha quando o array chegar, pela mudança de referência), em vez de
+   * disparar uma leitura duplicada de deals.
+   */
+  dealsPreCarregados?: Deal[] | null,
+) {
   const [fontes, setFontes] = useState<FontesTags>(FONTES_VAZIAS)
   const [carregando, setCarregando] = useState(true)
 
@@ -51,15 +63,16 @@ export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] =
       setCarregando(false)
       return
     }
+    if (dealsPreCarregados === null) return
     setCarregando(true)
     try {
-      setFontes(await carregarFontesTags(teamId))
+      setFontes(await carregarFontesTags(teamId, dealsPreCarregados ?? undefined))
     } catch {
       setFontes(FONTES_VAZIAS)
     } finally {
       setCarregando(false)
     }
-  }, [teamId])
+  }, [teamId, dealsPreCarregados])
 
   useEffect(() => {
     carregar()
@@ -94,13 +107,14 @@ export function useTagsConversas(teamId: string, conversas: WhatsAppConversa[] =
     const f = fontes
     const i = indice
     if (f.tags.length === 0) {
-      // Primeira carga pode ainda estar em curso: carrega antes de gravar.
-      const frescas = await carregarFontesTags(teamId)
+      // Primeira carga pode ainda estar em curso: carrega antes de gravar
+      // (reusando os deals pré-carregados — mesma deduplicação da carga).
+      const frescas = await carregarFontesTags(teamId, dealsPreCarregados ?? undefined)
       const indiceFresco = criarIndiceTags(frescas)
       return recalcularTagsPessoaTodos(teamId, indiceFresco, conversas)
     }
     return recalcularTagsPessoaTodos(teamId, i, conversas)
-  }, [teamId, fontes, indice, conversas])
+  }, [teamId, fontes, indice, conversas, dealsPreCarregados])
 
   /**
    * Lista de tags DISPONÍVEIS para o filtro: as automáticas + as manuais do RD

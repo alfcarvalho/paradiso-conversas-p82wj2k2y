@@ -119,6 +119,9 @@ export function Conversas() {
   // Nomes completos do CRM: casamento conversa ↔ contato pelo telefone, em
   // tempo de leitura (nada é gravado). Vale para lista, janela e painel.
   // O MESMO casamento (deal por telefone) alimenta o agrupamento real e o badge.
+  // Tags automáticas + manuais (RD): recebem os deals JÁ carregados pelo
+  // useNomesContatos — a coleção deals era lida completa DUAS vezes em paralelo
+  // (876ms + 541ms no log de requests). null enquanto a carga do pai corre.
   const { nomes: nomesContatos, deals: dealsTime, pronto: nomesProntos } = useNomesContatos(teamId)
   const conversasComNome = useMemo(
     () => enriquecerComContatos(conversas, nomesContatos),
@@ -133,7 +136,7 @@ export function Conversas() {
     tagsDisponiveis,
     indice: indiceTags,
     recarregar: recarregarTags,
-  } = useTagsConversas(teamId || '', conversasComNome)
+  } = useTagsConversas(teamId || '', conversasComNome, nomesProntos ? dealsTime : null)
 
   // Busca local (sem chamada ao banco): casa o nome EFETIVO exibido — já
   // casado com a base de contatos — e os últimos dígitos do telefone,
