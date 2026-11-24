@@ -24,7 +24,7 @@ import {
   useAlunosDoTime,
   type TagAlunoExibicao,
 } from '@/components/tagsEscopo'
-import type { Deal, Tag } from '@/types/crm'
+import type { Tag } from '@/types/crm'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
 import type { TagFiltro } from './ListaConversas'
 
@@ -35,8 +35,6 @@ const INTERVALO_POLLING_MS = 15000
  * Conversas `closed` ficam na aba "Arquivadas". `?telefone=` pré-seleciona a conversa.
  * Auto-refresh: polling leve (15s) + recarga quando a janela volta ao foco —
  * mensagens novas da família aparecem sem recarregar a página.
- * Os deals carregados para os nomes também alimentam o agrupamento por família
- * (mesmo deal/telefone = mesma família) e o badge do final do número.
  */
 export function Conversas() {
   const { team, user, role } = useAuth()
@@ -126,7 +124,6 @@ export function Conversas() {
 
   // Nomes completos do CRM: casamento conversa ↔ contato pelo telefone, em
   // tempo de leitura (nada é gravado). Vale para lista, janela e painel.
-  // O MESMO casamento (deal por telefone) alimenta o agrupamento real e o badge.
   // Tags automáticas + manuais (RD): recebem os deals JÁ carregados pelo
   // useNomesContatos — a coleção deals era lida completa DUAS vezes em paralelo
   // (876ms + 541ms no log de requests). null enquanto a carga do pai corre.

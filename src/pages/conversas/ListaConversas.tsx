@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react'
-import { ChevronDown, Loader2, MessageSquare, Tags, Users, X } from 'lucide-react'
+import { ChevronDown, Loader2, MessageSquare, Tags, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Switch } from '@/components/ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -21,12 +20,10 @@ import {
   temNaoLida,
 } from './conversasUtils'
 import { ToolbarConversas } from './ToolbarConversas'
-import { chaveContato } from './useNomesContatos'
 import { ChipTag } from './ChipTag'
 import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
 import type { TagAlunoExibicao } from '@/components/tagsEscopo'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
-import type { Deal } from '@/types/crm'
 import type { TeamMember } from '@/types/crm'
 
 /** Item do dropdown de filtro: nome, cor, selo de automática e contador. */
@@ -61,8 +58,6 @@ interface ListaConversasProps {
   onAtualizar: () => Promise<void> | void
   /** Id da conversa criada em "+ Nova Conversa", para abrir na janela. */
   onCriada: (id: string) => void
-  /** Deals do time — dão a relação telefone ↔ família para o agrupamento real. */
-  deals: Deal[]
   /** Tags de UMA conversa (automáticas + manuais), calculadas no pai. */
   tagsDe: (
     c: Pick<WhatsAppConversa, 'deal' | 'phone_number' | 'ad_id' | 'ctwa_clid'>,
@@ -77,87 +72,6 @@ interface ListaConversasProps {
   gruposAlunosDe: (c: WhatsAppConversa) => TagAlunoExibicao[]
   /** Carga de students terminou (false = spinner central, não por linha). */
   alunosProntos?: boolean
-}
-
-// ------------------- Agrupamento por família -------------------
-// Agrupamento REAL: duas conversas são da mesma família quando apontam para o
-// MESMO deal (campo `deal`) ou quando seus telefones casam com o mesmo deal da
-// base (contact_phone, últimos 8 dígitos — tolera +55, máscara e 8/9 dígitos).
-// Fallback: heurística anterior de sobrenome, para números sem deal casado.
-// Nada é gravado — casamento só de exibição.
-
-/** Última palavra do nome completo, com ≥2 letras — o "sobrenome" da família. */
-function sobrenomeDoNome(nome: string): string {
-  const partes = nome.trim().split(/\s+/)
-  if (partes.length < 2) return ''
-  const ult = partes[partes.length - 1]
-  return ult.length >= 2 ? ult.toLowerCase() : ''
-}
-
-interface GrupoFamilia {
-  /** Rótulo do grupo (ex.: "Silva"); vazio quando o item é solto. */
-  familia: string
-  /** true = grupo real por deal/telefone; false = grupo por sobrenome (fallback). */
-  real: boolean
-  conversas: WhatsAppConversa[]
-}
-
-function agruparPorFamilia(
-  lista: WhatsAppConversa[],
-  chaveDoDealPorTelefone: Map<string, string>,
-  nomeDoDeal: Map<string, string>,
-): GrupoFamilia[] {
-  // 1ª passada: chave de família de cada conversa. Real (deal) vence sempre;
-  // sem deal, chave provisória "sob:" que só vira grupo no fallback.
-  const chaveDe = (c: WhatsAppConversa): string => {
-    if (c.deal && nomeDoDeal.has(c.deal)) return 'deal:' + c.deal
-    const chaveTel = chaveContato(c.phone_number || '')
-    if (chaveTel && chaveDoDealPorTelefone.has(chaveTel))
-      return 'deal:' + chaveDoDealPorTelefone.get(chaveTel)!
-    const sob = sobrenomeDoNome(nomeDaConversa(c))
-    return sob ? 'sob:' + sob : ''
-  }
-
-  const contagem = new Map<string, WhatsAppConversa[]>()
-  for (const c of lista) {
-    const chave = chaveDe(c)
-    if (!chave) continue
-    const atual = contagem.get(chave)
-    if (atual) atual.push(c)
-    else contagem.set(chave, [c])
-  }
-
-  // 2ª passada: mantém a ordem de atividade — o grupo é emitido na posição da
-  // sua 1ª conversa; conversas em grupo de 1 ficam soltas.
-  const resultado: GrupoFamilia[] = []
-  const emitidos = new Set<string>()
-  for (const c of lista) {
-    const chave = chaveDe(c)
-    const grupo = chave ? contagem.get(chave) : undefined
-    if (grupo && grupo.length >= 2) {
-      if (!emitidos.has(chave)) {
-        emitidos.add(chave)
-        if (chave.startsWith('deal:')) {
-          const idDeal = chave.slice(5)
-          resultado.push({
-            familia: nomeDoDeal.get(idDeal) || nomeDaConversa(c),
-            real: true,
-            conversas: grupo,
-          })
-        } else {
-          resultado.push({ familia: chave.slice(4), real: false, conversas: grupo })
-        }
-      }
-    } else {
-      resultado.push({ familia: '', real: false, conversas: [c] })
-    }
-  }
-  return resultado
-}
-
-/** Capitaliza o sobrenome para o cabeçalho (silva → Silva). */
-function capitalizar(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
 // ------------------- Prévia da última mensagem (mídia) -------------------
@@ -178,8 +92,6 @@ function previaUltima(c: WhatsAppConversa): PreviaUltima {
   return { icone: null, texto: lm }
 }
 
-const CHAVE_TOGGLE = 'conversas_agrupar_familia'
-
 /** Coluna esquerda do inbox: toolbar (busca/atualizar/nova), abas, filtros e lista. */
 export function ListaConversas({
   visiveis,
@@ -199,7 +111,6 @@ export function ListaConversas({
   onBusca,
   onAtualizar,
   onCriada,
-  deals,
   tagsDe,
   tagsDisponiveis,
   filtroTags,
@@ -207,57 +118,19 @@ export function ListaConversas({
   gruposAlunosDe,
   alunosProntos = false,
 }: ListaConversasProps) {
-  const [agruparFamilia, setAgruparFamilia] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(CHAVE_TOGGLE) !== 'off'
-    } catch {
-      return true
-    }
-  })
-
-  const alternarAgrupamento = (v: boolean) => {
-    setAgruparFamilia(v)
-    try {
-      localStorage.setItem(CHAVE_TOGGLE, v ? 'on' : 'off')
-    } catch {
-      // localStorage indisponível: só o estado da sessão vale
-    }
-  }
-
-  // Mapas do agrupamento real: telefone (8 dígitos) → id do deal do MESMO
-  // telefone, e id do deal → nome da família. Vêm da base de deals.
-  const { chaveDoDealPorTelefone, nomeDoDeal } = useMemo(() => {
-    const chaveDoDealPorTelefone = new Map<string, string>()
-    const nomeDoDeal = new Map<string, string>()
-    for (const d of deals) {
-      if (d.id) nomeDoDeal.set(d.id, (d.contact_name || '').trim() || 'Família')
-      const chave = chaveContato(d.contact_phone || '')
-      if (chave && !chaveDoDealPorTelefone.has(chave)) chaveDoDealPorTelefone.set(chave, d.id)
-    }
-    return { chaveDoDealPorTelefone, nomeDoDeal }
-  }, [deals])
-
-  const grupos = useMemo(
-    () =>
-      agruparFamilia
-        ? agruparPorFamilia(visiveis, chaveDoDealPorTelefone, nomeDoDeal)
-        : [{ familia: '', real: false, conversas: visiveis }],
-    [agruparFamilia, visiveis, chaveDoDealPorTelefone, nomeDoDeal],
-  )
-
-  // Conversas que dividem família/telefone com outra na lista atual: recebem
-  // o badge com o final do número (lista e janela usam a mesma regra).
   const comBadge = useMemo(() => {
+    // Conversas que dividem o MESMO telefone com outra na lista atual recebem
+    // o badge com o final do número (lista e janela usam a mesma regra).
     const contagem = new Map<string, number>()
     for (const c of visiveis) {
-      const chave = chaveContato(c.phone_number || '')
+      const chave = (c.phone_number || '').replace(/\D/g, '').slice(-8)
       if (!chave) continue
       contagem.set(chave, (contagem.get(chave) || 0) + 1)
     }
     return new Set(
       visiveis
         .filter((c) => {
-          const chave = chaveContato(c.phone_number || '')
+          const chave = (c.phone_number || '').replace(/\D/g, '').slice(-8)
           return !!chave && (contagem.get(chave) || 0) >= 2
         })
         .map((c) => c.id),
@@ -282,7 +155,7 @@ export function ListaConversas({
     )
   }
 
-  const renderConversa = (c: WhatsAppConversa, indentada: boolean) => {
+  const renderConversa = (c: WhatsAppConversa) => {
     const naoLida = temNaoLida(c)
     const selecionada = c.id === selecionadaId
     const previa = previaUltima(c)
@@ -295,7 +168,6 @@ export function ListaConversas({
           onClick={() => onSelecionar(c.id)}
           className={cn(
             'w-full text-left px-4 py-3 border-b border-slate-100 transition-colors',
-            indentada && 'pl-7',
             selecionada ? 'bg-teal-50' : 'hover:bg-slate-50',
           )}
         >
@@ -493,14 +365,6 @@ export function ListaConversas({
         </Popover>
       </div>
 
-      {/* Toggle de agrupamento por família (padrão ligado, persistido). */}
-      <label className="flex cursor-pointer items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
-        <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-          <Users className="h-3.5 w-3.5 text-slate-400" /> Agrupar por família
-        </span>
-        <Switch checked={agruparFamilia} onCheckedChange={alternarAgrupamento} />
-      </label>
-
       <div className="flex-1 overflow-y-auto">
         {carregando ? (
           <div className="flex items-center justify-center gap-2 p-6 text-sm text-slate-500">
@@ -512,22 +376,7 @@ export function ListaConversas({
             {aba === 'abertas' ? 'Nenhuma conversa aberta.' : 'Nenhuma conversa arquivada.'}
           </div>
         ) : (
-          <ul>
-            {grupos.map((g, gi) => (
-              <React.Fragment key={g.familia ? `${g.familia}-${gi}` : `solto-${gi}`}>
-                {g.familia && (
-                  <li className="border-b border-slate-100 bg-slate-50/80 px-4 py-1.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                      {g.real
-                        ? `${g.familia} · ${g.conversas.length}`
-                        : `Família ${capitalizar(g.familia)} · ${g.conversas.length}`}
-                    </span>
-                  </li>
-                )}
-                {g.conversas.map((c) => renderConversa(c, !!g.familia))}
-              </React.Fragment>
-            ))}
-          </ul>
+          <ul>{visiveis.map((c) => renderConversa(c))}</ul>
         )}
       </div>
     </>
