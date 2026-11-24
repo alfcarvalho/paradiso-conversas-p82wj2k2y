@@ -285,11 +285,21 @@ async function carregarRegras(teamId: string): Promise<Partial<Record<ChaveRegra
 /** Ano letivo considerado "atual" para turma/turno (Fase 3B). */
 export const ANO_LETIVO_ATUAL = 2026
 
-export async function carregarFontesTags(teamId: string): Promise<FontesTags> {
+export async function carregarFontesTags(
+  teamId: string,
+  /**
+   * Deals JÁ carregados pelo chamador (ex. useNomesContatos em /conversas).
+   * Evita a segunda leitura COMPLETA de deals do time — era a maior parte do
+   * tempo de carregamento do inbox (dezenas de páginas de 500 em paralelo).
+   */
+  dealsPreCarregados?: Deal[],
+): Promise<FontesTags> {
   const filtroTeam = `team = "${teamId}"`
   const [tags, deals, students, enrollments, referrals, fundadoras, regras] = await Promise.all([
     carregarColecao<Tag>('tags', filtroTeam),
-    carregarColecao<Deal>('deals', filtroTeam),
+    dealsPreCarregados
+      ? Promise.resolve(dealsPreCarregados)
+      : carregarColecao<Deal>('deals', filtroTeam),
     // students: campos reais da coleção — deal (relação), nomes/telefones do
     // responsável, status, série (grade), letra da turma (class) e turno.
     carregarColecao<{
