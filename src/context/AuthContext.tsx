@@ -106,6 +106,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshAuth = useCallback(async () => {
     try {
+      // SESSÃO VÁLIDA = NADA VIRA NULO AQUI (run 4F). Este loop roda a cada
+      // mudança no authStore (login, refresh, volta de aba). Zerar team/
+      // membership/userTeams antes de recarregar deixava role = null por um
+      // render e TODAS as flags de área falsas — e o AreaGuard quicava a
+      // navegação de volta para /conversas. Por isso este refresh NÃO limpa
+      // estado no começo: cada setState abaixo só substitui quando a nova
+      // carga traz valor.
       if (!pb.authStore.isValid || !pb.authStore.record) {
         setUser(null)
         setTeam(null)
@@ -137,7 +144,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      setUserTeams(teamsList)
+      // Sticky: só substitui a lista se a nova carga veio com conteúdo. Uma
+      // resposta vazia passageira (rede instável, request cancelado pelo
+      // autoCancel do SDK) não pode apagar o time que já estava na tela.
+      if (teamsList.length > 0) setUserTeams(teamsList)
 
       // Time canônico primeiro: a membership[0] pode apontar para o time de
       // teste duplicado, e o papel real (admin/secretaria) vem do canônico.
@@ -166,13 +176,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setErroPapel('Seu vínculo com o time está sem papel definido.')
         }
       } else {
-        setMembership(null)
-        setTeam(null)
-        setErroPapel('Nenhum vínculo ativo com um time — peça acesso ao administrador.')
+        // Vínculos sumiram na revalidação (e nunca houve um válido antes):
+        // só então limpa. Com um time já resolvido em tela, mantém o último
+        // estado válido (run 4F) — a navegação não pode quicar por uma
+        // revalidação que voltou vazia.
+        setMembership((atual) => atual ?? null)
+        setTeam((atual) => atual ?? null)
+        if (!membership && !team) {
+          setErroPapel('Nenhum vínculo ativo com um time — peça acesso ao administrador.')
+        }
       }
 
       await refreshFollowupsCount()
     } catch (err) {
+      // Falha de rede na revalidação NÃO desloga nem zera o papel (run 4F):
+      // mantém o último estado válido em tela (sticky) e avisa. Zerar aqui
+      // derrubava todas as flags de área por um render e o AreaGuard quicava
+      // a navegação de volta para /conversas.
       console.error('Error refreshing auth:', err)
       setErroPapel('Não foi possível verificar seu papel na equipe. Recarregue a página.')
     } finally {
@@ -220,7 +240,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshAuth()
 
     const unsubscribe = pb.authStore.onChange(() => {
-      refreshAuth()
+      // run 4F: só revalida quando há SESSÃO. O logout usa authService.logout
+      // (que limpa o authStore e os estados acima); um evento de token
+      // expirado/clear não pode disparar revalidação que zere o papel no
+      // meio de uma navegação.
+      if (pb.authStore.isValid && pb.authStore.record) {
+        refreshAuth()
+      }
     })
 
     return () => {

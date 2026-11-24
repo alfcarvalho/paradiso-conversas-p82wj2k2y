@@ -1,3 +1,4 @@
+import React from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
@@ -46,9 +47,30 @@ import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
 import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
 
+/** Tela de carregamento da sessão — usada pelo ProtectedRoute e pelo AreaGuard
+ * enquanto o papel/permissões do AuthContext ainda não resolveram. */
+function TelaCarregandoSessao() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-900 text-white">
+      <div className="flex flex-col items-center gap-3">
+        <div className="w-8 h-8 rounded-full border-2 border-teal-500 border-t-transparent animate-spin" />
+        <span className="text-xs text-slate-400 font-medium tracking-wide">
+          Carregando ambiente escolar…
+        </span>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Guarda de área: além de esconder o item do menu, bloqueia o acesso digitando
  * a URL na mão. Sem isso, um Atendente que soubesse o endereço veria o CRM.
+ *
+ * ENQUANTO CARREGA, NÃO DECIDE NADA (run 4F): as flags de área nascem falsas
+ * no AuthContext e só sobem quando o papel resolve. Decidir nesse intervalo
+ * quicava o usuário de volta para /conversas no meio da navegação interna
+ * (a URL mudava e a tela voltava) — agora o guard mostra carregamento, igual
+ * ao ProtectedRoute.
  */
 function AreaGuard({
   children,
@@ -57,7 +79,8 @@ function AreaGuard({
   children: React.ReactNode
   area: 'conversas' | 'crm' | 'marketing' | 'direcao'
 }) {
-  const { canViewConversations, canViewCRM, canViewMarketing, canViewDirection } = useAuth()
+  const { loading, canViewConversations, canViewCRM, canViewMarketing, canViewDirection } =
+    useAuth()
 
   const permitido =
     area === 'conversas'
@@ -68,7 +91,19 @@ function AreaGuard({
           ? canViewMarketing
           : canViewDirection
 
+  if (loading) {
+    return <TelaCarregandoSessao />
+  }
+
   if (!permitido) {
+    // Diagnóstico (run 4F): quando negar de verdade, deixa o motivo no Console
+    // — área e as quatro flags no momento da decisão.
+    console.warn(`[AreaGuard] Área "${area}" negada.`, {
+      canViewConversations,
+      canViewCRM,
+      canViewMarketing,
+      canViewDirection,
+    })
     // Manda para a área que o perfil realmente usa
     if (canViewConversations) return <Navigate to="/conversas" replace />
     if (canViewCRM) return <Navigate to="/agenda-visitas" replace />
@@ -93,16 +128,7 @@ function ProtectedRoute({
   const { user, loading, team, userTeams } = useAuth()
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-900 text-white">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-teal-500 border-t-transparent animate-spin" />
-          <span className="text-xs text-slate-400 font-medium tracking-wide">
-            Carregando ambiente escolar…
-          </span>
-        </div>
-      </div>
-    )
+    return <TelaCarregandoSessao />
   }
 
   if (!user) {
