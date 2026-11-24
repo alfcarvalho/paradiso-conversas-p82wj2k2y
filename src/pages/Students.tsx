@@ -23,7 +23,7 @@ import { studentService, schoolStructureService } from '@/services/crm'
 import pb from '@/lib/pocketbase/client'
 import { chaveTelefone, ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
-import { normalizarTexto } from '@/lib/texto'
+import { normalizarTexto, compararNome } from '@/lib/texto'
 import {
   type Student,
   type SchoolGrade,
@@ -34,7 +34,7 @@ import {
   validateStudentGradeDob,
 } from '@/types/crm'
 import { GradePicker } from '@/components/GradePicker'
-import { TagsPessoa, carregarTagsDoTime } from '@/components/TagsPessoa'
+import { TagsPessoa, carregarTagsDoTime, escopoAplica } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import { idsPorEscopo } from '@/components/tagsEscopo'
 import { PainelRelacoesAluno } from '@/components/PainelRelacoesAluno'
@@ -101,6 +101,8 @@ export const Students: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [filterPlan, setFilterPlan] = useState<string>('all')
   const [filterOverride, setFilterOverride] = useState<string>('all') // 'all' | 'override' | 'standard'
+  // Filtro por tag (padrão /contatos): guarda o ID da tag do catálogo.
+  const [filterTag, setFilterTag] = useState<string>('all')
   // Run 7 — filtro pronto de matrícula 2027: 'all' | 'sem2027' |
   // 'rematriculado2027' | 'novo2027'.
   const [filterSituacao, setFilterSituacao] = useState<string>('all')
@@ -248,6 +250,15 @@ export const Students: React.FC = () => {
     return null
   }
 
+  // Filtro de tags (padrão /contatos e /conversas): Select alimentado pelo
+  // catálogo local do time, sem acento na comparação, SEM query nova —
+  // opera sobre students já carregados (carregamento progressivo da tela).
+  const tagsFiltro = useMemo<TagCatalogo[]>(() => {
+    return [...tagsDoTime]
+      .filter((t) => escopoAplica(t.scope, 'student'))
+      .sort((a, b) => compararNome(a.name, b.name))
+  }, [tagsDoTime])
+
   // Filtered List
   const filteredStudents = useMemo(() => {
     return students.filter((s) => {
@@ -264,6 +275,13 @@ export const Students: React.FC = () => {
         if (!matchesName && !matchesFather && !matchesMother && !matchesContato) {
           return false
         }
+      }
+
+      // Filtro de tags (id): aluno entra quando tem a tag selecionada no
+      // campo tags do registro (tagsOverride reflete edição feita na ficha).
+      if (filterTag !== 'all') {
+        const idsAtuais = tagsOverride[s.id] ?? (Array.isArray(s.tags) ? s.tags : [])
+        if (!idsAtuais.includes(filterTag)) return false
       }
 
       if (filterGrade !== 'all' && s.grade !== filterGrade) return false
@@ -291,6 +309,8 @@ export const Students: React.FC = () => {
   }, [
     students,
     searchQuery,
+    filterTag,
+    tagsOverride,
     filterGrade,
     filterShift,
     filterStatus,
@@ -640,7 +660,7 @@ export const Students: React.FC = () => {
 
       {/* Filters Bar */}
       <div className="p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-7 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-8 gap-3">
           {/* Search */}
           <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -720,6 +740,23 @@ export const Students: React.FC = () => {
                 <SelectItem value="sem2027">Sem matrícula 2027</SelectItem>
                 <SelectItem value="rematriculado2027">Rematrículados 2027</SelectItem>
                 <SelectItem value="novo2027">Novos 2027</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Filtro de tags (padrão /contatos): catálogo do time, escopo aluno */}
+          <div>
+            <Select value={filterTag} onValueChange={setFilterTag}>
+              <SelectTrigger className="h-9 text-xs bg-slate-50">
+                <SelectValue placeholder="Tags" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as Tags</SelectItem>
+                {tagsFiltro.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
