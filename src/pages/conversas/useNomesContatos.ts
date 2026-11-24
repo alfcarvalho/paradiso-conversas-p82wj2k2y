@@ -81,6 +81,14 @@ interface ContatoRegistro {
   tags?: unknown
 }
 
+/**
+ * Id do registro canônico do contato — chave de telefone → contacts.id.
+ * Alimenta a seção "Tags dos alunos" de /conversas (students.parents casam o
+ * ID do contato, não o telefone): resolvido na MESMA carga de contatos, sem
+ * request novo.
+ */
+export type MapaContatosPorChave = Map<string, string>
+
 /** Nome canônico válido (não genérico de lead/conversa automática). */
 function nomeUtil(nome: string): string {
   const n = (nome || '').trim()
@@ -110,6 +118,10 @@ export function useNomesContatos(teamId?: string): {
    * mapa que /conversas usa para exibir as tags da PESSOA (mesmo conjunto
    * que /contatos mostra na ficha). */
   tagsPorChave: Map<string, string[]>
+  /** Chave de telefone → contacts.id (registro canônico): a seção "Tags dos
+   * alunos" de /conversas casa students.parents com ESTE id — mesma carga,
+   * nenhum request novo. */
+  contatoIdPorChave: MapaContatosPorChave
   pronto: boolean
   /** Refaz a leitura de contatos+deals (após edição de tags no inbox). */
   recarregar: () => void
@@ -117,6 +129,7 @@ export function useNomesContatos(teamId?: string): {
   const [nomes, setNomes] = useState<Map<string, string>>(new Map())
   const [deals, setDeals] = useState<Deal[]>([])
   const [tagsPorChave, setTagsPorChave] = useState<Map<string, string[]>>(new Map())
+  const [contatoIdPorChave, setContatoIdPorChave] = useState<MapaContatosPorChave>(new Map())
   const [pronto, setPronto] = useState(false)
   /** Mudar esta chave refaz a carga (recarregar expõe o gatilho). */
   const [recarga, setRecarga] = useState(0)
@@ -127,6 +140,7 @@ export function useNomesContatos(teamId?: string): {
       setNomes(new Map())
       setDeals([])
       setTagsPorChave(new Map())
+      setContatoIdPorChave(new Map())
       setPronto(true)
       return
     }
@@ -152,6 +166,7 @@ export function useNomesContatos(teamId?: string): {
       .then((itens) => {
         const mapa = new Map<string, string>()
         const mapaTags = new Map<string, string[]>()
+        const mapaIds = new Map<string, string>()
         let telefonesLidos = 0
         for (const c of itens) {
           const nome = nomeUtil(c.canonical_name || '')
@@ -164,6 +179,7 @@ export function useNomesContatos(teamId?: string): {
             if (nome && !mapa.has(chave)) mapa.set(chave, nome)
             // Mesma regra do nomes: 1ª vitória — contato canônico do telefone.
             if (!mapaTags.has(chave)) mapaTags.set(chave, tags)
+            if (!mapaIds.has(chave)) mapaIds.set(chave, c.id)
           }
         }
         // Guarda de sanidade: Map vazio COM registros na base nunca é normal —
@@ -175,11 +191,15 @@ export function useNomesContatos(teamId?: string): {
             itens.slice(0, 3).map((c) => ({ id: c.id, phones: c.phones })),
           )
         }
-        return { nomes: mapa, tags: mapaTags }
+        return { nomes: mapa, tags: mapaTags, ids: mapaIds }
       })
       .catch((erro) => {
         console.warn('[useNomesContatos] falha ao carregar contacts:', erro)
-        return { nomes: new Map<string, string>(), tags: new Map<string, string[]>() }
+        return {
+          nomes: new Map<string, string>(),
+          tags: new Map<string, string[]>(),
+          ids: new Map<string, string>(),
+        }
       })
 
     Promise.all([promessaDeals, promessaContatos]).then(([listaDeals, mapas]) => {
@@ -187,6 +207,7 @@ export function useNomesContatos(teamId?: string): {
       setDeals(listaDeals)
       setNomes(mapas.nomes)
       setTagsPorChave(mapas.tags)
+      setContatoIdPorChave(mapas.ids)
       setPronto(true)
     })
 
@@ -198,7 +219,7 @@ export function useNomesContatos(teamId?: string): {
   /** Refaz a carga de contatos+deals (gravações de tags do inbox chamam isto). */
   const recarregar = useCallback(() => setRecarga((v) => v + 1), [])
 
-  return { nomes, deals, tagsPorChave, pronto, recarregar }
+  return { nomes, deals, tagsPorChave, contatoIdPorChave, pronto, recarregar }
 }
 
 /**

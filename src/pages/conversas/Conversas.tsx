@@ -13,11 +13,17 @@ import {
   nomeDaConversa,
   ordenarPorAtividade,
 } from './conversasUtils'
+import { chaveTelefone as chaveTelefoneLib, ultimos8 } from '@/lib/telefone'
 import { normalizarTexto } from '@/lib/texto'
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
 import { enriquecerComContatos, useNomesContatos } from './useNomesContatos'
 import { useTagsConversas } from './useTagsConversas'
+import {
+  gruposTagsDosFilhos,
+  useAlunosDoTime,
+  type TagAlunoExibicao,
+} from '@/components/tagsEscopo'
 import type { Deal, Tag } from '@/types/crm'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
 import type { TagFiltro } from './ListaConversas'
@@ -129,6 +135,7 @@ export function Conversas() {
     deals: dealsTime,
     pronto: nomesProntos,
     tagsPorChave,
+    contatoIdPorChave,
     recarregar: recarregarNomes,
   } = useNomesContatos(teamId)
   const conversasComNome = useMemo(
@@ -149,6 +156,37 @@ export function Conversas() {
     recarregarContatos: recarregarNomes,
     podeEditar: role === 'admin',
   })
+
+  // Carga ÚNICA de students por tela (mesmo cache do espelho da ficha —
+  // tagsEscopo.alunosDoTime, 60s de TTL): alimenta a seção "Tags dos alunos"
+  // da lista E do cabeçalho. NUNCA query por linha — o vínculo contato↔filho
+  // é casado em memória (students.parents = contacts.id).
+  const { alunos: alunosEspelho, pronto: alunosProntos } = useAlunosDoTime(teamId)
+
+  // Chave de telefone → grupos "Tags dos alunos" do contato da conversa:
+  // calculado UMA vez para todas as conversas (em memória sobre as duas
+  // cargas únicas — contacts e students), consumido sincronicamente por
+  // lista e cabeçalho. Contato sem filho com tag → lista vazia (sem seção).
+  const gruposAlunosPorChave = useMemo(() => {
+    const mapa = new Map<string, TagAlunoExibicao[]>()
+    if (!alunosProntos || catalogoTags.length === 0) return mapa
+    // Índice por contato: students cujos `parents` incluem o contato.
+    for (const [chave, contatoId] of contatoIdPorChave) {
+      mapa.set(chave, gruposTagsDosFilhos([contatoId], alunosEspelho, catalogoTags))
+    }
+    return mapa
+  }, [alunosProntos, alunosEspelho, catalogoTags, contatoIdPorChave])
+
+  /** Grupos prontos da conversa (chave de telefone) — p/ lista e cabeçalho. */
+  const gruposAlunosDe = useCallback(
+    (c: Pick<WhatsAppConversa, 'phone_number'>): TagAlunoExibicao[] => {
+      const chave = chaveTelefoneLib(c.phone_number || '')
+      if (!chave) return []
+      return gruposAlunosPorChave.get(chave) ?? gruposAlunosPorChave.get(ultimos8(chave)) ?? []
+    },
+    [gruposAlunosPorChave],
+  )
+
   // `tagsDe` sincrônico sobre as conversas já enriquecidas — MESMO conjunto
   // gravado em contacts.tags (o que /contatos mostra na ficha).
   const tagsDe = useCallback(
@@ -288,6 +326,8 @@ export function Conversas() {
             tagsDisponiveis={tagsDisponiveis}
             filtroTags={filtroTags}
             onFiltroTags={setFiltroTags}
+            gruposAlunosDe={gruposAlunosDe}
+            alunosProntos={alunosProntos}
           />
         </div>
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
@@ -311,6 +351,8 @@ export function Conversas() {
             tagsDoTime={catalogoTags as unknown as Tag[]}
             onTagsAlteradas={recarregarTags}
             podeEditarTags={role === 'admin'}
+            gruposAlunosDe={gruposAlunosDe}
+            alunosProntos={alunosProntos}
             // Renomear no painel grava em contacts: nomes são relidos aqui.
             onNomeAlterado={aoAtualizar}
           />

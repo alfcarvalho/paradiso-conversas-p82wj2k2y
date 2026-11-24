@@ -20,6 +20,8 @@ import { useAuth } from '@/context/AuthContext'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import { dedupTagsPorNome, useTagsPessoaConversa } from './useTagsPessoaConversa'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
+import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
+import type { TagAlunoExibicao } from '@/components/tagsEscopo'
 import { BolhaMidia } from './BolhaMidia'
 import { ChipsCabecalho } from './ChipsCabecalho'
 import { ComposerEnvio } from './ComposerEnvio'
@@ -66,6 +68,11 @@ interface JanelaConversaProps {
   podeEditarTags?: boolean
   /** Chamado após renomear o contato (grava em contacts): recarrega os nomes. */
   onNomeAlterado?: () => Promise<void> | void
+  /** Grupos "Tags dos alunos" por conversa, prontos do pai (carga única de
+   * students) — modo controlado, zero query por conversa. */
+  gruposAlunosDe?: (c: WhatsAppConversa) => TagAlunoExibicao[]
+  /** Carga de students terminou (false = a seção não aparece). */
+  alunosProntos?: boolean
 }
 
 export function JanelaConversa({
@@ -83,6 +90,8 @@ export function JanelaConversa({
   onTagsAlteradas,
   podeEditarTags = false,
   onNomeAlterado,
+  gruposAlunosDe,
+  alunosProntos = false,
 }: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
   const [transferirAberto, setTransferirAberto] = useState(false)
@@ -276,6 +285,16 @@ export function JanelaConversa({
           criar={tagsPessoa.criar}
           ocupado={tagsPessoa.ocupado}
         />
+        {/* Paridade ficha ↔ conversa: MESMA seção "Tags dos alunos" da ficha,
+            modo controlado (grupos prontos do pai — zero query por conversa).
+            Sem filhos com tag, o componente não renderiza nada. */}
+        {conversa && alunosProntos && gruposAlunosDe && (
+          <TagsAlunosSecao
+            gruposProntos={gruposAlunosDe(conversa)}
+            variante="conversa"
+            className="mt-1.5"
+          />
+        )}
       </div>
 
       {painelAberto && (

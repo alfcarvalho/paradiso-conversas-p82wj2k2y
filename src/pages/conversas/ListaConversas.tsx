@@ -23,6 +23,8 @@ import {
 import { ToolbarConversas } from './ToolbarConversas'
 import { chaveContato } from './useNomesContatos'
 import { ChipTag } from './ChipTag'
+import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
+import type { TagAlunoExibicao } from '@/components/tagsEscopo'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
 import type { Deal } from '@/types/crm'
 import type { TeamMember } from '@/types/crm'
@@ -70,6 +72,11 @@ interface ListaConversasProps {
   /** Tags selecionadas no filtro (multi-seleção, OR) — vazio = sem filtro. */
   filtroTags: string[]
   onFiltroTags: (tags: string[]) => void
+  /** Grupos "Tags dos alunos" por conversa, prontos do pai (carga única de
+   * students) — o componente da seção NÃO faz query em modo controlado. */
+  gruposAlunosDe: (c: WhatsAppConversa) => TagAlunoExibicao[]
+  /** Carga de students terminou (false = spinner central, não por linha). */
+  alunosProntos?: boolean
 }
 
 // ------------------- Agrupamento por família -------------------
@@ -197,6 +204,8 @@ export function ListaConversas({
   tagsDisponiveis,
   filtroTags,
   onFiltroTags,
+  gruposAlunosDe,
+  alunosProntos = false,
 }: ListaConversasProps) {
   const [agruparFamilia, setAgruparFamilia] = useState<boolean>(() => {
     try {
@@ -347,6 +356,12 @@ export function ListaConversas({
               <span className="text-[10px] text-slate-400">+{tags.length - 3}</span>
             )}
           </div>
+          {/* Paridade ficha ↔ conversa: MESMA seção "Tags dos alunos" da ficha,
+              modo controlado (grupos prontos do pai — zero query por linha).
+              Sem filhos com tag o componente não renderiza nada. */}
+          {alunosProntos && gruposAlunosDe(c).length > 0 && (
+            <TagsAlunosSecao gruposProntos={gruposAlunosDe(c)} variante="linha" className="mt-1" />
+          )}
         </button>
       </li>
     )
