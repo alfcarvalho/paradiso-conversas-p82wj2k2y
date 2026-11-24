@@ -136,6 +136,13 @@ export const Layout: React.FC = () => {
         return
       }
 
+      // Se o clique foi num link do painel flutuante, deixa a navegação
+      // do link acontecer: fechar o painel aqui desmonta o <a> antes do
+      // clique navegar e o usuário fica preso na tela atual (24/11).
+      if (target.closest('a')) {
+        return
+      }
+
       // Se o clique foi no próprio botão que abre esse grupo, o handler do botão cuidará de alternar
       const activeBtn = groupButtonRefs.current[openGroupId]
       if (activeBtn?.contains(target)) {
@@ -703,7 +710,12 @@ export const Layout: React.FC = () => {
                         <NavLink
                           key={`mob-direct-${item.to}`}
                           to={item.to}
-                          onClick={() => setMobileMenuOpen(false)}
+                          onClick={(e) => {
+                            e.preventDefault()
+                            const destino = item.to
+                            setMobileMenuOpen(false)
+                            navigate(destino)
+                          }}
                           className={`flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-colors ${
                             active
                               ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
@@ -748,7 +760,12 @@ export const Layout: React.FC = () => {
                           <NavLink
                             key={`mob-${item.to}-${group.id}`}
                             to={item.to}
-                            onClick={() => setMobileMenuOpen(false)}
+                            onClick={(e) => {
+                              e.preventDefault()
+                              const destino = item.to
+                              setMobileMenuOpen(false)
+                              navigate(destino)
+                            }}
                             className={`flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors ${
                               active
                                 ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
@@ -952,7 +969,12 @@ export const Layout: React.FC = () => {
                       <NavLink
                         key={item.to}
                         to={item.to}
-                        onClick={() => setOpenGroupId(null)}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          const destino = item.to
+                          setOpenGroupId(null)
+                          navigate(destino)
+                        }}
                         className={`group/item flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-all duration-150 ${
                           isItemActive
                             ? 'bg-teal-500/20 text-teal-200 font-bold border border-teal-500/40 shadow-inner'

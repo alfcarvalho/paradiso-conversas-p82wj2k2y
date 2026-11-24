@@ -184,11 +184,14 @@ export function App() {
                   </AreaGuard>
                 }
               />
-              {/* Revisão/merge de duplicatas da base canônica — só direção. */}
+              {/* Revisão/merge de duplicatas da base canônica — área de
+                  conversas, alinhada ao item do menu (visível com
+                  canViewConversations). A permissão de EXCLUIR contato segue
+                  garantida nas regras das coleções e no botão da tela. */}
               <Route
                 path="/contatos/revisao"
                 element={
-                  <AreaGuard area="direcao">
+                  <AreaGuard area="conversas">
                     <ContatosRevisao />
                   </AreaGuard>
                 }
