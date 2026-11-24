@@ -552,7 +552,7 @@ export const Contacts: React.FC = () => {
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
               placeholder="Buscar por nome, criança, e-mail ou telefone..."
-              className="pl-8.5 h-8.5 text-xs bg-white border-[#E5E9F0] rounded-lg focus-visible:ring-1 focus-visible:ring-teal-500 placeholder:text-slate-400"
+              className="pl-9 h-9 text-xs bg-white border-[#E5E9F0] rounded-lg focus-visible:ring-1 focus-visible:ring-teal-500 placeholder:text-slate-400"
             />
           </div>
 

@@ -555,10 +555,6 @@ export const Students: React.FC = () => {
               {students.length} alunos
             </span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Ficha escolar 360°, controle de turnos (matutino/vespertino), turmas, exceções por laudo
-            e rematrícula
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

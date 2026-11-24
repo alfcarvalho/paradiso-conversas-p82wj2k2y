@@ -281,9 +281,6 @@ export const Wallets: React.FC = () => {
             <Wallet className="w-5 h-5 text-teal-600" />
             <span>Carteiras</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Carteira de clientes — agrupa contatos por responsável, com expediente e fila de espera
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

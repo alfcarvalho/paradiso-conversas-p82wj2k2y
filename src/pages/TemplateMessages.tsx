@@ -334,9 +334,6 @@ export const Templates: React.FC = () => {
             <MessageSquareText className="w-5 h-5 text-emerald-600" />
             <span>Mensagens Template</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Templates aprovados na Meta — {aprovados} de {templates.length} prontos para disparo
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button

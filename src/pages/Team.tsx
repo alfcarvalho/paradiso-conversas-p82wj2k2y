@@ -272,9 +272,6 @@ export const Team: React.FC = () => {
               {members.length} membros
             </span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Cada funcionária vê só a área que usa: Conversas, CRM e Funil, Marketing ou Direção
-          </p>
         </div>
 
         {isAdmin && (

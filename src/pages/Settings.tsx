@@ -678,10 +678,6 @@ export const Settings: React.FC = () => {
           <SettingsIcon className="w-5 h-5 text-teal-600" />
           <span>Configurações da Escola & Estrutura Pedagógica</span>
         </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Identidade visual (Módulo 6), Séries e Turmas com progressão de vagas (Módulo 10) e funil
-          de captação
-        </p>
       </div>
 
       {/* Atalhos de admin: Agente de WhatsApp e Regras de tags */}

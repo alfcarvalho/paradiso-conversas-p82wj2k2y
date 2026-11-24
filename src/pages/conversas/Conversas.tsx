@@ -124,12 +124,10 @@ export function Conversas() {
 
   // Nomes completos do CRM: casamento conversa ↔ contato pelo telefone, em
   // tempo de leitura (nada é gravado). Vale para lista, janela e painel.
-  // Tags automáticas + manuais (RD): recebem os deals JÁ carregados pelo
-  // useNomesContatos — a coleção deals era lida completa DUAS vezes em paralelo
-  // (876ms + 541ms no log de requests). null enquanto a carga do pai corre.
+  // Tags automáticas + manuais (RD): carregadas pelo useNomesContatos —
+  // null enquanto a carga do pai corre.
   const {
     nomes: nomesContatos,
-    deals: dealsTime,
     pronto: nomesProntos,
     tagsPorChave,
     contatoIdPorChave,
@@ -318,7 +316,6 @@ export function Conversas() {
             onBusca={setBusca}
             onAtualizar={aoAtualizar}
             onCriada={aoCriarConversa}
-            deals={dealsTime}
             tagsDe={tagsDe}
             tagsDisponiveis={tagsDisponiveis}
             filtroTags={filtroTags}

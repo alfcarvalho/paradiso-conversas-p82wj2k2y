@@ -256,9 +256,6 @@ export const TagsPage: React.FC = () => {
             <Tags className="w-5 h-5 text-violet-500" />
             <span>Etiquetas dos Contatos</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Classifique contatos por turma, plano, carteira e situação — igual ao RD Conversas
-          </p>
         </div>
 
         <Button
