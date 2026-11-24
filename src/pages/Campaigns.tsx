@@ -277,9 +277,6 @@ export const Campaigns: React.FC = () => {
             <Send className="w-5 h-5 text-violet-600" />
             <span>Campanhas de WhatsApp</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Dispare uma mensagem template para uma segmentação de contatos
-          </p>
         </div>
         <Button
           onClick={abrirNova}

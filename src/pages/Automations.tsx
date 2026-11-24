@@ -323,19 +323,6 @@ export const Automations: React.FC = () => {
               <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
                 Automação de conversas
               </h1>
-              <p className="text-xs text-slate-500 mt-1">
-                Com a automação de conversas, crie respostas automáticas para atender 24h por dia.{' '}
-                <a
-                  href="#regras"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setActiveTab('skills')
-                  }}
-                  className="text-teal-600 hover:text-teal-700 font-medium underline"
-                >
-                  Saiba Mais
-                </a>
-              </p>
             </div>
           )}
         </div>

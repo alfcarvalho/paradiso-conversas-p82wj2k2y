@@ -337,9 +337,6 @@ export const Reports: React.FC = () => {
             <BarChart3 className="w-5 h-5 text-teal-600" />
             <span>Relatórios de Captação & Visitas</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Análise aprofundada de campanhas por série, visitas realizadas e conversão escolar
-          </p>
         </div>
 
         {/* Global Filters */}

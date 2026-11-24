@@ -277,9 +277,6 @@ export const Segments: React.FC = () => {
             <Filter className="w-5 h-5 text-cyan-600" />
             <span>Segmentações</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Agrupe contatos por etiqueta, carteira, período e região para disparar campanhas
-          </p>
         </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />

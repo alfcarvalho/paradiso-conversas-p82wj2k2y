@@ -583,9 +583,6 @@ export const Loyalty: React.FC = () => {
             <Heart className="w-5 h-5 text-teal-600" />
             <span>Pilar 3: Relacionamento & Fidelização</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Visão 360° da família, programa de indicações, pesquisa de satisfação e ocorrências
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

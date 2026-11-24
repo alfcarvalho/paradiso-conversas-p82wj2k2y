@@ -766,10 +766,6 @@ export const Importation: React.FC = () => {
             <Upload className="w-5 h-5 text-teal-600" />
             <span>Módulo 8 — Importação de Alunos & Base Escolar</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Importe dados legados da escola via planilha Excel (.xlsx, .xls) ou CSV com validação de
-            consistência e alocação automática
-          </p>
         </div>
 
         <Button

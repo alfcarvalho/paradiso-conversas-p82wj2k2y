@@ -383,9 +383,6 @@ export const Rematricula: React.FC = () => {
             <FileCheck2 className="w-5 h-5 text-teal-600" />
             <span>Rematrícula & Dashboard de Vagas (Módulo 10)</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Gestão de vagas em tempo real, progressão automática de séries e controle de retenção
-          </p>
         </div>
 
         {canEditEnrollments && (

@@ -437,9 +437,6 @@ export const Marketing: React.FC = () => {
             <Megaphone className="w-5 h-5 text-pink-600" />
             <span>Marketing</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Tudo que atrai e converte famílias: redes, anúncios, páginas, e-mails e automações
-          </p>
         </div>
         <Button
           onClick={abrirNovo}

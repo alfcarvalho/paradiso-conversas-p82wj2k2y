@@ -336,9 +336,6 @@ export const Birthdays: React.FC = () => {
             <Cake className="w-5 h-5 text-pink-500" />
             <span>Central de Aniversários</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Calendário e gestão de aniversários dos alunos e membros da comunidade escolar
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

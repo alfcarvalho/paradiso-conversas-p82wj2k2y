@@ -499,10 +499,6 @@ export const FoundingFamilies: React.FC = () => {
             <Crown className="w-5 h-5 text-amber-500" />
             <span>Famílias Fundadoras</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Gestão das famílias pioneiras da instituição com tiers de benefício e descontos
-            contratuais
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
