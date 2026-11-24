@@ -18,7 +18,9 @@ import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
 import { enriquecerComContatos, useNomesContatos } from './useNomesContatos'
 import { useTagsConversas } from './useTagsConversas'
-import type { Deal } from '@/types/crm'
+import type { Deal, Tag } from '@/types/crm'
+import type { TagCompleta } from '@/services/tagsAutomaticas'
+import type { TagFiltro } from './ListaConversas'
 
 const INTERVALO_POLLING_MS = 15000
 
@@ -122,21 +124,60 @@ export function Conversas() {
   // Tags automáticas + manuais (RD): recebem os deals JÁ carregados pelo
   // useNomesContatos — a coleção deals era lida completa DUAS vezes em paralelo
   // (876ms + 541ms no log de requests). null enquanto a carga do pai corre.
-  const { nomes: nomesContatos, deals: dealsTime, pronto: nomesProntos } = useNomesContatos(teamId)
+  const {
+    nomes: nomesContatos,
+    deals: dealsTime,
+    pronto: nomesProntos,
+    tagsPorChave,
+    recarregar: recarregarNomes,
+  } = useNomesContatos(teamId)
   const conversasComNome = useMemo(
     () => enriquecerComContatos(conversas, nomesContatos),
     [conversas, nomesContatos],
   )
 
-  // Tags automáticas + manuais (RD) de cada conversa, recalculadas a cada
-  // carregamento do inbox. `tagsDe` é sincrônico (fontes em memória).
+  // Tags do CONTATO da conversa (FONTE CANÔNICA contacts.tags — Run 9): o
+  // useNomesContatos já carregou contacts e devolve tagsPorChave; o hook de
+  // tags só resolve os ids no catálogo do time. Nada de deals/students aqui.
   const {
-    fontes: fontesTags,
-    tagsDe,
-    tagsDisponiveis,
-    indice: indiceTags,
+    catalogo: catalogoTags,
+    tagsDaConversa,
     recarregar: recarregarTags,
-  } = useTagsConversas(teamId || '', conversasComNome, nomesProntos ? dealsTime : null)
+  } = useTagsConversas({
+    teamId,
+    tagsPorChave,
+    recarregarContatos: recarregarNomes,
+    podeEditar: role === 'admin',
+  })
+  // `tagsDe` sincrônico sobre as conversas já enriquecidas — MESMO conjunto
+  // gravado em contacts.tags (o que /contatos mostra na ficha).
+  const tagsDe = useCallback(
+    (c: Pick<WhatsAppConversa, 'phone_number'>) =>
+      tagsDaConversa(c).map(
+        (t): TagCompleta => ({
+          nome: t.name,
+          cor: t.color || '#64748B',
+          automatica: false,
+        }),
+      ),
+    [tagsDaConversa],
+  )
+  // Filtro por tag: catálogo do time com contagem de conversas que o têm.
+  const tagsDisponiveis = useMemo<TagFiltro[]>(() => {
+    if (catalogoTags.length === 0) return []
+    const contagem = new Map<string, number>()
+    for (const c of conversasComNome) {
+      for (const t of tagsDaConversa(c)) {
+        contagem.set(t.name, (contagem.get(t.name) || 0) + 1)
+      }
+    }
+    return catalogoTags.map((t) => ({
+      nome: t.name,
+      cor: t.color || '#64748B',
+      automatica: false,
+      total: contagem.get(t.name) || 0,
+    }))
+  }, [catalogoTags, conversasComNome, tagsDaConversa])
 
   // Busca local (sem chamada ao banco): casa o nome EFETIVO exibido — já
   // casado com a base de contatos — e os últimos dígitos do telefone,
@@ -263,11 +304,11 @@ export function Conversas() {
             tagsDe={tagsDe}
             onAtualizado={carregar}
             onEnviado={carregar}
-            // Registro reais da coleção tags (com id/name/team) — é deles que
-            // o popover e o "×" precisam para gravar em deals.tags. A lista
-            // tagsDisponiveis (com contadores) fica só para o FILTRO.
-            tagsDoTime={fontesTags.tags}
-            indiceTags={indiceTags}
+            // Registros reais da coleção tags (com id/name/color) — é deles que
+            // o popover e o "×" precisam para gravar em contacts.tags (fonte
+            // canônica). A lista tagsDisponiveis (com contadores) fica só
+            // para o FILTRO da lista.
+            tagsDoTime={catalogoTags as unknown as Tag[]}
             onTagsAlteradas={recarregarTags}
             podeEditarTags={role === 'admin'}
             // Renomear no painel grava em contacts: nomes são relidos aqui.

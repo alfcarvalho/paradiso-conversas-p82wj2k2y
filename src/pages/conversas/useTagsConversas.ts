@@ -18,7 +18,7 @@ import pb from '@/lib/pocketbase/client'
 import { carregarTagsDoTime } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
 import type { WhatsAppConversa } from './conversasUtils'
-import { chaveContato, ultimos8 } from '@/lib/telefone'
+import { chaveTelefone, ultimos8 } from '@/lib/telefone'
 
 interface Props {
   teamId?: string
@@ -65,7 +65,7 @@ export function useTagsConversas({
   /** Ids de tag + id do contato canônico do telefone da conversa. */
   const idsDoContato = useCallback(
     (telefone: string): { contatoId: string | null; ids: string[] } => {
-      const chave = chaveContato(telefone || '')
+      const chave = chaveTelefone(telefone || '')
       if (!chave) return { contatoId: null, ids: [] }
       const ids = tagsPorChave.get(chave) ?? tagsPorChave.get(ultimos8(chave)) ?? []
       return { contatoId: null, ids }
@@ -87,7 +87,7 @@ export function useTagsConversas({
    * carregar o registro fresco antes de gravar — tagsPessoaWrite). */
   const contatoDoTelefone = useCallback(
     async (telefone: string): Promise<{ id: string; tags: string[] } | null> => {
-      const chave = chaveContato(telefone || '')
+      const chave = chaveTelefone(telefone || '')
       if (!chave || !teamId) return null
       const registros = await pb.collection('contacts').getFullList<{
         id: string
@@ -99,7 +99,7 @@ export function useTagsConversas({
       })
       const achou = registros.find((c) => {
         const phones = Array.isArray(c.phones) ? (c.phones as unknown[]).map(String) : []
-        return phones.some((tel) => chaveContato(tel) === chave)
+        return phones.some((tel) => chaveTelefone(tel) === chave)
       })
       return achou
         ? {

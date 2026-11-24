@@ -13,7 +13,7 @@
 // que dá o agrupamento REAL por família (mesmo deal/telefone) e o badge do
 // final do número — sem segundo fetch.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 // client.ts exporta o PocketBase como DEFAULT (padrão dos serviços do projeto).
 import pb from '@/lib/pocketbase/client'
 import { dealService } from '@/services/crm'
@@ -194,6 +194,9 @@ export function useNomesContatos(teamId?: string): {
       ativo = false
     }
   }, [teamId, recarga])
+
+  /** Refaz a carga de contatos+deals (gravações de tags do inbox chamam isto). */
+  const recarregar = useCallback(() => setRecarga((v) => v + 1), [])
 
   return { nomes, deals, tagsPorChave, pronto, recarregar }
 }

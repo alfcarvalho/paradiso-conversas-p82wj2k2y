@@ -19,7 +19,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import { dedupTagsPorNome, useTagsPessoaConversa } from './useTagsPessoaConversa'
-import type { IndiceTags, TagCompleta } from '@/services/tagsAutomaticas'
+import type { TagCompleta } from '@/services/tagsAutomaticas'
 import { BolhaMidia } from './BolhaMidia'
 import { ChipsCabecalho } from './ChipsCabecalho'
 import { ComposerEnvio } from './ComposerEnvio'
@@ -60,8 +60,6 @@ interface JanelaConversaProps {
   onEnviado: () => Promise<void> | void
   /** Catálogo de tags do time (coleção tags) — alimenta o popover de gestão. */
   tagsDoTime?: Tag[]
-  /** Índice de casamento das tags (fontes em memória) — resolve o deal da conversa. */
-  indiceTags?: IndiceTags
   /** Recarrega as fontes de tags (chamado após criar/adicionar/remover tag). */
   onTagsAlteradas?: () => Promise<void> | void
   /** Tags são admin-only (Regra do projeto). */
@@ -82,7 +80,6 @@ export function JanelaConversa({
   onAtualizado,
   onEnviado,
   tagsDoTime = [],
-  indiceTags,
   onTagsAlteradas,
   podeEditarTags = false,
   onNomeAlterado,
