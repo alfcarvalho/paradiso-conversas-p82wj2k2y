@@ -1,12 +1,5 @@
-// TEMPORÁRIO — cron de diagnóstico: grava 1 registro em diag_carga_tmp a cada 2 min.
-// Isola se o mecanismo de cron grava ou não. Remover no fim da tarefa.
-cronAdd('recarga_ping_tmp', '*/2 * * * *', () => {
-  const coll = $app.findCollectionByNameOrId('diag_carga_tmp')
-  const rec = new Record(coll)
-  rec.set('fase', 'ping')
-  rec.set('http_status', 0)
-  rec.set('ok', true)
-  rec.set('erro', '')
-  rec.set('payload', 'ping ' + new Date().toISOString())
-  $app.save(rec)
-})
+// CRON NEUTRALIZADO — job removido em 24/11/2026, ver docs/REGRAS.md.
+//
+// O cron 'recarga_ping_tmp' gravava 1 registro em diag_carga_tmp a cada 2 min,
+// só para isolar o mecanismo de cron do diagnóstico de recarga (~1.440
+// execuções/dia de nada). O registro foi removido; nada deste arquivo roda.
