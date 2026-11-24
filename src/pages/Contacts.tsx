@@ -14,15 +14,11 @@ import {
   AlertCircle,
   UserRound,
   Info,
+  ChevronDown,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import {
-  dealService,
-  whatsappOfficialService,
-  whatsappService,
-  walletsService,
-} from '@/services/crm'
+import { dealService, whatsappOfficialService, whatsappService } from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -71,7 +67,18 @@ import type { Deal, WhatsAppConversation } from '@/types/crm'
  * tela de Conversas só mostrava quem já tinha escrito. Aqui o contato é a
  * unidade: dá para buscar qualquer uma das ~2.500 pessoas, ver a situação dela
  * e iniciar uma conversa — com ou sem histórico anterior.
+ *
+ * PERFORMANCE (Run 8B): a carga é completa mas ENXUTA — deals sem `expand` e
+ * só com os campos que a lista usa (getDealsListaContatos); a chamada inútil a
+ * wallets foi removida. A EXIBIÇÃO é progressiva: primeiras LIMITE_INICIAL
+ * linhas + botão "Carregar mais"; busca, filtros e ordenação rodam sobre o
+ * conjunto completo já em memória (nenhuma query por linha).
  */
+
+/** Linhas visíveis na primeira leva (resto chega no botão "Carregar mais"). */
+const LIMITE_INICIAL = 100
+/** Quantas linhas cada clique em "Carregar mais" acrescenta. */
+const PASSO_CARREGAR_MAIS = 200
 
 interface ContatoRow {
   deal: Deal
@@ -160,19 +167,15 @@ export const Contacts: React.FC = () => {
     if (!team) return
     setCarregando(true)
     try {
-      const [dls, convs, wal] = await Promise.all([
-        dealService.getDealsByTeam(team.id),
+      // Run 8B: SEM wallets (resultado descartado em toda visita — chamada
+      // inútil removida) e deals ENXUTOS (sem expand, campos mínimos) —
+      // a lista só usa título/nome/telefone/origem.
+      const [dls, convs] = await Promise.all([
+        dealService.getDealsListaContatos(team.id),
         whatsappService.getConversationsByTeam(team.id),
-        walletsService.getByTeam(team.id).catch(() => []),
       ])
       setDeals(dls)
       setConversas(convs)
-      const mapaCarteiras: Record<string, string> = {}
-      for (const w of wal as Array<{ id: string; name?: string }>) {
-        mapaCarteiras[w.id] = w.name || ''
-      }
-      // (wallet legado removido da exibição — não alimenta mais mapa)
-      void mapaCarteiras
 
       // Base canônica (contacts) + catálogo de tags do time — o painel usa
       // os dois para aplicar/remover tags no registro certo.
@@ -343,6 +346,17 @@ export const Contacts: React.FC = () => {
     return [...lista].sort((a, b) => compararNome(a.nome, b.nome))
   }, [contatos, busca, filtroConversa, filtroOrigem, filtroTelefone])
 
+  // Carregamento PROGRESSIVO (Run 8B): primeiras LIMITE_INICIAL linhas visíveis
+  // rápido, resto chega no botão "Carregar mais" — busca/filtros/ordenação
+  // continuam rodando sobre o conjunto completo já em memória. O limite volta
+  // ao inicial quando busca ou filtro mudam (o resultado filtrado é outro).
+  const [limiteVisivel, setLimiteVisivel] = useState(LIMITE_INICIAL)
+  useEffect(() => {
+    setLimiteVisivel(LIMITE_INICIAL)
+  }, [busca, filtroConversa, filtroOrigem, filtroTelefone])
+  const visiveis = useMemo(() => filtrados.slice(0, limiteVisivel), [filtrados, limiteVisivel])
+  const carregarMais = () => setLimiteVisivel((l) => l + PASSO_CARREGAR_MAIS)
+
   // ---------------- seleção ----------------
   const alternar = (id: string) => {
     setSelecionados((prev) => {
@@ -353,6 +367,8 @@ export const Contacts: React.FC = () => {
     })
   }
 
+  // "Selecionar os N da lista" atinge o conjunto COMPLETO filtrado (não só as
+  // linhas visíveis — o disparo em massa é sobre a busca inteira).
   const visiveisSelecionados = useMemo(
     () => filtrados.filter((c, i) => selecionados.has(chaveLinha(c, i))),
     [filtrados, selecionados],
@@ -622,7 +638,7 @@ export const Contacts: React.FC = () => {
               <span className="text-right">Ação</span>
             </div>
 
-            {filtrados.slice(0, 300).map((c, i) => {
+            {visiveis.map((c, i) => {
               const id = chaveLinha(c, i)
               const marcado = selecionados.has(id)
               const telOk = telefoneValido(c.telefone)
@@ -728,9 +744,21 @@ export const Contacts: React.FC = () => {
           </div>
         )}
 
-        {filtrados.length > 300 && (
-          <div className="px-4 py-2.5 bg-slate-50 border-t border-[#E5E9F0] text-[11px] text-slate-500">
-            Mostrando os primeiros 300 de {filtrados.length}. Use a busca para refinar.
+        {/* Carregar mais (Run 8B): o resto da lista chega por demanda. */}
+        {filtrados.length > visiveis.length && (
+          <div className="px-4 py-3 border-t border-[#E5E9F0] bg-slate-50 flex flex-col items-center gap-1">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={carregarMais}
+              className="h-8 text-xs border-[#E5E9F0]"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+              Carregar mais ({visiveis.length} de {filtrados.length})
+            </Button>
+            <p className="text-[10px] text-slate-400">
+              Use a busca para refinar e encontrar quem ainda não apareceu.
+            </p>
           </div>
         )}
       </div>

@@ -878,6 +878,22 @@ export const dealService = {
       return []
     }
   },
+  /**
+   * Negócios para a LISTA de contatos (Run 8B): sem `expand` (a lista não usa
+   * etapa/responsável) e com `fields` mínimos. A base tem 3.4 mil deals — o
+   * fetch anterior (getDealsByTeam, com expand de 3 relações) custava 4
+   * páginas e ~1s só de execução no servidor para alimentar título, nome,
+   * telefone e origem da linha.
+   */
+  async getDealsListaContatos(teamId: string): Promise<Deal[]> {
+    return await pb.collection('deals').getFullList<Deal>({
+      filter: `team = '${teamId}'`,
+      fields:
+        'id,team,title,contact_name,contact_email,contact_phone,child_name,mother_name,father_name,origin,tags,wallet,updated',
+      sort: '-updated',
+    })
+  },
+
   async getDeal(id: string): Promise<Deal> {
     return await pb.collection('deals').getOne<Deal>(id, {
       expand: 'stage,owner,team,referred_by',
