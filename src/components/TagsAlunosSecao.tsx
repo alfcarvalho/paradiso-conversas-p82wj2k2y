@@ -14,6 +14,9 @@
  */
 import { Loader2, User } from 'lucide-react'
 import { useGruposTagsFilhos, type TagAlunoExibicao } from '@/components/tagsEscopo'
+// REGRA DO PROJETO: TagCatalogo LOCAL (src/components/TagsPessoa) — nunca o tipo
+// Tag extends RecordModel de src/types/crm.
+import type { TagCatalogo } from '@/components/TagsPessoa'
 import { cn } from '@/lib/utils'
 
 interface TagsAlunosSecaoProps {

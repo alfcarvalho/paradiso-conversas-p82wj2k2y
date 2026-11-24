@@ -246,6 +246,43 @@ export function gruposTagsDosFilhos(
 }
 
 /**
+ * Versão reativa da carga única de students (MESMO cache compartilhado):
+ * devolve os alunos do time prontos para o casamento em memória
+ * (gruposTagsDosFilhos). Usado pela LISTA de /conversas — uma query por tela,
+ * nunca por linha.
+ */
+export function useAlunosDoTime(teamId: string | undefined) {
+  const [alunos, setAlunos] = useState<AlunoEspelho[]>([])
+  const [pronto, setPronto] = useState(false)
+
+  useEffect(() => {
+    let ativo = true
+    if (!teamId) {
+      setAlunos([])
+      setPronto(true)
+      return
+    }
+    setPronto(false)
+    alunosDoTime(teamId)
+      .then((a) => {
+        if (!ativo) return
+        setAlunos(a)
+        setPronto(true)
+      })
+      .catch(() => {
+        if (!ativo) return
+        setAlunos([])
+        setPronto(true)
+      })
+    return () => {
+      ativo = false
+    }
+  }, [teamId])
+
+  return { alunos, pronto }
+}
+
+/**
  * Versão reativa para a ficha: mesmos grupos de gruposTagsDosFilhos, lidos do
  * cache compartilhado (uma única query de students por time / 60s de TTL).
  */
@@ -256,6 +293,8 @@ export function useGruposTagsFilhos(
   // Chave estável: evita re-efeito a cada render (a lista é recriada).
   const chave = useMemo(() => normalizarIds(idsContatos).join(','), [idsContatos])
   const [grupos, setGrupos] = useState<TagAlunoExibicao[]>([])
+  /** true enquanto a carga do cache de students corre (spinner do consumidor). */
+  const [carregando, setCarregando] = useState(false)
 
   useEffect(() => {
     let ativo = true
@@ -263,19 +302,25 @@ export function useGruposTagsFilhos(
     const teamId = tagsDoTime.find((t) => t.team)?.team
     if (!ids.length || !teamId) {
       setGrupos([])
+      setCarregando(false)
       return
     }
+    setCarregando(true)
     alunosDoTime(teamId)
       .then((alunos) => {
-        if (ativo) setGrupos(gruposTagsDosFilhos(ids, alunos, tagsDoTime))
+        if (!ativo) return
+        setGrupos(gruposTagsDosFilhos(ids, alunos, tagsDoTime))
+        setCarregando(false)
       })
       .catch(() => {
-        if (ativo) setGrupos([])
+        if (!ativo) return
+        setGrupos([])
+        setCarregando(false)
       })
     return () => {
       ativo = false
     }
   }, [chave, tagsDoTime])
 
-  return { grupos }
+  return { grupos, carregando }
 }
