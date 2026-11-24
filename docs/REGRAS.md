@@ -5,6 +5,7 @@ Regras vigentes do projeto. Qualquer run nova começa lendo este arquivo.
 ## 1. Bases canônicas
 
 - O sistema vive de **contatos, alunos e conversas** (contacts, students, conversas).
+- **/familias redireciona para /alunos**. Não existe tela de funil no sistema.
 - **Deals/CRM em standby**: não desenvolver funil, pipeline, negócios nem follow-ups.
   As telas /painel, /pipeline, /negocios e /followups foram removidas de vez
   (24/11/2026) e não voltam.
@@ -55,6 +56,8 @@ Não mexer sem aprovação explícita do usuário:
 - **Sem spread de objeto** (`{...a, ...b}`) no JSVM — usar `Object.assign`.
 - Filtro relacional de lista (`parents ?=`, `=`) não casa em leitura na API —
   espelhos de tags fazem query única e casam em memória.
+- **A corretiva resolve na origem.** Se precisou de uma migration de `prova`
+  para confirmar, a corretiva estava incompleta — não criar prova/prova2.
 
 ## 8. Contatos
 

@@ -5,7 +5,7 @@ import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
 import Dashboard from '@/pages/Dashboard'
-import Deals from '@/pages/Deals'
+
 import Rematricula from '@/pages/Rematricula'
 import Loyalty from '@/pages/Loyalty'
 import Reports from '@/pages/Reports'
@@ -44,8 +44,6 @@ import FamiliasAlunos from '@/pages/FamiliasAlunos'
 import AtendimentoAutomatico from '@/pages/AtendimentoAutomatico'
 import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
-import { ConfigAgente } from '@/pages/configuracoes/ConfigAgente'
-import { AreaGuardAdmin } from '@/pages/configuracoes/AreaGuardAdmin'
 import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
 
 /**
@@ -206,14 +204,9 @@ export function App() {
               />
 
               {/* ---- CRM E FUNIL ---- */}
-              <Route
-                path="/familias"
-                element={
-                  <AreaGuard area="crm">
-                    <Deals />
-                  </AreaGuard>
-                }
-              />
+              {/* /familias não tem mais tela própria: a tela de funil saiu de
+                  vez (run 4D, 24/11/2026) e o endereço leva para /alunos. */}
+              <Route path="/familias" element={<Navigate to="/alunos" replace />} />
               <Route
                 path="/alunos"
                 element={

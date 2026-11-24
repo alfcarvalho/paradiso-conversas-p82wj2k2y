@@ -1,6 +1,5 @@
 import React from 'react'
-import { Users2, GraduationCap, FileCheck2, Tags, Wallet as WalletIcon, Upload } from 'lucide-react'
-import Deals from '@/pages/Deals'
+import { GraduationCap, FileCheck2, Tags, Wallet as WalletIcon, Upload } from 'lucide-react'
 import Students from '@/pages/Students'
 import Rematricula from '@/pages/Rematricula'
 import TagsPage from '@/pages/Tags'
@@ -28,13 +27,16 @@ import { SecaoComAbas } from '@/components/SecaoComAbas'
  * /painel, /pipeline, /negocios e /followups saíram de vez (24/11/2026) —
  * rotas e links; digitar a URL antiga cai no NotFound.
  *
+ * A tela de funil (Deals) também saiu de vez (run 4D, 24/11/2026): /familias
+ * redireciona para /alunos e a aba "Famílias" não existe mais — o cadastro da
+ * escola é contatos, alunos e conversas (bases canônicas).
+ *
  * Nada além disso foi removido: as rotas das abas continuam valendo.
  */
 export const FamiliasAlunos: React.FC = () => {
   return (
     <SecaoComAbas
       abas={[
-        { id: 'familias', label: 'Famílias', icon: Users2, element: <Deals /> },
         { id: 'alunos', label: 'Alunos', icon: GraduationCap, element: <Students /> },
         { id: 'rematricula', label: 'Rematrícula', icon: FileCheck2, element: <Rematricula /> },
         { id: 'etiquetas', label: 'Etiquetas', icon: Tags, element: <TagsPage /> },
