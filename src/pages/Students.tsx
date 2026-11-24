@@ -101,6 +101,9 @@ export const Students: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [filterPlan, setFilterPlan] = useState<string>('all')
   const [filterOverride, setFilterOverride] = useState<string>('all') // 'all' | 'override' | 'standard'
+  // Run 7 — filtro pronto de matrícula 2027: 'all' | 'sem2027' |
+  // 'rematriculado2027' | 'novo2027'.
+  const [filterSituacao, setFilterSituacao] = useState<string>('all')
 
   // Selected student for drawer
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
@@ -269,6 +272,19 @@ export const Students: React.FC = () => {
       if (filterPlan !== 'all' && s.plan !== filterPlan) return false
       if (filterOverride === 'override' && !s.grade_override) return false
       if (filterOverride === 'standard' && s.grade_override) return false
+      // Run 7 — filtro pronto: "Sem matrícula 2027" = matriculas só 2026.
+      if (filterSituacao === 'sem2027') {
+        const anos = Array.isArray(s.matriculas) ? s.matriculas : []
+        if (!(anos.includes('2026') && !anos.includes('2027'))) return false
+      }
+      if (filterSituacao === 'rematriculado2027') {
+        const anos = Array.isArray(s.matriculas) ? s.matriculas : []
+        if (!(anos.includes('2026') && anos.includes('2027'))) return false
+      }
+      if (filterSituacao === 'novo2027') {
+        const anos = Array.isArray(s.matriculas) ? s.matriculas : []
+        if (!(!anos.includes('2026') && anos.includes('2027'))) return false
+      }
 
       return true
     })
@@ -280,6 +296,7 @@ export const Students: React.FC = () => {
     filterStatus,
     filterPlan,
     filterOverride,
+    filterSituacao,
     nomePorChave,
   ])
 
@@ -308,6 +325,7 @@ export const Students: React.FC = () => {
       'Telefone Mãe': formatarTelefoneExibicao(s.mother_phone) || '',
       'Ano Letivo': s.enrollment_year || '',
       Status: s.status,
+      'Situação 2027': situacaoMatricula(s)?.rotulo || '',
     }))
 
     const worksheet = XLSX.utils.json_to_sheet(exportRows)
@@ -486,6 +504,35 @@ export const Students: React.FC = () => {
     }
   }
 
+  // Run 7 — chip de situação de matrícula 2027, derivado de s.matriculas
+  // (ex.: ["2026","2027"]) + enrollment_year (identidade do aluno).
+  const situacaoMatricula = (s: Student): { rotulo: string; classe: string } | null => {
+    const anos = Array.isArray(s.matriculas) ? s.matriculas : []
+    const tem2027 = anos.includes('2027')
+    const tem2026 = anos.includes('2026')
+    if (tem2027 && tem2026)
+      return {
+        rotulo: 'Rematrículado 2027',
+        classe: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+      }
+    if (tem2027)
+      return {
+        rotulo: 'Novo 2027',
+        classe: 'bg-blue-100 text-blue-800 border border-blue-200',
+      }
+    if (tem2026)
+      return {
+        rotulo: 'Sem matrícula 2027',
+        classe: 'bg-amber-100 text-amber-800 border border-amber-200',
+      }
+    if (s.enrollment_year)
+      return {
+        rotulo: 'Sem matrícula',
+        classe: 'bg-slate-100 text-slate-700 border border-slate-200',
+      }
+    return null
+  }
+
   // Summary counts
   const totalStudents = students.length
   const overrideCount = students.filter((s) => s.grade_override).length
@@ -597,7 +644,7 @@ export const Students: React.FC = () => {
 
       {/* Filters Bar */}
       <div className="p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-7 gap-3">
           {/* Search */}
           <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -665,6 +712,21 @@ export const Students: React.FC = () => {
               </SelectContent>
             </Select>
           </div>
+
+          {/* Run 7 — filtro pronto de matrícula 2027 */}
+          <div>
+            <Select value={filterSituacao} onValueChange={setFilterSituacao}>
+              <SelectTrigger className="h-9 text-xs bg-slate-50">
+                <SelectValue placeholder="Matrícula 2027" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as Matrículas</SelectItem>
+                <SelectItem value="sem2027">Sem matrícula 2027</SelectItem>
+                <SelectItem value="rematriculado2027">Rematrículados 2027</SelectItem>
+                <SelectItem value="novo2027">Novos 2027</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -685,6 +747,9 @@ export const Students: React.FC = () => {
               </TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">Ano Letivo</TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">Status</TableHead>
+              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
+                Situação 2027
+              </TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-right">
                 Ações
               </TableHead>
@@ -772,7 +837,22 @@ export const Students: React.FC = () => {
                     {student.enrollment_year || '—'}
                   </TableCell>
 
-                  <TableCell className="py-3">{getStatusBadge(student.status)}</TableCell>
+                  <TableCell className="py-3">
+                    <div className="flex flex-col items-start gap-1">
+                      {getStatusBadge(student.status)}
+                      {(() => {
+                        const sit = situacaoMatricula(student)
+                        if (!sit) return null
+                        return (
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${sit.classe}`}
+                          >
+                            {sit.rotulo}
+                          </span>
+                        )
+                      })()}
+                    </div>
+                  </TableCell>
 
                   <TableCell className="py-3 text-right">
                     <Button
@@ -813,6 +893,17 @@ export const Students: React.FC = () => {
                   Ano Letivo: {selectedStudent.enrollment_year || '—'} • Cadastrado em{' '}
                   {new Date(selectedStudent.created).toLocaleDateString('pt-BR')}
                 </SheetDescription>
+                {(() => {
+                  const sit = situacaoMatricula(selectedStudent)
+                  if (!sit) return null
+                  return (
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full inline-block ${sit.classe}`}
+                    >
+                      {sit.rotulo}
+                    </span>
+                  )
+                })()}
               </SheetHeader>
 
               {/* Dados gerais do aluno — TODOS os usuários editam (nome,

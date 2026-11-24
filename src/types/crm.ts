@@ -517,6 +517,8 @@ export interface Student extends RecordModel {
   tags?: string[]
   /** Pais/responsáveis do aluno (multi-relação p/ contacts) — Run A. */
   parents?: string[]
+  /** Anos com matrícula conhecida ("2026", "2027", "2028") — Run 7. */
+  matriculas?: string[]
   expand?: {
     deal?: Deal
     team?: Team
