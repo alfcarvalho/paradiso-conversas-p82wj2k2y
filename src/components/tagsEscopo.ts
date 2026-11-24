@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { escopoAplica } from '@/components/TagsPessoa'
 import type { TagCatalogo, EscopoTag } from '@/components/TagsPessoa'
+import type { TagCompleta } from '@/services/tagsAutomaticas'
 
 /** Mínimo necessário de um student para o espelho (por contato). */
 export interface AlunoEspelho {
@@ -189,4 +190,92 @@ export function idsPorEscopo(
     const tag = tagsDoTime.find((t) => t.id === id)
     return !tag || escopoAplica(tag.scope, escopo)
   })
+}
+
+// ---------------------------------------------------------------------------
+// Espelho ROTULADO por filho (opção B do usuário, pós-Run 9): as tags de
+// escopo student dos filhos não se misturam às tags do contato — aparecem em
+// seção própria "Tags dos alunos", agrupadas POR FILHO, tanto na ficha
+// (FichaContato) quanto na conversa (lista/cabeçalho de /conversas).
+// MESMA FONTE nos dois lados: a carga única e cacheada de students
+// (alunosDoTime) com casamento em memória por `parents` — nunca query por
+// linha (filtro relacional `parents ?=` não casa em leitura neste backend).
+// ---------------------------------------------------------------------------
+
+/** Grupo de tags de UM filho, pronto para exibição (seção "Tags dos alunos"). */
+export interface TagAlunoExibicao {
+  alunoId: string
+  /** Primeiro nome do filho — rótulo do grupo (ex.: "Antônio:"). */
+  nome: string
+  tags: TagCompleta[]
+}
+
+/** Primeiro nome ("Antônio de Assis" → "Antônio") para o rótulo por filho. */
+export function primeiroNome(nome: string): string {
+  return (nome || '').trim().split(/\s+/)[0] || ''
+}
+
+/**
+ * Grupos de tags POR FILHO de um conjunto de contatos: os students vêm da
+ * carga única cacheada (alunosDoTime) e o vínculo é resolvido em memória por
+ * `parents`. Filho SEM tag não gera grupo; tag de escopo contato aplicada por
+ * engano no aluno não espelha; nome repetido no mesmo filho entra uma vez.
+ */
+export function gruposTagsDosFilhos(
+  idsContatos: string[],
+  alunos: AlunoEspelho[],
+  tagsDoTime: TagCatalogo[],
+): TagAlunoExibicao[] {
+  if (!idsContatos.length) return []
+  const saida: TagAlunoExibicao[] = []
+  for (const a of alunos) {
+    if (!a.parents.some((p) => idsContatos.includes(p))) continue
+    const tags: TagCompleta[] = []
+    const vistos = new Set<string>()
+    for (const id of a.tags) {
+      const tag = tagsDoTime.find((t) => t.id === id)
+      const nome = tag?.name || ''
+      if (!nome || vistos.has(nome.toLowerCase())) continue
+      if (!escopoAplica(tag?.scope, 'student')) continue
+      vistos.add(nome.toLowerCase())
+      tags.push({ nome, cor: tag?.color || '#64748B', automatica: false })
+    }
+    if (tags.length > 0) saida.push({ alunoId: a.id, nome: primeiroNome(a.nome), tags })
+  }
+  return saida
+}
+
+/**
+ * Versão reativa para a ficha: mesmos grupos de gruposTagsDosFilhos, lidos do
+ * cache compartilhado (uma única query de students por time / 60s de TTL).
+ */
+export function useGruposTagsFilhos(
+  idsContatos: string | string[] | null | undefined,
+  tagsDoTime: TagCatalogo[],
+) {
+  // Chave estável: evita re-efeito a cada render (a lista é recriada).
+  const chave = useMemo(() => normalizarIds(idsContatos).join(','), [idsContatos])
+  const [grupos, setGrupos] = useState<TagAlunoExibicao[]>([])
+
+  useEffect(() => {
+    let ativo = true
+    const ids = chave ? chave.split(',') : []
+    const teamId = tagsDoTime.find((t) => t.team)?.team
+    if (!ids.length || !teamId) {
+      setGrupos([])
+      return
+    }
+    alunosDoTime(teamId)
+      .then((alunos) => {
+        if (ativo) setGrupos(gruposTagsDosFilhos(ids, alunos, tagsDoTime))
+      })
+      .catch(() => {
+        if (ativo) setGrupos([])
+      })
+    return () => {
+      ativo = false
+    }
+  }, [chave, tagsDoTime])
+
+  return { grupos }
 }

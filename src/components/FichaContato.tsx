@@ -8,9 +8,17 @@
  *   3. Relações de família (PainelRelacoesContato — SEMPRE editáveis: sem
  *      registro canônico ainda, vincular cônjuge/filho cria o registro na
  *      sequência, sem "salve primeiro");
- *   4. Tags (TagsPessoa — só admin edita).
+ *   4. Tags (TagsPessoa — só admin edita) + seção própria "Tags dos alunos".
  *
  * Cada tela decide apenas o CONTAINER (Sheet, lateral da conversa etc.).
+ *
+ * Opção B do usuário (pós-Run 9): a seção de Tags mostra SOMENTE as tags do
+ * próprio contato (escopo contact/both). As tags de escopo student dos FILHOS
+ * aparecem em SEÇÃO PRÓPRIA, rotulada por filho ("Tags dos alunos — Antônio:
+ * …"), com chips visualmente distintas (borda tracejada) — nunca parecem tags
+ * do próprio contato. A MESMA seção (TagsAlunosSecao, mesma fonte —
+ * useGruposTagsFilhos) é renderizada na conversa (lista/cabeçalho de
+ * /conversas) para garantir a paridade ficha ↔ conversa.
  */
 import React from 'react'
 import { ExternalLink, UserRound } from 'lucide-react'
@@ -20,7 +28,8 @@ import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
 import type { ContatoFichaBase } from '@/components/PainelRelacoesContato'
 import { TagsPessoa } from '@/components/TagsPessoa'
 import type { TagCatalogo } from '@/components/TagsPessoa'
-import { idsPorEscopo, useTagsFilhos } from '@/components/tagsEscopo'
+import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
+import { idsPorEscopo } from '@/components/tagsEscopo'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 
 export interface FichaContatoProps {
@@ -76,13 +85,10 @@ export function FichaContato({
   detalhe,
   dealId,
 }: FichaContatoProps) {
-  // Espelho de tags por escopo: tags de escopo student+both dos FILHOS
-  // vinculados (students.parents) sobem para a ficha do pai — turma/turno dos
-  // filhos aparecem aqui; tags de pai NUNCA descem para o aluno (o filtro
-  // inverso vive em Students.tsx).
-  const { idsFilhos } = useTagsFilhos(contatoId, tagsDoTime)
+  // Exibição por escopo: SOMENTE tags próprias (contact+both). As tags de
+  // escopo student dos FILHOS ficam na seção própria "Tags dos alunos" abaixo
+  // (opção B) — nunca misturadas às chips do próprio contato.
   const idsComEscopo = idsPorEscopo(idsTags ?? [], tagsDoTime, 'contact')
-  const idsEspelho = idsFilhos.filter((id) => !idsComEscopo.includes(id))
 
   return (
     <div className={compacto ? 'space-y-3' : 'space-y-5'}>
@@ -150,20 +156,29 @@ export function FichaContato({
           Tags
         </span>
         {contatoId ? (
-          <TagsPessoa
-            escopo="contact"
-            colecao="contacts"
-            registroId={contatoId}
-            idsAtuais={idsTags ?? []}
-            // Exibição por escopo: tags próprias (contact+both) e, como
-            // espelho de leitura, as de escopo student+both dos FILHOS
-            // vinculados (turma/turno da filha aparecem na ficha do pai) —
-            // sem popover nem remoção (a escrita do filho é na ficha dele).
-            idsExibicao={[...idsComEscopo, ...idsEspelho]}
-            tagsDoTime={tagsDoTime}
-            podeEditar={podeEditarTags}
-            onAlterado={onTagsAlterado}
-          />
+          <>
+            <TagsPessoa
+              escopo="contact"
+              colecao="contacts"
+              registroId={contatoId}
+              idsAtuais={idsTags ?? []}
+              // Exibição por escopo: SOMENTE tags próprias (contact+both). As
+              // dos filhos ficam na seção própria logo abaixo (opção B).
+              idsExibicao={idsComEscopo}
+              tagsDoTime={tagsDoTime}
+              podeEditar={podeEditarTags}
+              onAlterado={onTagsAlterado}
+            />
+            {/* Seção própria "Tags dos alunos", rotulada POR FILHO — chips
+                distintas das chips do contato; mesmo componente e mesma fonte
+                usados na conversa (paridade ficha ↔ conversa). */}
+            <TagsAlunosSecao
+              idsContatos={contatoId}
+              tagsDoTime={tagsDoTime}
+              variante="ficha"
+              className="mt-2"
+            />
+          </>
         ) : (
           <p className="text-[11px] italic text-slate-400">
             Este contato ainda não tem registro na base canônica — as tags ficam disponíveis após
