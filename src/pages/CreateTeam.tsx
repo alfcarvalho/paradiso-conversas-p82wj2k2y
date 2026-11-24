@@ -31,7 +31,7 @@ const CreateTeamForm: React.FC = () => {
         title: 'Escola configurada!',
         description: 'Seu funil de captação escolar foi criado com sucesso.',
       })
-      navigate('/painel')
+      navigate('/conversas')
     } catch (err: any) {
       toast({
         variant: 'destructive',

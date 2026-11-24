@@ -219,14 +219,6 @@ export const Dashboard: React.FC = () => {
 
         {/* Links rápidos para os pilares */}
         <div className="flex flex-wrap items-center gap-2">
-          <Link to="/pipeline">
-            <Button
-              size="sm"
-              className="h-8 text-xs bg-teal-600 hover:bg-teal-500 text-white font-semibold rounded-xl"
-            >
-              Pipeline de Captação
-            </Button>
-          </Link>
           <Link to="/rematricula">
             <Button
               size="sm"
@@ -463,11 +455,14 @@ export const Dashboard: React.FC = () => {
               </h2>
               <p className="text-[11px] text-slate-400 mt-0.5">Próximos passos com as famílias</p>
             </div>
-            <Link to="/followups">
-              <Button variant="ghost" size="sm" className="h-7 text-xs text-teal-600 font-semibold">
-                Ver Todos
-              </Button>
-            </Link>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs text-teal-600 font-semibold"
+              disabled
+            >
+              Ver Todos
+            </Button>
           </div>
 
           <div className="space-y-2 max-h-64 overflow-y-auto pt-1">

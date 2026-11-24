@@ -17,7 +17,7 @@ export const Index: React.FC = () => {
   const { user } = useAuth()
 
   if (user) {
-    return <Navigate to="/painel" replace />
+    return <Navigate to="/conversas" replace />
   }
 
   return (

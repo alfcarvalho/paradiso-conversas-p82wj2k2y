@@ -76,7 +76,7 @@ export const AcceptInvite: React.FC = () => {
       // devolvia 404 e o catch mostrava a mensagem genérica.
       await invitationService.acceptInvitation(token || '', name.trim(), invitation.email, password)
       await refreshAuth()
-      navigate('/painel')
+      navigate('/conversas')
     } catch (err: any) {
       setFormError(err?.message || 'Não foi possível aceitar o convite. Tente novamente.')
     } finally {

@@ -229,9 +229,8 @@ export const Layout: React.FC = () => {
     }
   }
 
-  // CRM em manutenção: as telas antigas continuam acessíveis por URL
-  // (mostram "Em manutenção"), mas o menu não as lista mais. Sem contagem
-  // de follow-ups no menu; a lista de pendências segue na tela /followups.
+  // /painel, /pipeline, /negocios e /followups saíram de vez (24/11/2026):
+  // rotas removidas, menu nunca as listou de novo e as URLs caem no NotFound.
   const roleKey = (role || 'member') as UserRole
   const roleBadge = ROLE_INFO[roleKey] || ROLE_INFO.member
 
@@ -338,12 +337,7 @@ export const Layout: React.FC = () => {
   const isRouteActive = (targetPath: string) => {
     const alvo = targetPath.split('?')[0]
     if (location.pathname === alvo) return true
-    if (alvo === '/dashboard' && (location.pathname === '/' || location.pathname === '/painel')) {
-      return true
-    }
-    if (alvo === '/familias' && location.pathname === '/negocios') {
-      return true
-    }
+
     // Um item de seção fica ativo quando QUALQUER aba dela está aberta —
     // inclusive as rotas antigas, que continuam funcionando.
     const equivalente: Record<string, string[]> = {
@@ -351,7 +345,6 @@ export const Layout: React.FC = () => {
       '/captacao': ['/marketing', '/segmentacoes', '/campanhas', '/fidelizacao', '/aniversarios'],
       '/cadastro': [
         '/familias',
-        '/negocios',
         '/alunos',
         '/rematricula',
         '/etiquetas',

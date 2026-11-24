@@ -25,10 +25,10 @@ import { SecaoComAbas } from '@/components/SecaoComAbas'
  * São consultas e ajustes de cadastro: a pessoa entra, olha, corrige e sai. Não
  * precisam de um item de menu cada uma.
  *
- * O FUNIL ficou de fora de propósito: /pipeline continua no rail, com um
- * clique, porque é a tela de trabalho diário da secretaria — não é cadastro.
+ * /painel, /pipeline, /negocios e /followups saíram de vez (24/11/2026) —
+ * rotas e links; digitar a URL antiga cai no NotFound.
  *
- * Nada foi removido: todas as rotas antigas continuam valendo.
+ * Nada além disso foi removido: as rotas das abas continuam valendo.
  */
 export const FamiliasAlunos: React.FC = () => {
   return (

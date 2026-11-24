@@ -1136,22 +1136,6 @@ export const Students: React.FC = () => {
                 </div>
               )}
 
-              {/* Link to Deal Pipeline if exists */}
-              {selectedStudent.deal && (
-                <div className="p-3 bg-slate-100 rounded-xl flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-700">Família no Funil Comercial:</span>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    onClick={() => navigate(`/pipeline`)}
-                    className="text-xs text-teal-600 font-bold p-0 h-auto flex items-center gap-1"
-                  >
-                    <span>Ver no Pipeline</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              )}
-
               <SheetFooter className="pt-4 border-t border-slate-100">
                 <Button
                   variant="outline"

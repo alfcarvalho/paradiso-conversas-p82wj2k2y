@@ -3,12 +3,9 @@ import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import Layout from '@/components/Layout'
-import { EmManutencao } from '@/pages/EmManutencao'
 import Login from '@/pages/Login'
 import Dashboard from '@/pages/Dashboard'
-import Pipeline from '@/pages/Pipeline'
 import Deals from '@/pages/Deals'
-import Followups from '@/pages/Followups'
 import Rematricula from '@/pages/Rematricula'
 import Loyalty from '@/pages/Loyalty'
 import Reports from '@/pages/Reports'
@@ -169,14 +166,8 @@ export function App() {
             >
               {/* Cada rota é protegida pela área a que pertence. */}
               <Route path="/" element={<Navigate to="/conversas" replace />} />
-              {/* CRM FECHADO (reversível — nada apagado): painel, funil,
-                  negócios e follow-ups mostram "Em manutenção". O código das
-                  telas continua no projeto; para reabrir, basta voltar os
-                  elementos originais aqui. */}
-              <Route path="/painel" element={<EmManutencao titulo="Painel" />} />
-              <Route path="/pipeline" element={<EmManutencao titulo="Funil de matrículas" />} />
-              <Route path="/negocios" element={<EmManutencao titulo="Negócios" />} />
-              <Route path="/followups" element={<EmManutencao titulo="Follow-ups" />} />
+              {/* /painel, /pipeline, /negocios e /followups saíram de vez
+                  (decisão 24/11/2026): digitá-las cai no catch-all (NotFound). */}
 
               {/* ---- CONVERSAS ---- */}
               <Route
