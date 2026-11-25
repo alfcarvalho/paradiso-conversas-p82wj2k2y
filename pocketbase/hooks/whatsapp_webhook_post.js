@@ -1406,13 +1406,192 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               // nenhuma entrada nova no fim do feed e nenhum last_message.
               const ehReacaoMsg = msg.type === 'reaction' && msg.reaction
               if (!ehReacaoMsg) {
-                histReg.push({
+                // RUN 18b — MÍDIA RECEBIDA NA PAUSA: imagem/áudio/documento
+                // chegavam aqui como bolha só de texto ("Enviei uma imagem") —
+                // o download do binário morava no motor (simulate-incoming),
+                // que NÃO é chamado quando automations_enabled=false (casos
+                // Alfredo 5h5y7pf4fr54lzg e Jordana tr43myggjn25a2t, 25/11).
+                // Mesma rotina Graph API do motor (mesmos guardas: Uint8Array
+                // nativo 0–255, verificação dos primeiros 16 bytes, discard de
+                // binário virado texto; falha => bolha nasce SEM media_url,
+                // nunca quebra o registro).
+                let bolhaReg = {
                   sender: 'family',
                   text: text,
                   timestamp: new Date().toISOString(),
                   direction: 'in',
                   sender_name: profileName || '',
-                })
+                }
+                const blocoMidiaReg =
+                  midiaRepassada.length > 0 && midiaRepassada[0] ? midiaRepassada[0] : null
+                if (blocoMidiaReg && (blocoMidiaReg.media_id || '').trim() && teamId) {
+                  const kindReg = blocoMidiaReg.kind || ''
+                  const mimeReg = (blocoMidiaReg.mime_type || '').trim()
+                  const nomeArqReg =
+                    (blocoMidiaReg.filename || '').trim() ||
+                    (kindReg === 'image'
+                      ? 'imagem-familia.jpg'
+                      : kindReg === 'audio'
+                        ? 'audio-familia.ogg'
+                        : 'documento-familia')
+                  try {
+                    // Token: secrets → env → whatsapp_settings (mesmo padrão do
+                    // simulate-incoming e do send-media).
+                    let tokenReg = ''
+                    try {
+                      tokenReg = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+                    } catch (_) {}
+                    if (!tokenReg) tokenReg = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+                    if (!tokenReg) {
+                      const listaTok = $app.findRecordsByFilter(
+                        'whatsapp_settings',
+                        "access_token != ''",
+                        '-updated',
+                        1,
+                        0,
+                      )
+                      if (listaTok.length > 0) tokenReg = listaTok[0].getString('access_token')
+                    }
+                    if (tokenReg) {
+                      // 1) GET /<media_id> → url de download (válida 5 min)
+                      const infoReg = $http.send({
+                        url:
+                          'https://graph.facebook.com/v21.0/' +
+                          ('' + blocoMidiaReg.media_id).trim(),
+                        method: 'GET',
+                        headers: { Authorization: 'Bearer ' + tokenReg },
+                        timeout: 30,
+                      })
+                      let urlDownReg = ''
+                      try {
+                        urlDownReg = '' + ((infoReg.json || {}).url || '')
+                      } catch (_) {}
+                      if (urlDownReg) {
+                        // 2) GET na url do binário (Authorization exigido)
+                        const binReg = $http.send({
+                          url: urlDownReg,
+                          method: 'GET',
+                          headers: { Authorization: 'Bearer ' + tokenReg },
+                          timeout: 60,
+                        })
+                        // Uint8Array NATIVO byte a byte — string JS goja
+                        // recodificava em UTF-8 e corrompia todo byte >= 128
+                        // (PDF em branco, JPEG que não abre; padrão do motor).
+                        let bytesReg = null
+                        if (
+                          binReg.body &&
+                          typeof binReg.body === 'object' &&
+                          binReg.body.length !== undefined &&
+                          typeof binReg.body !== 'string'
+                        ) {
+                          const nReg = binReg.body.length | 0
+                          bytesReg = new Uint8Array(nReg)
+                          for (let iR = 0; iR < nReg; iR++) bytesReg[iR] = binReg.body[iR] & 0xff
+                        } else if (typeof binReg.body === 'string') {
+                          bytesReg = new Uint8Array(binReg.body.length)
+                          for (let iR = 0; iR < binReg.body.length; iR++)
+                            bytesReg[iR] = binReg.body.charCodeAt(iR) & 0xff
+                        }
+                        if (bytesReg && bytesReg.length > 0) {
+                          // Verificação: primeiros 16 bytes (mesma do motor).
+                          const partReg = []
+                          const nPrev = Math.min(16, bytesReg.length)
+                          for (let iR = 0; iR < nPrev; iR++) partReg.push('' + bytesReg[iR])
+                          console.log(
+                            'Webhook WhatsApp (pausa): midia recebida, primeiros bytes=' +
+                              partReg.join(',') +
+                              ' (total=' +
+                              bytesReg.length +
+                              ')',
+                          )
+                          // Anti-corrupção (mesma do motor): primeiros bytes
+                          // dígito-vírgula-dígito = binário virou texto — descarta.
+                          const corrompidoReg =
+                            bytesReg.length > 3 &&
+                            bytesReg[0] >= 0x30 &&
+                            bytesReg[0] <= 0x39 &&
+                            bytesReg[1] === 0x2c &&
+                            bytesReg[2] >= 0x30 &&
+                            bytesReg[2] <= 0x39 &&
+                            bytesReg[3] === 0x2c
+                          if (corrompidoReg) {
+                            console.log(
+                              'Webhook WhatsApp (pausa): binário corrompido (conteúdo virou texto de números) — descartado: ' +
+                                nomeArqReg,
+                            )
+                          } else {
+                            const colMidReg = $app.findCollectionByNameOrId('whatsapp_media_files')
+                            const recMidReg = new Record(colMidReg)
+                            recMidReg.set('team', teamId)
+                            if (convReg.id) recMidReg.set('conversation', convReg.id)
+                            recMidReg.set(
+                              'mime',
+                              mimeReg ||
+                                (kindReg === 'image'
+                                  ? 'image/jpeg'
+                                  : kindReg === 'audio'
+                                    ? 'audio/ogg'
+                                    : 'application/pdf'),
+                            )
+                            recMidReg.set('filename', nomeArqReg)
+                            recMidReg.set('direction', 'in')
+                            recMidReg.set('meta_media_id', ('' + blocoMidiaReg.media_id).trim())
+                            recMidReg.set('file', $filesystem.fileFromBytes(bytesReg, nomeArqReg))
+                            $app.save(recMidReg)
+                            // Nome REAL gravado: o PocketBase renomeia com sufixo
+                            // aleatório — o nome original dava 404 na bolha.
+                            const nomeGravReg = recMidReg.getString('file') || nomeArqReg
+                            let baseMidReg = ''
+                            try {
+                              baseMidReg = ($app.settings().meta.appUrl || '').replace(/\/+$/, '')
+                            } catch (_) {
+                              baseMidReg = ''
+                            }
+                            if (!baseMidReg)
+                              baseMidReg =
+                                'https://crm-de-vendas-comercial-5ac50.shrd02.internal.goskip.dev'
+                            const urlMidReg =
+                              baseMidReg +
+                              '/api/files/' +
+                              colMidReg.id +
+                              '/' +
+                              recMidReg.id +
+                              '/' +
+                              encodeURIComponent(nomeGravReg)
+                            bolhaReg = Object.assign({}, bolhaReg, {
+                              kind: kindReg,
+                              mime: mimeReg,
+                              filename: nomeArqReg,
+                              media_id: recMidReg.id,
+                              media_url: urlMidReg,
+                              wamid: wamidMsg || '',
+                            })
+                            console.log(
+                              'Webhook WhatsApp (pausa): mídia baixada e gravada (' +
+                                kindReg +
+                                ') na conversa ' +
+                                convReg.id +
+                                ' — ' +
+                                recMidReg.id,
+                            )
+                          }
+                        }
+                      }
+                    } else {
+                      console.log(
+                        'Webhook WhatsApp (pausa): mídia recebida sem token — bolha registrada sem arquivo (' +
+                          kindReg +
+                          ').',
+                      )
+                    }
+                  } catch (errMidReg) {
+                    console.log(
+                      'Webhook WhatsApp (pausa): falha ao baixar mídia recebida: ' +
+                        errMidReg.message,
+                    )
+                  }
+                }
+                histReg.push(bolhaReg)
               }
               // Run 15 — LAST_INBOUND_AT NO RAMO DE REGISTRO: o caminho normal
               // (motor) seta, mas este ramo (automations_enabled=false) nunca

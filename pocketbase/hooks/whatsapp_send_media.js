@@ -43,30 +43,54 @@ routerAdd(
       }
 
       // -------------------------------------------------------------------
-      // 1. Token: secrets → env → coleção whatsapp_settings (mesmo padrão do
-      //    send-message). A conversa informa o phone_number_id preferido.
+      // 1. Token e phone_number_id.
+      //
+      // Run 18b — A janela de 24h da Meta é POR NÚMERO (erro 131047 quando
+      // fechada). Ordem do número por onde a mídia SAI, MESMO critério do
+      // send-message (whatsapp_send_message.js l.53):
+      //   a) o phone_number_id registrado na conversa — é o número por onde
+      //      ENTROU a última fala da família, então é o único em que a
+      //      janela de 24h com certeza está aberta;
+      //   b) fallback: secret FAMILIA → secret principal → env → banco
+      //      (whatsapp_settings), só quando a conversa não tem origem.
+      // Token independente: secrets → env → banco.
       // -------------------------------------------------------------------
       let token = ''
       let phoneNumberId = ''
       let recipientDigits = ''
-      try {
-        token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-        phoneNumberId = ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-      } catch (_) {}
-      if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
-      if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+      let origemDaConversa = ''
 
-      // conversa: destino + time (para fallback de settings)
+      // conversa: destino + time + ORIGEM (phone_number_id da entrada)
       let conv = null
       let teamId = ''
       try {
         conv = $app.findRecordById('whatsapp_conversations', conversationId)
         teamId = conv.getString('team')
+        origemDaConversa = (conv.getString('phone_number_id') || '').trim()
         const tel = (conv.getString('phone_number') || '').replace(/\D/g, '')
         if (tel.length === 10 || tel.length === 11) recipientDigits = '55' + tel
         else if (tel.startsWith('0')) recipientDigits = '55' + tel.replace(/^0+/, '')
         else recipientDigits = tel
       } catch (_) {}
+
+      // a) ORIGEM DA CONVERSA
+      if (origemDaConversa) phoneNumberId = origemDaConversa
+
+      // token: secrets primeiro
+      try {
+        token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
+      } catch (_) {}
+      if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+
+      // b) FALLBACKS do número (só sem origem na conversa)
+      if (!phoneNumberId) {
+        try {
+          phoneNumberId =
+            ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
+            ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
+        } catch (_) {}
+      }
+      if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
 
       if (!token || !phoneNumberId) {
         try {
@@ -104,6 +128,18 @@ routerAdd(
           : mimeType.indexOf('audio/') === 0
             ? 'audio'
             : 'document'
+      // Run 18b — Log do número usado (mesma validação do send-message l.195):
+      // sem esta linha não havia como responder "por qual número a mídia saiu"
+      // sem abrir o banco.
+      console.log(
+        'send-media: usando phone_number_id=' +
+          phoneNumberId +
+          ' | destinatario ...' +
+          (recipientDigits || '').slice(-4) +
+          ' | time=' +
+          (teamId || '-'),
+      )
+
       const agora = new Date().toISOString()
 
       // -------------------------------------------------------------------
