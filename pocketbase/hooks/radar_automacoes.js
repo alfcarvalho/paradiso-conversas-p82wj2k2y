@@ -238,15 +238,40 @@ routerAdd('GET', '/backend/v1/public/radar-automacoes-t5n2x8', (e) => {
         let semTel = 0
         let jaEnviado = 0
         let alcancaveis = 0
+        let teste = 0
+        let baseHistorica = 0
+        let semOrigem = 0
         for (let d = 0; d < deals.length; d++) {
-          if (deals[d].getString('followup_sent_at')) {
+          const dl = deals[d]
+          if (dl.getString('followup_sent_at')) {
             jaEnviado++
             continue
           }
-          if (!(deals[d].getString('contact_phone') || '').replace(/\D/g, '')) {
+          if (!(dl.getString('contact_phone') || '').replace(/\D/g, '')) {
             semTel++
             continue
           }
+          // MESMO freio do cron (FREIO 0): teste e base histórica não recebem.
+          const tit = (dl.getString('title') || '').trim()
+          const obs = (dl.getString('notes') || '').toLowerCase()
+          const ehTeste = /^\[(teste|demo)\]/i.test(tit) || /^teste\b/i.test(tit)
+          const ehHist =
+            obs.indexOf('base histórica') !== -1 ||
+            obs.indexOf('base historica') !== -1 ||
+            obs.indexOf('não é lead novo') !== -1 ||
+            obs.indexOf('nao e lead novo') !== -1 ||
+            obs.indexOf('recontato') !== -1
+          if (ehTeste) {
+            teste++
+            continue
+          }
+          if (ehHist) {
+            baseHistorica++
+            continue
+          }
+          // Quantos NÃO têm marca nenhuma de origem (os que efetivamente
+          // sairiam, e cuja natureza ninguém sabe ao certo).
+          if (!dl.getString('origin') || dl.getString('origin') === 'outro') semOrigem++
           alcancaveis++
         }
         followup.etapas_com_regra.push({
@@ -255,6 +280,9 @@ routerAdd('GET', '/backend/v1/public/radar-automacoes-t5n2x8', (e) => {
           parados: deals.length,
           ja_avisados: jaEnviado,
           sem_telefone: semTel,
+          bloqueados_teste: teste,
+          bloqueados_base_historica: baseHistorica,
+          sem_origem_definida: semOrigem,
           receberiam: alcancaveis,
         })
         followup.total_candidatos += alcancaveis
