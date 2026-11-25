@@ -1295,8 +1295,36 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               // ramo de pausa antes desta correção (e quaisquer outras sem o
               // campo) recebem agora o phone_number_id de onde a mensagem
               // ENTROU — a resposta do atendente sai por ele.
-              if (!convReg.getString('phone_number_id') && phoneNumberId) {
-                convReg.set('phone_number_id', phoneNumberId)
+              //
+              // Run 18 — APRENDIZADO DE ORIGEM: uma origem INFERIDA (reparo
+              // manual, caso Tiago 25/11) nunca sobrevive a uma entrada real.
+              // Se a mensagem da família entrou por número DIFERENTE do
+              // gravado, o número real da entrada vence — e a correção fica
+              // logada. Sem isso o envio sai pelo número errado e a Meta
+              // devolve 131047 (janela de 24h é POR número).
+              if (phoneNumberId) {
+                const origemAtual = convReg.getString('phone_number_id') || ''
+                if (!origemAtual) {
+                  convReg.set('phone_number_id', phoneNumberId)
+                  console.log(
+                    'Webhook WhatsApp (pausa): origem preenchida com o número da entrada (' +
+                      phoneNumberId +
+                      ') na conversa ' +
+                      convReg.id +
+                      '.',
+                  )
+                } else if (origemAtual !== phoneNumberId) {
+                  convReg.set('phone_number_id', phoneNumberId)
+                  console.log(
+                    'Webhook WhatsApp (pausa): origem CORRIGIDA de ' +
+                      origemAtual +
+                      ' para ' +
+                      phoneNumberId +
+                      ' (número real da entrada) na conversa ' +
+                      convReg.id +
+                      '.',
+                  )
+                }
               }
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
