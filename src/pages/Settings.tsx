@@ -592,7 +592,8 @@ export const Settings: React.FC = () => {
         </h1>
       </div>
 
-      {/* Atalho de admin: Regras de tags (o atendimento automático saiu — run 20b) */}
+      {/* Atalhos de admin (run 20c-2): Regras de tags + Etiquetas — o card do
+          Agente de WhatsApp saiu junto com o atendimento automático (run 20b). */}
       {isAdmin && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Link
@@ -609,6 +610,21 @@ export const Settings: React.FC = () => {
               </p>
             </div>
             <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
+          </Link>
+          <Link
+            to="/etiquetas"
+            className="flex items-center gap-4 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 shadow-xs transition-colors hover:bg-teal-100/60"
+          >
+            <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shrink-0">
+              <TagsIcon className="w-5 h-5 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-slate-900">Etiquetas</p>
+              <p className="text-xs text-slate-500">
+                Catálogo de etiquetas de contatos e alunos — criar, editar e organizar
+              </p>
+            </div>
+            <ArrowUp className="w-4 h-4 text-teal-600 -rotate-45" />
           </Link>
         </div>
       )}

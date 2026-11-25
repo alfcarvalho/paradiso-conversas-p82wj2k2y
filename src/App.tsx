@@ -6,38 +6,36 @@ import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
 
-import Rematricula from '@/pages/Rematricula'
 import Settings from '@/pages/Settings'
 import Team from '@/pages/Team'
 import CreateTeam from '@/pages/CreateTeam'
 import AcceptInvite from '@/pages/AcceptInvite'
 import ResetPassword from '@/pages/ResetPassword'
-import Importation from '@/pages/Importation'
 import Students from '@/pages/Students'
-import Birthdays from '@/pages/Birthdays'
 import TagsPage from '@/pages/Tags'
-import Wallets from '@/pages/Wallets'
 import TemplateMessages from '@/pages/TemplateMessages'
 import Contacts from '@/pages/Contacts'
 import { ContatosRevisao } from '@/pages/ContatosRevisao'
 
-import PreMatricula from '@/pages/PreMatricula'
-import AgendarVisita from '@/pages/AgendarVisita'
-import AgendaVisitas from '@/pages/AgendaVisitas'
-import NotFound from '@/pages/NotFound'
-
-// SEÇÕES COM ABAS (18/11/2026) — cada uma junta telas do mesmo assunto numa
-// entrada só do menu. As rotas originais continuam existindo e abrem a aba
-// certa, então link antigo e favorito não quebram.
-//
-// Run 11 (remoção das funções standby): /visao-geral e /captacao saíram de vez,
-// junto com /dashboard, /relatorios, /familias-fundadoras, /marketing,
-// /segmentacoes, /campanhas e /fidelizacao — digitá-las cai no NotFound.
-// /aniversarios (aba mantida) segue viva; /cadastro e /minha-equipe também.
-import FamiliasAlunos from '@/pages/FamiliasAlunos'
 import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
 import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
+import NotFound from '@/pages/NotFound'
+
+/** Run 20c-2 — destino único das rotas públicas e das páginas desligadas:
+ * o WhatsApp da escola. Redirect puro, sem tela. */
+const WHATSAPP_ESCOLA = 'https://wa.me/556131999680'
+
+function RedirectWhatsApp() {
+  React.useEffect(() => {
+    window.location.replace(WHATSAPP_ESCOLA)
+  }, [])
+  return (
+    <div className="min-h-dvh flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+      Redirecionando para o WhatsApp da escola…
+    </div>
+  )
+}
 
 /** Tela de carregamento da sessão — usada pelo ProtectedRoute e pelo AreaGuard
  * enquanto o papel/permissões do AuthContext ainda não resolveram. */
@@ -96,9 +94,10 @@ function AreaGuard({
       canViewMarketing,
       canViewDirection,
     })
-    // Manda para a área que o perfil realmente usa
+    // Manda para a área que o perfil realmente usa.
+    // Run 20c-2 — /agenda-visitas saiu; destino do CRM agora é /alunos.
     if (canViewConversations) return <Navigate to="/conversas" replace />
-    if (canViewCRM) return <Navigate to="/agenda-visitas" replace />
+    if (canViewCRM) return <Navigate to="/alunos" replace />
     // Run 20b — /atendimento-automatico saiu (bot e automações removidos):
     // o destino da Direção é o painel da equipe.
     if (canViewDirection) return <Navigate to="/minha-equipe" replace />
@@ -152,19 +151,13 @@ export function App() {
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/convite/:token" element={<AcceptInvite />} />
 
-            {/* Páginas PÚBLICAS, sem login. O slug identifica a escola.
-                `/visita/paradiso` é o PRIMEIRO contato: família preenche os
-                dados e escolhe o horário da visita. A pré-matrícula só é
-                enviada depois da visita, pela secretaria. */}
-            <Route path="/visita/:slug" element={<AgendarVisita />} />
-            <Route path="/pre-matricula/:slug" element={<PreMatricula />} />
-
-            {/* LINKS CURTOS — endereços que a escola divulga.
-                "agendamento" em vez de "/visita/paradiso". A escola é única
-                neste CRM; quando houver mais de uma, o slug volta a ser
-                obrigatório e estes atalhos apontam para a escola principal. */}
-            <Route path="/agendamento" element={<AgendarVisita />} />
-            <Route path="/matricula" element={<PreMatricula />} />
+            {/* Run 20c-2 — ROTAS PÚBLICAS viram redirect para o WhatsApp da
+                escola. Os hooks públicos do backend (public/agendamento etc.)
+                continuam vivos e intocados. */}
+            <Route path="/visita/:slug" element={<RedirectWhatsApp />} />
+            <Route path="/pre-matricula/:slug" element={<RedirectWhatsApp />} />
+            <Route path="/agendamento" element={<RedirectWhatsApp />} />
+            <Route path="/matricula" element={<RedirectWhatsApp />} />
 
             <Route
               path="/criar-escola"
@@ -226,7 +219,7 @@ export function App() {
                 }
               />
 
-              {/* ---- CRM E FUNIL ---- */}
+              {/* ---- ALUNOS (CRM) ---- */}
               {/* /familias não tem mais tela própria: a tela de funil saiu de
                   vez (run 4D, 24/11/2026) e o endereço leva para /alunos. */}
               <Route path="/familias" element={<Navigate to="/alunos" replace />} />
@@ -238,66 +231,14 @@ export function App() {
                   </AreaGuard>
                 }
               />
-              <Route
-                path="/rematricula"
-                element={
-                  <AreaGuard area="crm">
-                    <Rematricula />
-                  </AreaGuard>
-                }
-              />
-              {/* Agenda de visitas: TODOS consultam os horários (pedido do
-                  Alfredo em 14/11). Fica fora do AreaGuard de propósito — o
-                  atendente não tem área de CRM e precisa ver a agenda. Quem
-                  pode EDITAR continua sendo quem tem vínculo com a escola,
-                  garantido nas regras das coleções. */}
-              <Route path="/agenda-visitas" element={<AgendaVisitas />} />
+              {/* Run 20c-2 — /rematricula, /carteiras, /importacao,
+                  /aniversarios, /agenda-visitas e /cadastro saíram de vez junto
+                  com suas páginas: digitá-las cai no catch-all (NotFound). */}
               <Route
                 path="/etiquetas"
                 element={
                   <AreaGuard area="crm">
                     <TagsPage />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/carteiras"
-                element={
-                  <AreaGuard area="crm">
-                    <Wallets />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/importacao"
-                element={
-                  <AreaGuard area="crm">
-                    <Importation />
-                  </AreaGuard>
-                }
-              />
-
-              {/* ---- MARKETING ---- */}
-              {/* /marketing, /segmentacoes, /campanhas e /fidelizacao saíram de
-                  vez (run 11, funções standby): digitá-las cai no NotFound. */}
-              {/* A tela de aniversários continua viva (área de marketing). */}
-              <Route
-                path="/aniversarios"
-                element={
-                  <AreaGuard area="marketing">
-                    <Birthdays />
-                  </AreaGuard>
-                }
-              />
-
-              {/* ---- SEÇÕES COM ABAS ---- */}
-              {/* /visao-geral e /captacao saíram de vez (run 11, funções
-                  standby): digitá-las cai no NotFound. */}
-              <Route
-                path="/cadastro"
-                element={
-                  <AreaGuard area="crm">
-                    <FamiliasAlunos />
                   </AreaGuard>
                 }
               />
