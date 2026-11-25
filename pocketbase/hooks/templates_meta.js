@@ -218,7 +218,17 @@ routerAdd(
         if (u === 'PAUSED' || u === 'DISABLED' || u === 'LIMIT_EXCEEDED') return 'paused'
         return 'pending'
       }
-      const norm = (s) => ('' + (s || '')).trim().toLowerCase()
+      // Comparação AGRESSIVA de nome. O CRM guarda "Boas-vindas agendamento"
+      // e a Meta conhece o MESMO template como "boas_vindas_agendamento":
+      // comparar só em minúsculas faz não reconhecer e CRIAR UMA CÓPIA — daí
+      // a duplicata. Aqui acento, espaço, hífen e underscore somem.
+      const norm = (s) =>
+        ('' + (s || ''))
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '')
 
       let achados = []
       try {
