@@ -1,10 +1,6 @@
-// ARQUIVO NEUTRALIZADO — nenhuma rota registrada aqui.
+// ARQUIVO NEUTRALIZADO (Run 20c) — nenhuma rota aqui.
+// Apagar o arquivo não remove a rota já publicada do PocketBase; o único jeito
+// de matar uma rota é deixar o arquivo SEM nenhum routerAdd e publicar.
 //
-// Ferramenta de limpeza dos leads/conversas de teste, usada em 18/11/2026:
-// apagou 71 negócios, 68 conversas e 21 atividades marcadas [TESTE]/[DEMO].
-//
-// NEUTRALIZADO DE PROPÓSITO: a rota era pública (mesmo padrão dos outros
-// diagnósticos) e APAGAVA dados reais quando chamada com `dry_run: false`.
-// Deixar isso no ar é risco desnecessário. Sem `routerAdd`, a rota não existe.
-//
-// Provado 404 em produção. Pode ser apagado em deploy futuro.
+// Era a rota de limpeza de conversas de teste:
+// POST+GET /backend/v1/whatsapp/limpar-testes

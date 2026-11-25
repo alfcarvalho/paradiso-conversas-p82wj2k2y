@@ -1,7 +1,6 @@
-// ARQUIVO NEUTRALIZADO — nenhuma rota registrada aqui.
+// ARQUIVO NEUTRALIZADO (Run 20c) — nenhuma rota aqui.
+// Apagar o arquivo não remove a rota já publicada do PocketBase; o único jeito
+// de matar uma rota é deixar o arquivo SEM nenhum routerAdd e publicar.
 //
-// Diagnóstico de recuperação da fila da Meta + inventário de leads de teste,
-// usado em 18/11/2026. Conclusão: 9 mensagens foram recuperadas pelo reenvio
-// automático da Meta (log "mensagem antiga (Nh)"); não existe API de replay.
-//
-// Sem `routerAdd`, a rota não existe. Pode ser apagado em deploy futuro.
+// Já estava sem routerAdd (Run 20b); arquivo mantido só como registro:
+// diagnóstico de recuperação do webhook.
