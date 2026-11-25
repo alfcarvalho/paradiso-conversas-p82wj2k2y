@@ -14,6 +14,7 @@ import {
   ordenarPorAtividade,
 } from './conversasUtils'
 import { chaveTelefone as chaveTelefoneLib, ultimos8 } from '@/lib/telefone'
+import pb from '@/lib/pocketbase/client'
 import { normalizarTexto } from '@/lib/texto'
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
@@ -54,6 +55,31 @@ export function Conversas() {
 
   const teamId = team?.id
   const telefoneUrl = searchParams.get('telefone') || ''
+
+  // Números de origem do WhatsApp do time (whatsapp_settings): principal e
+  // família. Usados só para o indicador colorido de origem nas conversas.
+  const [numerosOrigem, setNumerosOrigem] = useState({ principal: '', familia: '' })
+  useEffect(() => {
+    if (!teamId) return
+    let vivo = true
+    pb.collection('whatsapp_settings')
+      .getFirstListItem<{ phone_number_id?: string; phone_number_id_familia?: string }>(
+        `team="${teamId}"`,
+      )
+      .then((r) => {
+        if (vivo)
+          setNumerosOrigem({
+            principal: r.phone_number_id || '',
+            familia: r.phone_number_id_familia || '',
+          })
+      })
+      .catch(() => {
+        // Sem configuração legível: a lista segue sem indicador de origem.
+      })
+    return () => {
+      vivo = false
+    }
+  }, [teamId])
 
   const carregar = useCallback(async () => {
     if (!teamId) return
@@ -314,6 +340,7 @@ export function Conversas() {
             membros={membros}
             busca={busca}
             onBusca={setBusca}
+            numerosOrigem={numerosOrigem}
             onAtualizar={aoAtualizar}
             onCriada={aoCriarConversa}
             tagsDe={tagsDe}

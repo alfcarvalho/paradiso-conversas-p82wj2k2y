@@ -8,6 +8,7 @@ import {
   Plus,
   Sparkles,
   ExternalLink,
+  ChevronLeft,
   ChevronRight,
   Clock,
   AlertTriangle,
@@ -581,9 +582,6 @@ export const Students: React.FC = () => {
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <GraduationCap className="w-5 h-5 text-teal-600" />
             <span>Módulo 9 — Gestão de Alunos Matriculados</span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-              {students.length} alunos
-            </span>
           </h1>
         </div>
 
@@ -856,6 +854,41 @@ export const Students: React.FC = () => {
             )}
           </TableBody>
         </Table>
+        {filteredStudents.length > TAMANHO_PAGINA && (
+          <nav
+            aria-label="Paginação de alunos"
+            className="flex items-center justify-between gap-2 border-t border-slate-200 px-4 py-3"
+          >
+            <span className="text-xs text-slate-500">
+              Página {paginaAtual} de {totalPaginas}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 px-2"
+                onClick={() => setPagina(paginaAtual - 1)}
+                disabled={paginaAtual <= 1}
+                aria-label="Página anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+              <span className="px-2 text-xs font-semibold tabular-nums text-slate-700">
+                {paginaAtual} / {totalPaginas}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 px-2"
+                onClick={() => setPagina(paginaAtual + 1)}
+                disabled={paginaAtual >= totalPaginas}
+                aria-label="Próxima página"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </nav>
+        )}
       </div>
 
       {/* STUDENT DETAIL DRAWER (Ficha Completa 360°) */}

@@ -72,6 +72,8 @@ interface ListaConversasProps {
   gruposAlunosDe: (c: WhatsAppConversa) => TagAlunoExibicao[]
   /** Carga de students terminou (false = spinner central, não por linha). */
   alunosProntos?: boolean
+  /** Números de origem do time: principal (cor A) e família (cor B). */
+  numerosOrigem: { principal: string; familia: string }
 }
 
 // ------------------- Prévia da última mensagem (mídia) -------------------
@@ -117,7 +119,15 @@ export function ListaConversas({
   onFiltroTags,
   gruposAlunosDe,
   alunosProntos = false,
+  numerosOrigem,
 }: ListaConversasProps) {
+  /** Origem da conversa pelo phone_number_id gravado nela (sem query). */
+  const origemDe = (c: WhatsAppConversa): 'principal' | 'familia' | null => {
+    if (!c.phone_number_id) return null
+    if (c.phone_number_id === numerosOrigem.principal) return 'principal'
+    if (c.phone_number_id === numerosOrigem.familia) return 'familia'
+    return null
+  }
   const comBadge = useMemo(() => {
     // Conversas que dividem o MESMO telefone com outra na lista atual recebem
     // o badge com o final do número (lista e janela usam a mesma regra).
@@ -160,6 +170,7 @@ export function ListaConversas({
     const selecionada = c.id === selecionadaId
     const previa = previaUltima(c)
     const badge = comBadge.has(c.id) ? finalDoNumero(c.phone_number) : ''
+    const origem = origemDe(c)
     const tags = tagsDe(c)
     return (
       <li key={c.id}>
@@ -181,6 +192,17 @@ export function ListaConversas({
               {nomeDaConversa(c)}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {origem && (
+                <span
+                  role="img"
+                  title={origem === 'principal' ? 'Número principal' : 'Número da família'}
+                  aria-label={origem === 'principal' ? 'Número principal' : 'Número da família'}
+                  className={cn(
+                    'h-2.5 w-2.5 shrink-0 rounded-full',
+                    origem === 'principal' ? 'bg-teal-500' : 'bg-violet-500',
+                  )}
+                />
+              )}
               {badge && (
                 <span
                   title={`Número ${c.phone_number}`}
@@ -247,6 +269,19 @@ export function ListaConversas({
         onAtualizar={onAtualizar}
         onCriada={onCriada}
       />
+
+      {(numerosOrigem.principal || numerosOrigem.familia) && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-teal-500" aria-hidden="true" />
+            Número principal
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-violet-500" aria-hidden="true" />
+            Número da família
+          </span>
+        </div>
+      )}
 
       <div className="flex border-b border-slate-200">
         {abas.map((a) => (
