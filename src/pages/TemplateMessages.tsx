@@ -58,7 +58,6 @@ import { useToast } from '@/hooks/use-toast'
 
 const CANAIS: { id: TemplateChannel; label: string }[] = [
   { id: 'whatsapp', label: 'WhatsApp' },
-  { id: 'rd_station', label: 'RD Station' },
   { id: 'gupshup', label: 'Gupshup' },
   { id: 'dialogflow', label: 'Dialogflow' },
   { id: 'messenger', label: 'Messenger' },

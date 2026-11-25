@@ -654,7 +654,8 @@ export interface Wallet extends RecordModel {
 // Templates, Segmentações e Campanhas
 // ---------------------------------------------------------------------------
 export type TemplateStatus = 'approved' | 'pending' | 'rejected' | 'draft' | 'paused'
-export type TemplateChannel = 'whatsapp' | 'rd_station' | 'gupshup' | 'dialogflow' | 'messenger'
+// rd_station saiu do canal (run 11): RD Station abandonado.
+export type TemplateChannel = 'whatsapp' | 'gupshup' | 'dialogflow' | 'messenger'
 export type MetaCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
 
 export interface TemplateCategory extends RecordModel {
@@ -800,31 +801,6 @@ export const REQUIRED_ENROLLMENT_DOCS = [
   { key: 'declaracao_transferencia', label: 'Declaração de Transferência / Histórico' },
   { key: 'foto_3x4', label: 'Foto 3x4' },
 ] as const
-
-export interface RdContact {
-  id: string
-  name: string
-  phone: string
-  email: string
-  address: string
-  city: string
-  state: string
-  zip: string
-  company: string
-  role: string
-  custom_fields?: Record<string, any>
-  created_at?: string
-  updated_at?: string
-}
-
-export interface RdContactsResponse {
-  success: boolean
-  total: number
-  count: number
-  contacts: RdContact[]
-  error?: string
-  details?: string
-}
 
 export interface WhatsAppOfficialStatus {
   configured: boolean

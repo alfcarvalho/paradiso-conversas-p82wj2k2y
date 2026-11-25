@@ -347,9 +347,10 @@ export const Layout: React.FC = () => {
 
     // Um item de seção fica ativo quando QUALQUER aba dela está aberta —
     // inclusive as rotas antigas, que continuam funcionando.
+    // Run 11 (funções standby): /visao-geral, /captacao e as telas de
+    // marketing/relatórios saíram de vez — o mapa não as lista mais, e as
+    // rotas caem no NotFound em App.tsx.
     const equivalente: Record<string, string[]> = {
-      '/visao-geral': ['/relatorios', '/familias-fundadoras'],
-      '/captacao': ['/marketing', '/segmentacoes', '/campanhas', '/fidelizacao', '/aniversarios'],
       '/cadastro': [
         '/familias',
         '/alunos',

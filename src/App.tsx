@@ -5,11 +5,8 @@ import { Toaster } from '@/components/ui/toaster'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
-import Dashboard from '@/pages/Dashboard'
 
 import Rematricula from '@/pages/Rematricula'
-import Loyalty from '@/pages/Loyalty'
-import Reports from '@/pages/Reports'
 import Settings from '@/pages/Settings'
 import Team from '@/pages/Team'
 import CreateTeam from '@/pages/CreateTeam'
@@ -20,14 +17,10 @@ import Automations from '@/pages/Automations'
 import AgentsAndSkills from '@/pages/AgentsAndSkills'
 import Importation from '@/pages/Importation'
 import Students from '@/pages/Students'
-import FoundingFamilies from '@/pages/FoundingFamilies'
 import Birthdays from '@/pages/Birthdays'
 import TagsPage from '@/pages/Tags'
 import Wallets from '@/pages/Wallets'
 import TemplateMessages from '@/pages/TemplateMessages'
-import Segments from '@/pages/Segments'
-import Campaigns from '@/pages/Campaigns'
-import Marketing from '@/pages/Marketing'
 import Contacts from '@/pages/Contacts'
 import { ContatosRevisao } from '@/pages/ContatosRevisao'
 
@@ -39,8 +32,11 @@ import NotFound from '@/pages/NotFound'
 // SEÇÕES COM ABAS (18/11/2026) — cada uma junta telas do mesmo assunto numa
 // entrada só do menu. As rotas originais continuam existindo e abrem a aba
 // certa, então link antigo e favorito não quebram.
-import VisaoGeral from '@/pages/VisaoGeral'
-import Captacao from '@/pages/Captacao'
+//
+// Run 11 (remoção das funções standby): /visao-geral e /captacao saíram de vez,
+// junto com /dashboard, /relatorios, /familias-fundadoras, /marketing,
+// /segmentacoes, /campanhas e /fidelizacao — digitá-las cai no NotFound.
+// /aniversarios (aba mantida) segue viva; /cadastro e /minha-equipe também.
 import FamiliasAlunos from '@/pages/FamiliasAlunos'
 import AtendimentoAutomatico from '@/pages/AtendimentoAutomatico'
 import MinhaEquipe from '@/pages/MinhaEquipe'
@@ -107,7 +103,9 @@ function AreaGuard({
     // Manda para a área que o perfil realmente usa
     if (canViewConversations) return <Navigate to="/conversas" replace />
     if (canViewCRM) return <Navigate to="/agenda-visitas" replace />
-    if (canViewDirection) return <Navigate to="/dashboard" replace />
+    // /dashboard saiu de vez (run 11, funções standby): o destino da Direção é
+    // o atendimento automático, que continua vivo.
+    if (canViewDirection) return <Navigate to="/atendimento-automatico" replace />
     return <Navigate to="/entrar" replace />
   }
 
@@ -284,38 +282,9 @@ export function App() {
               />
 
               {/* ---- MARKETING ---- */}
-              <Route
-                path="/marketing"
-                element={
-                  <AreaGuard area="marketing">
-                    <Marketing />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/segmentacoes"
-                element={
-                  <AreaGuard area="marketing">
-                    <Segments />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/campanhas"
-                element={
-                  <AreaGuard area="marketing">
-                    <Campaigns />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/fidelizacao"
-                element={
-                  <AreaGuard area="marketing">
-                    <Loyalty />
-                  </AreaGuard>
-                }
-              />
+              {/* /marketing, /segmentacoes, /campanhas e /fidelizacao saíram de
+                  vez (run 11, funções standby): digitá-las cai no NotFound. */}
+              {/* A tela de aniversários continua viva (área de marketing). */}
               <Route
                 path="/aniversarios"
                 element={
@@ -326,22 +295,8 @@ export function App() {
               />
 
               {/* ---- SEÇÕES COM ABAS ---- */}
-              <Route
-                path="/visao-geral"
-                element={
-                  <AreaGuard area="direcao">
-                    <VisaoGeral />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/captacao"
-                element={
-                  <AreaGuard area="marketing">
-                    <Captacao />
-                  </AreaGuard>
-                }
-              />
+              {/* /visao-geral e /captacao saíram de vez (run 11, funções
+                  standby): digitá-las cai no NotFound. */}
               <Route
                 path="/cadastro"
                 element={
@@ -368,30 +323,8 @@ export function App() {
               />
 
               {/* ---- DIREÇÃO ---- */}
-              <Route
-                path="/dashboard"
-                element={
-                  <AreaGuard area="direcao">
-                    <Dashboard />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/relatorios"
-                element={
-                  <AreaGuard area="direcao">
-                    <Reports />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/familias-fundadoras"
-                element={
-                  <AreaGuard area="direcao">
-                    <FoundingFamilies />
-                  </AreaGuard>
-                }
-              />
+              {/* /dashboard, /relatorios e /familias-fundadoras saíram de vez
+                  (run 11, funções standby): digitá-las cai no NotFound. */}
               <Route
                 path="/agentes"
                 element={
