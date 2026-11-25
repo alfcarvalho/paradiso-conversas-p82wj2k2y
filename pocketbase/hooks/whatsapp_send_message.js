@@ -270,27 +270,46 @@ routerAdd(
         try {
           if (teamId) {
             const inputDigits = digits
-            const chave = inputDigits.length > 9 ? inputDigits.slice(-9) : inputDigits
+            // CASAMENTO DO TELEFONE — O NONO DÍGITO (25/11/2026)
+            //
+            // O MESMO celular vive em duas grafias no banco:
+            //   +55 61 98233-6362  (12 dígitos, sem o nono)
+            //   +55 61 99823-36362 (13 dígitos, com o nono)
+            // Comparar só os 9 últimos dígitos NÃO casa esses dois
+            // ("182336362" ≠ "982336362") — e o envio então CRIAVA OUTRA
+            // CONVERSA em vez de usar a que já existia. Foi assim que o
+            // template saiu por uma conversa e a resposta da família abriu
+            // outra (caso Vitória, 25/11). Os 8 últimos dígitos são iguais
+            // nas duas grafias e resolvem a divergência.
+            const ch9 = (d) => (d.length > 9 ? d.slice(-9) : d)
+            const ch8 = (d) => (d.length > 8 ? d.slice(-8) : d)
+            const chave = ch9(inputDigits)
+            const chave8 = ch8(inputDigits)
 
-            // procura a conversa pelo telefone (comparando os últimos 9 dígitos)
+            // procura a conversa pelo telefone (9 dígitos, caindo para 8)
             let conv = null
             try {
               const achadas = $app.findRecordsByFilter(
                 'whatsapp_conversations',
-                'team = {:t}',
-                '-created',
+                'team = {:t} && deleted_at = ""',
+                '-last_message_at',
                 300,
                 0,
                 { t: teamId },
               )
+              let por8 = null
               for (let i = 0; i < achadas.length; i++) {
                 const tel = (achadas[i].getString('phone_number') || '').replace(/\D/g, '')
-                const chaveTel = tel.length > 9 ? tel.slice(-9) : tel
-                if (chaveTel && chaveTel === chave) {
+                if (!tel) continue
+                if (chave && ch9(tel) === chave) {
                   conv = achadas[i]
                   break
                 }
+                if (!por8 && chave8 && ch8(tel) === chave8) {
+                  por8 = achadas[i]
+                }
               }
+              if (!conv && por8) conv = por8
             } catch (_) {}
 
             const convCol = $app.findCollectionByNameOrId('whatsapp_conversations')
