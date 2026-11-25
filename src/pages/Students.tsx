@@ -9,8 +9,6 @@ import {
   Sparkles,
   ExternalLink,
   ChevronRight,
-  Sun,
-  Moon,
   Clock,
   AlertTriangle,
   FileCheck2,
@@ -496,22 +494,19 @@ export const Students: React.FC = () => {
     switch (shift) {
       case 'matutino':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-            <Sun className="w-3 h-3 text-amber-600" />
+          <span className="inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
             Matutino
           </span>
         )
       case 'vespertino':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200">
-            <Moon className="w-3 h-3 text-indigo-600" />
+          <span className="inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200">
             Vespertino
           </span>
         )
       case 'integral':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200">
-            <Clock className="w-3 h-3 text-teal-600" />
+          <span className="inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200">
             Integral
           </span>
         )
@@ -553,15 +548,30 @@ export const Students: React.FC = () => {
     return null
   }
 
-  // Summary counts
-  const totalStudents = students.length
-  const overrideCount = students.filter((s) => s.grade_override).length
-  const matutinoCount = students.filter(
-    (s) => s.shift === 'matutino' && s.status === 'ativo',
-  ).length
-  const vespertinoCount = students.filter(
-    (s) => s.shift === 'vespertino' && s.status === 'ativo',
-  ).length
+  // Contadores por tag (escopo aluno), recalculados sobre os alunos já
+  // filtrados (em memória). Clicar aplica o filtro de tag.
+  const contadoresTag = useMemo(() => {
+    return tagsFiltro.map((t) => {
+      const n = filteredStudents.reduce((acc, s) => {
+        const ids = tagsOverride[s.id] ?? (Array.isArray(s.tags) ? s.tags : [])
+        return ids.includes(t.id) ? acc + 1 : acc
+      }, 0)
+      return { id: t.id, nome: t.name, n }
+    })
+  }, [tagsFiltro, filteredStudents, tagsOverride])
+
+  // Paginação em memória: 20 alunos por página sobre o conjunto já carregado.
+  const TAMANHO_PAGINA = 20
+  const [pagina, setPagina] = useState(1)
+  const totalPaginas = Math.max(1, Math.ceil(filteredStudents.length / TAMANHO_PAGINA))
+  const paginaAtual = Math.min(pagina, totalPaginas)
+  const alunosPagina = useMemo(
+    () => filteredStudents.slice((paginaAtual - 1) * TAMANHO_PAGINA, paginaAtual * TAMANHO_PAGINA),
+    [filteredStudents, paginaAtual],
+  )
+  useEffect(() => {
+    setPagina(1)
+  }, [searchQuery, filterTag, filterGrade, filterShift, filterStatus, filterPlan, filterSituacao])
 
   return (
     <div className="space-y-6 pb-12">
@@ -599,63 +609,24 @@ export const Students: React.FC = () => {
         </div>
       </div>
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-500 block">
-                Total de Alunos
-              </span>
-              <span className="text-xl font-extrabold text-slate-900">{totalStudents}</span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-500 block">Turno Matutino</span>
-              <span className="text-xl font-extrabold text-amber-700">{matutinoCount}</span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
-              <Sun className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-2xl border-slate-200/80 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-500 block">
-                Turno Vespertino
-              </span>
-              <span className="text-xl font-extrabold text-indigo-700">{vespertinoCount}</span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-              <Moon className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card
-          className={`rounded-2xl border-slate-200/80 shadow-xs ${overrideCount > 0 ? 'bg-amber-50/40 border-amber-200/70' : ''}`}
-        >
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-600 block">
-                Exceções por Laudo
-              </span>
-              <span className="text-xl font-extrabold text-amber-800">{overrideCount}</span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
+      {/* Contadores por tag (clicáveis: aplicam o filtro de tag) */}
+      <div className="flex flex-wrap gap-2">
+        {contadoresTag.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setFilterTag(filterTag === c.id ? 'all' : c.id)}
+            aria-pressed={filterTag === c.id}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-md border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
+              filterTag === c.id
+                ? 'bg-teal-600 text-white border-teal-600'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <span>{c.nome}</span>
+            <span className="tabular-nums">{c.n}</span>
+          </button>
+        ))}
       </div>
 
       {/* Filters Bar */}
@@ -711,20 +682,6 @@ export const Students: React.FC = () => {
                 <SelectItem value="concluiu">Concluiu</SelectItem>
                 <SelectItem value="transferido">Transferido</SelectItem>
                 <SelectItem value="desistente">Desistente</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Override filter */}
-          <div>
-            <Select value={filterOverride} onValueChange={setFilterOverride}>
-              <SelectTrigger className="h-9 text-xs bg-slate-50">
-                <SelectValue placeholder="Exceções" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as Fichas</SelectItem>
-                <SelectItem value="override">Com Exceção de Série</SelectItem>
-                <SelectItem value="standard">Padrão por Idade</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -803,44 +760,29 @@ export const Students: React.FC = () => {
                 </TableCell>
               </TableRow>
             ) : (
-              filteredStudents.map((student) => (
+              alunosPagina.map((student) => (
                 <TableRow
                   key={student.id}
                   onClick={() => setSelectedStudent(student)}
                   className="hover:bg-slate-50/70 transition-colors cursor-pointer"
                 >
                   <TableCell className="py-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 text-xs font-bold flex items-center justify-center shrink-0">
-                        {student.full_name ? student.full_name.charAt(0).toUpperCase() : 'A'}
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-slate-900 block truncate">
-                          {student.full_name}
-                        </span>
-                        <span className="text-[10px] text-slate-500">
-                          {student.class || 'Turma A'}
-                        </span>
-                      </div>
-                    </div>
+                    <span className="text-xs font-bold text-slate-900 block truncate">
+                      {student.full_name}
+                    </span>
                   </TableCell>
 
                   <TableCell className="py-3 text-xs">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-bold text-slate-800">{student.grade}</span>
-                      {student.grade_override && (
-                        <span
-                          className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-0.5"
-                          title={student.grade_override_reason || 'Exceção por laudo pedagógico'}
-                        >
-                          <AlertTriangle className="w-2.5 h-2.5 text-amber-700" />
-                          Exceção
-                        </span>
-                      )}
+                      <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                        {student.class
+                          ? `Turma ${String(student.class)
+                              .replace(/^Turma\s+/i, '')
+                              .trim()}`
+                          : 'Turma A'}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded mt-0.5 inline-block">
-                      {student.class || 'Turma A'}
-                    </span>
                   </TableCell>
 
                   <TableCell className="py-3 text-xs">
@@ -853,17 +795,29 @@ export const Students: React.FC = () => {
                   </TableCell>
 
                   <TableCell className="py-3 text-xs">
-                    <span className="text-slate-800 block truncate">
-                      {nomeResponsavel(student) ||
-                        student.father_name ||
-                        student.mother_name ||
-                        'Responsável cadastrado'}
-                    </span>
-                    <span className="text-[10px] text-slate-500 block truncate">
-                      {formatarTelefoneExibicao(student.father_phone) ||
-                        formatarTelefoneExibicao(student.mother_phone) ||
-                        '-'}
-                    </span>
+                    <div className="space-y-1.5">
+                      {[
+                        { nome: student.father_name, tel: student.father_phone, rotulo: 'Pai' },
+                        { nome: student.mother_name, tel: student.mother_phone, rotulo: 'Mãe' },
+                      ]
+                        .filter((r) => r.nome || r.tel)
+                        .map((r) => (
+                          <div key={r.rotulo} className="min-w-0">
+                            <span className="text-xs text-slate-800 block truncate">
+                              {r.nome || r.rotulo}
+                            </span>
+                            <span className="text-[11px] text-slate-500 block truncate">
+                              {formatarTelefoneExibicao(r.tel) || '-'}
+                            </span>
+                          </div>
+                        ))}
+                      {!student.father_name &&
+                        !student.mother_name &&
+                        !student.father_phone &&
+                        !student.mother_phone && (
+                          <span className="text-xs text-slate-500">Responsável cadastrado</span>
+                        )}
+                    </div>
                   </TableCell>
 
                   <TableCell className="py-3 text-xs font-bold text-slate-700">
@@ -1212,20 +1166,6 @@ export const Students: React.FC = () => {
                 onChange={setNewGrade}
                 grades={grades}
                 triggerClassName="h-9"
-              />
-            </div>
-
-            {/* Motivo da exceção (laudo / alocação manual) — sem data de
-                nascimento no form: datas ficam fora do app por diretriz. */}
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">
-                Motivo da Exceção / Laudo Pedagógico (opcional)
-              </Label>
-              <Input
-                value={newOverrideReason}
-                onChange={(e) => setNewOverrideReason(e.target.value)}
-                placeholder="Ex: Laudo pedagógico — avanço autorizado pela coordenação"
-                className="h-9 text-xs"
               />
             </div>
 
