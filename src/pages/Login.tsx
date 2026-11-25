@@ -67,7 +67,7 @@ export const Login: React.FC = () => {
     }
   }, [])
 
-  const from = (location.state as any)?.from?.pathname || '/dashboard'
+  const from = (location.state as any)?.from?.pathname || '/conversas'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
