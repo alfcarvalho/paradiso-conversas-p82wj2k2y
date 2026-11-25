@@ -10,48 +10,42 @@
 //   Meta já tivesse decidido. E "template que existe só no CRM é armadilha":
 //   a tela oferecia nomes que a Meta não conhecia.
 //
-// ROTAS (todas em /backend/v1/templates)
+// ROTAS (todas em /backend/v1/templates, exigem sessão)
 //
 //   GET  /backend/v1/templates/meta/listar
 //        Lê a Meta: GET /{WABA}/message_templates. Devolve nome, status,
 //        categoria, idioma e motivo de rejeição. NÃO grava nada.
 //
-//   POST /backend/v1/templates/meta/sincronizar
+//   POST /backend/v1/templates/meta/sincronizar   {team_id}
 //        Lê a Meta, CRIA os que só existem lá no CRM e ATUALIZA o status
-//        dos que já existem (nome normalizado, team + meta_template_name).
+//        dos que já existem (por meta_template_name ou name).
 //        Grava `synced_at` e `meta_template_id`.
 //
-//   POST /backend/v1/templates/meta/submeter
-//        Submete um template JÁ CADASTRADO no CRM para a Meta.
-//        POST /{WABA}/message_templates com components montados a partir
-//        do registro. Grava o id devolvido e o status PENDING.
+//   POST /backend/v1/templates/meta/submeter      {template_id} | {meta_template_name}
 //
 // MAPA DE STATUS (Meta -> CRM) — a Meta responde em maiúsculas
 //   APPROVED            -> approved
 //   REJECTED            -> rejected
 //   PAUSED              -> paused
 //   PENDING/IN_APPEAL   -> pending
-//   (LIMIT_EXCEEDED, DISABLED e DESABILITADO -> paused, para não parecer pronto)
+//   (LIMIT_EXCEEDED, DISABLED) -> paused, para não parecer pronto
 //
 // SEGURANÇA
 //   - Token e WABA ficam no servidor ($secrets / env); nunca voltam no corpo.
-//   - Autoriza usuário logado (admin do time) OU chave interna x-internal-key.
+//   - Autoriza usuário logado OU chave interna x-internal-key.
 //   - Nenhuma rota apaga dado; `sincronizar` só cria e atualiza status.
 //   - O corpo de erro da Meta é devolvido truncado, sem token.
+//
+// ARMADILHA DESTA JSVM (docs/REGRAS.md, seção 7): helper declarado FORA do
+// callback do routerAdd não existe em runtime — cada callback roda em um pool
+// de VM separado. Por isso todo helper está INLINE em cada rota.
 // ============================================================================
-
-// ---------------------------------------------------------------------------
-// Helpers INLINE em cada callback: nesta JSVM (PocketBase) uma função
-// declarada fora do callback do routerAdd NÃO existe em runtime — cada
-// callback roda em um pool de VM separado (ver docs/REGRAS.md, seção 7).
-// ---------------------------------------------------------------------------
 
 routerAdd(
   'GET',
   '/backend/v1/templates/meta/listar',
   (e) => {
     try {
-      // ---- autorização: usuário logado OU chave interna -------------------
       let internalKey = ''
       try {
         internalKey = ($secrets.get('BOT_INTERNAL_KEY') || '').trim()
@@ -63,9 +57,7 @@ routerAdd(
       const isUser = Boolean(e.auth && e.auth.id)
       if (!isInternal && !isUser) return e.unauthorizedError('Não autorizado')
 
-      // ---- credenciais ---------------------------------------------------
       let token = ''
-      let waba = ''
       let pid = ''
       try {
         token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
@@ -73,15 +65,9 @@ routerAdd(
       } catch (_) {}
       if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
       if (!pid) pid = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
-      // A WABA não está em segredo neste projeto: foi descoberta por
-      // GET /{phone_number_id}?fields=health_status (entity_type === 'WABA').
-      waba = ($os.getenv('WHATSAPP_BUSINESS_ACCOUNT_ID') || '').trim()
+      if (!token) return e.json(200, { ok: false, erro: 'WHATSAPP_TOKEN ausente no servidor' })
 
-      if (!token) {
-        return e.json(200, { ok: false, erro: 'WHATSAPP_TOKEN ausente no servidor' })
-      }
-
-      // Sem o id da WABA no ambiente: descobre pelo número.
+      let waba = ($os.getenv('WHATSAPP_BUSINESS_ACCOUNT_ID') || '').trim()
       if (!waba && pid) {
         try {
           const r = $http.send({
@@ -96,9 +82,8 @@ routerAdd(
           if (ent && ent.entity_type === 'WABA') waba = (ent.id || ent.entity_id || '').trim()
         } catch (_) {}
       }
-      if (!waba) waba = '1435566525420708' // WABA "Escola Paradiso" (verificada)
+      if (!waba) waba = '1435566525420708'
 
-      // ---- leitura na Meta ------------------------------------------------
       const url =
         'https://graph.facebook.com/v21.0/' +
         waba +
@@ -235,6 +220,15 @@ routerAdd(
       }
       const norm = (s) => ('' + (s || '')).trim().toLowerCase()
 
+      let achados = []
+      try {
+        achados = $app.findRecordsByFilter('message_templates', 'team = {:t}', '-created', 500, 0, {
+          t: teamId,
+        })
+      } catch (_) {
+        achados = []
+      }
+
       const criados = []
       const atualizados = []
       const iguais = []
@@ -259,33 +253,19 @@ routerAdd(
 
         const novoStatus = mapaStatus(t.status)
 
-        // Procura no CRM do time: por meta_template_name OU por name.
-        let achados = []
-        try {
-          achados = $app.findRecordsByFilter(
-            'message_templates',
-            'team = {:t}',
-            '-created',
-            500,
-            0,
-            { t: teamId },
-          )
-        } catch (_) {
-          achados = []
-        }
         let reg = null
         for (let k = 0; k < achados.length; k++) {
           const r = achados[k]
-          const a = norm(r.getString('meta_template_name'))
-          const b = norm(r.getString('name'))
-          if (a === norm(nomeMeta) || b === norm(nomeMeta)) {
+          if (
+            norm(r.getString('meta_template_name')) === norm(nomeMeta) ||
+            norm(r.getString('name')) === norm(nomeMeta)
+          ) {
             reg = r
             break
           }
         }
 
         if (!reg) {
-          // Não existe no CRM: CRIA (senão a tela não mostra o que a Meta tem).
           try {
             const nova = new Record($app.findCollectionByNameOrId('message_templates'))
             nova.set('team', teamId)
@@ -303,14 +283,13 @@ routerAdd(
             nova.set('synced_at', new Date().toISOString())
             nova.set('created_by_name', 'Sincronização com a Meta')
             $app.save(nova)
-            criados.push({ nome: nomeMeta, status: novoStatus, origem: 'meta' })
+            criados.push({ nome: nomeMeta, status: novoStatus })
           } catch (errCria) {
             criados.push({ nome: nomeMeta, erro: errCria.message })
           }
           continue
         }
 
-        // Existe: atualiza status, id, categoria e synced_at.
         const statusAtual = ('' + reg.getString('status')).trim()
         let mudou = false
         if (statusAtual !== novoStatus) {
@@ -332,11 +311,8 @@ routerAdd(
           atualizados.push({ nome: nomeMeta, erro: errSave.message })
           continue
         }
-        if (mudou) {
-          atualizados.push({ nome: nomeMeta, de: statusAtual, para: novoStatus })
-        } else {
-          iguais.push({ nome: nomeMeta, status: novoStatus })
-        }
+        if (mudou) atualizados.push({ nome: nomeMeta, de: statusAtual, para: novoStatus })
+        else iguais.push({ nome: nomeMeta, status: novoStatus })
       }
 
       return e.json(200, {
@@ -374,7 +350,11 @@ routerAdd(
       const info = e.requestInfo()
       const corpoReq = info.body || {}
       const templateId = (corpoReq.template_id || '').trim()
-      if (!templateId) return e.json(400, { ok: false, erro: 'template_id é obrigatório' })
+      const porNome = (corpoReq.meta_template_name || corpoReq.name || '').trim()
+      const teamReq = (corpoReq.team_id || info.query.team_id || '').trim()
+      if (!templateId && !porNome) {
+        return e.json(400, { ok: false, erro: 'informe template_id ou meta_template_name' })
+      }
 
       let token = ''
       let pid = ''
@@ -404,11 +384,39 @@ routerAdd(
       if (!waba) waba = '1435566525420708'
 
       let reg = null
-      try {
-        reg = $app.findRecordById('message_templates', templateId)
-      } catch (_) {
-        return e.json(404, { ok: false, erro: 'Template não encontrado no CRM' })
+      if (templateId) {
+        try {
+          reg = $app.findRecordById('message_templates', templateId)
+        } catch (_) {
+          reg = null
+        }
       }
+      if (!reg && porNome) {
+        let lista = []
+        try {
+          lista = teamReq
+            ? $app.findRecordsByFilter(
+                'message_templates',
+                'team = {:t} && (meta_template_name = {:n} || name = {:n})',
+                '-created',
+                5,
+                0,
+                { t: teamReq, n: porNome },
+              )
+            : $app.findRecordsByFilter(
+                'message_templates',
+                'meta_template_name = {:n} || name = {:n}',
+                '-created',
+                5,
+                0,
+                { n: porNome },
+              )
+        } catch (_) {
+          lista = []
+        }
+        if (lista.length > 0) reg = lista[0]
+      }
+      if (!reg) return e.json(404, { ok: false, erro: 'Template não encontrado no CRM' })
 
       const nomeMeta = (reg.getString('meta_template_name') || reg.getString('name') || '').trim()
       const corpo = reg.getString('body') || ''
@@ -421,7 +429,6 @@ routerAdd(
       if (!corpo.trim())
         return e.json(400, { ok: false, erro: 'O template não tem corpo de texto' })
 
-      // ---- nome técnico da Meta: minúsculas, sem acento, [a-z0-9_] -------
       const nomeTecnico = nomeMeta
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -431,8 +438,6 @@ routerAdd(
         .replace(/^_|_$/g, '')
         .slice(0, 60)
 
-      // ---- variáveis {{n}}: a Meta EXIGE exemplo para cada uma -----------
-      // O corpo é enviado como veio; o exemplo é genérico e serve só à revisão.
       const numeros = []
       const reVars = /\{\{(\d+)\}\}/g
       let m = reVars.exec(corpo)
@@ -449,11 +454,8 @@ routerAdd(
       }
       const corpoMeta = { type: 'BODY', text: corpo }
       if (numeros.length > 0) {
-        // Exemplos da Meta: mesmo comprimento da última variável.
         const exemplos = []
-        for (let i = 1; i <= numeros[numeros.length - 1]; i++) {
-          exemplos.push('exemplo ' + i)
-        }
+        for (let i = 1; i <= numeros[numeros.length - 1]; i++) exemplos.push('exemplo ' + i)
         corpoMeta.example = { body_text: [exemplos] }
       }
       componentes.push(corpoMeta)
@@ -502,7 +504,6 @@ routerAdd(
         })
       }
 
-      // ---- erro da Meta: devolve o motivo cru, truncado -------------------
       return e.json(200, {
         ok: false,
         status_http: res.statusCode,
