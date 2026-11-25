@@ -1147,15 +1147,33 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 continue
               }
               if (!convReg) {
+                // Run 16 — NASCE COM ORIGEM E NOME: a Meta conta a janela de
+                // 24h POR NÚMERO de WhatsApp, e a conversa criada na pausa
+                // não pode nascer sem o phone_number_id de onde a mensagem
+                // ENTROU (caso Tiago 25/11: conversa nova com origem vazia →
+                // resposta do atendente saía pelo número da config → erro
+                // 131047 "re-engagement message" com janela correta). Nomes:
+                // display_name = nome da família na tela; profile_name = nome
+                // do perfil do WhatsApp que a Meta mandou.
                 const convColReg = $app.findCollectionByNameOrId('whatsapp_conversations')
                 convReg = new Record(convColReg)
                 convReg.set('team', teamId)
                 convReg.set('phone_number', '+' + telReg)
+                if (phoneNumberId) convReg.set('phone_number_id', phoneNumberId)
+                if (profileName) convReg.set('display_name', profileName)
+                if (profileName) convReg.set('profile_name', profileName)
                 convReg.set('family_name', profileName || 'Contato +' + telReg)
                 // 'bot' NÃO existe no select (bot_active | human_takeover |
                 // closed | waiting_family): o save falhava com "Invalid value
                 // bot" e a conversa nova nunca era gravada.
                 convReg.set('status', 'bot_active')
+              }
+              // Run 16 — CONVERSA EXISTENTE SEM ORIGEM: conversas nascidas no
+              // ramo de pausa antes desta correção (e quaisquer outras sem o
+              // campo) recebem agora o phone_number_id de onde a mensagem
+              // ENTROU — a resposta do atendente sai por ele.
+              if (!convReg.getString('phone_number_id') && phoneNumberId) {
+                convReg.set('phone_number_id', phoneNumberId)
               }
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
