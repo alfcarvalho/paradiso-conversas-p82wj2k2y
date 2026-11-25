@@ -167,6 +167,9 @@ routerAdd('POST', '/backend/v1/public/reparar-duplicadas-n9-v3k7q1', (e) => {
       const avaliadas = []
       for (let k = 0; k < lista.length; k++) {
         const c = lista[k]
+        // Já absorvida por um reparo anterior? Não entra na conta — é o que
+        // torna esta rota IDEMPOTENTE (rodar duas vezes não faz nada).
+        if ((c.getString('handoff_reason') || '').indexOf('Duplicata absorvida') !== -1) continue
         const hist = lerHist(c.get('messages_history'))
         avaliadas.push({
           rec: c,
@@ -329,6 +332,11 @@ routerAdd('POST', '/backend/v1/public/reparar-duplicadas-n9-v3k7q1', (e) => {
             d.set('messages_history', JSON.stringify([]))
             d.set('message_count', 0)
             d.set('status', 'closed')
+            // Zera também o last_message: sem isso, uma SEGUNDA execução
+            // reconstruiria a bolha a partir dele e o reparo nunca ficaria
+            // "já feito" (e o texto da família poderia voltar em dobro).
+            d.set('last_message', '')
+            d.set('deleted_at', new Date().toISOString().replace('T', ' ').substring(0, 19) + 'Z')
             d.set(
               'handoff_reason',
               'Duplicata absorvida pela conversa ' +
