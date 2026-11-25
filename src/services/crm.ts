@@ -1324,6 +1324,7 @@ export const whatsappOfficialService = {
       throw new Error(data?.error || 'Falha ao enviar mídia via WhatsApp')
     }
     return data
+  },
 }
 
 // --- AGENT INTERNO ---
