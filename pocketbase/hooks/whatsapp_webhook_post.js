@@ -204,6 +204,89 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         const contacts = Array.isArray(val.contacts) ? val.contacts : []
 
         // -----------------------------------------------------------------
+        // AVISO DE STATUS DE TEMPLATE (25/11/2026)
+        //
+        // Quando a Meta aprova, reprova ou pausa um template, ela manda neste
+        // MESMO webhook um evento `message_template_status_update`. Até hoje
+        // ninguém escutava: a tela ficava com o status gravado no cadastro e
+        // mostrava "em análise" por dias, mesmo já aprovado — foi exatamente
+        // o caso do contato_inicial_generico, aprovado em 23/11 e "pendente"
+        // no CRM. O usuário tinha de clicar em Sincronizar para saber a verdade.
+        //
+        // Aqui o evento é aplicado direto no registro do template do time,
+        // pelo nome técnico (meta_template_name). Mapa de status: o mesmo da
+        // rota de sincronização, para as duas fontes nunca divergirem.
+        //
+        // O evento NÃO tem phone_number_id: o `field` do change é
+        // 'message_template_status_update' e o que identifica o template é
+        // `value.message_template_name`.
+        // -----------------------------------------------------------------
+        const campoChange = ('' + (changes[c].field || '')).trim()
+        if (campoChange === 'message_template_status_update') {
+          const nomeTpl = ('' + (val.message_template_name || '')).trim()
+          const evento = ('' + (val.event || '')).trim().toUpperCase()
+          const motivo = ('' + (val.reason || '')).trim()
+          console.log(
+            'META TEMPLATE: ' +
+              (evento || '?') +
+              ' | ' +
+              (nomeTpl || '?') +
+              ' | motivo ' +
+              (motivo || '-'),
+          )
+
+          const paraStatus = (ev) => {
+            if (ev === 'APPROVED') return 'approved'
+            if (ev === 'REJECTED') return 'rejected'
+            if (ev === 'PAUSED' || ev === 'DISABLED' || ev === 'LIMIT_EXCEEDED') return 'paused'
+            if (ev === 'FLAGGED' || ev === 'IN_APPEAL') return 'pending'
+            return ''
+          }
+          const novoStatus = paraStatus(evento)
+
+          if (nomeTpl && novoStatus) {
+            // Nome comparado IGNORANDO acento, espaço, hífen e underscore:
+            // o CRM pode ter "Boas-vindas agendamento" e a Meta
+            // "boas_vindas_agendamento" — são o MESMO template.
+            const normTpl = (s) =>
+              ('' + (s || ''))
+                .trim()
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-z0-9]+/g, '')
+
+            try {
+              const todosTpl = $app.findRecordsByFilter('message_templates', '', '-created', 500, 0)
+              const alvoTpl = normTpl(nomeTpl)
+              for (let t2 = 0; t2 < todosTpl.length; t2++) {
+                const regTpl = todosTpl[t2]
+                const nomeReg = normTpl(regTpl.getString('meta_template_name'))
+                const nomeAlt = normTpl(regTpl.getString('name'))
+                if (nomeReg === alvoTpl || nomeAlt === alvoTpl) {
+                  const antes = ('' + regTpl.getString('status')).trim()
+                  regTpl.set('status', novoStatus)
+                  regTpl.set('synced_at', new Date().toISOString())
+                  $app.save(regTpl)
+                  console.log(
+                    'META TEMPLATE: status no CRM ' +
+                      antes +
+                      ' -> ' +
+                      novoStatus +
+                      ' (' +
+                      nomeTpl +
+                      ')',
+                  )
+                }
+              }
+            } catch (errTpl) {
+              console.log('META TEMPLATE: falha ao aplicar status: ' + errTpl.message)
+            }
+          }
+          // Evento de template não traz mensagem de família: segue o laço.
+        }
+
+        // -----------------------------------------------------------------
         // AVISOS DE ENTREGA DA META (18/11/2026)
         //
         // A Meta devolve, para cada mensagem ENVIADA, um evento `statuses`

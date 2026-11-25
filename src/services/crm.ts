@@ -1153,6 +1153,24 @@ export const whatsappService = {
           normalizarTexto(c.last_message || '').includes(q)),
     )
   },
+  /**
+   * Números de ORIGEM do time (principal × família) — só os IDs.
+   * Lidos por ROTA, não pela coleção: `whatsapp_settings` guarda
+   * access_token/app_secret/verify_token e está fechada para o cliente.
+   * Ler a coleção direto dava 403 "Only superusers" e o indicador de origem
+   * simplesmente não aparecia.
+   */
+  async getNumerosOrigem(teamId: string): Promise<{ principal: string; familia: string }> {
+    try {
+      const r = await pb.send(
+        '/backend/v1/whatsapp/numeros?team_id=' + encodeURIComponent(teamId),
+        { method: 'GET' },
+      )
+      return { principal: (r && r.principal) || '', familia: (r && r.familia) || '' }
+    } catch {
+      return { principal: '', familia: '' }
+    }
+  },
   async getConversation(id: string): Promise<WhatsAppConversation> {
     return await pb.collection('whatsapp_conversations').getOne<WhatsAppConversation>(id, {
       expand: 'deal',

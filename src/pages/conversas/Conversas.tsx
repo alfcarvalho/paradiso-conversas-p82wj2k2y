@@ -14,7 +14,6 @@ import {
   ordenarPorAtividade,
 } from './conversasUtils'
 import { chaveTelefone as chaveTelefoneLib, ultimos8 } from '@/lib/telefone'
-import pb from '@/lib/pocketbase/client'
 import { normalizarTexto } from '@/lib/texto'
 import { ListaConversas } from './ListaConversas'
 import { JanelaConversa } from './JanelaConversa'
@@ -62,20 +61,15 @@ export function Conversas() {
   useEffect(() => {
     if (!teamId) return
     let vivo = true
-    pb.collection('whatsapp_settings')
-      .getFirstListItem<{ phone_number_id?: string; phone_number_id_familia?: string }>(
-        `team="${teamId}"`,
-      )
+    // Lido por ROTA (só os IDs dos números). A coleção whatsapp_settings
+    // guarda tokens e está fechada para o cliente: lê-la direto dava
+    // 403 "Only superusers" e o indicador de origem nunca aparecia.
+    whatsappService
+      .getNumerosOrigem(teamId)
       .then((r) => {
-        if (vivo)
-          setNumerosOrigem({
-            principal: r.phone_number_id || '',
-            familia: r.phone_number_id_familia || '',
-          })
+        if (vivo) setNumerosOrigem(r)
       })
-      .catch(() => {
-        // Sem configuração legível: a lista segue sem indicador de origem.
-      })
+      .catch(() => {})
     return () => {
       vivo = false
     }
