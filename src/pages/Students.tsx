@@ -613,7 +613,6 @@ export const Students: React.FC = () => {
             onClick={() => setFilterTag(filterTag === c.id ? 'all' : c.id)}
             aria-pressed={filterTag === c.id}
             className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-md border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
->>>>>>>
               filterTag === c.id
                 ? 'bg-teal-600 text-white border-teal-600'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -725,7 +724,6 @@ export const Students: React.FC = () => {
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">
                 Série & Turma
               </TableHead>
->>>>>>>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">
                 Turno & Plano
               </TableHead>
