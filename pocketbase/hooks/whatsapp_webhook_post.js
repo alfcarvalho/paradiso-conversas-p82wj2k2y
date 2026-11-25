@@ -1200,24 +1200,64 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               const telReg = toE164(base)
               let convReg = null
               try {
-                const chaveReg = telReg.length > 9 ? telReg.slice(-9) : telReg
+                // -----------------------------------------------------------------
+                // CASAMENTO DO TELEFONE — O NONO DÍGITO (25/11/2026)
+                //
+                // DEFEITO QUE CRIOU CONVERSA DUPLICADA (caso Vitória):
+                // o mesmo celular aparece em DUAS grafias no banco —
+                //   +55 61 98233-6362  (12 dígitos, sem o nono)   → criada 13:39
+                //   +55 61 99823-36362 (13 dígitos, com o nono)   → criada 13:34
+                // A escola mandou o template pela conversa de 13 dígitos; a
+                // família respondeu e o webhook comparou só os 9 ÚLTIMOS
+                // dígitos: "182336362" (sem nono) ≠ "982336362" (com nono).
+                // Não casou, então criou OUTRA conversa — vazia, sem histórico,
+                // sem vínculo: aparecia na lista e não abria na janela.
+                //
+                // Correção: compara 9 dígitos E 8 dígitos. Os 8 finais são
+                // iguais nas duas grafias ("82336362") e é exatamente o critério
+                // que o resto deste arquivo já usa nos avisos de status.
+                // -----------------------------------------------------------------
+                const soDigitos = (p) => ('' + (p || '')).replace(/\D/g, '')
+                const chave9 = (d) => (d.length > 9 ? d.slice(-9) : d)
+                const chave8 = (d) => (d.length > 8 ? d.slice(-8) : d)
+                const digitosReg = soDigitos(telReg)
+                const reg9 = chave9(digitosReg)
+                const reg8 = chave8(digitosReg)
                 const achadasReg = $app.findRecordsByFilter(
                   'whatsapp_conversations',
-                  'team = {:t}',
-                  '-created',
+                  'team = {:t} && deleted_at = ""',
+                  '-last_message_at',
                   300,
                   0,
                   { t: teamId },
                 )
+                let por8 = null
                 for (let ir = 0; ir < achadasReg.length; ir++) {
-                  const telC = (achadasReg[ir].getString('phone_number') || '').replace(/\D/g, '')
-                  const chaveC = telC.length > 9 ? telC.slice(-9) : telC
-                  if (chaveC && chaveC === chaveReg) {
+                  const telC = soDigitos(achadasReg[ir].getString('phone_number'))
+                  if (!telC) continue
+                  // 1º critério, o mais forte: 9 dígitos iguais.
+                  if (reg9 && chave9(telC) === reg9) {
                     convReg = achadasReg[ir]
                     break
                   }
+                  // 2º critério: 8 dígitos iguais — pega a divergência do nono.
+                  if (!por8 && reg8 && chave8(telC) === reg8) {
+                    por8 = achadasReg[ir]
+                  }
                 }
-              } catch (_) {}
+                if (!convReg && por8) {
+                  convReg = por8
+                  console.log(
+                    'Webhook WhatsApp: conversa casada pelos 8 últimos dígitos ' +
+                      '(divergência do nono dígito) — ' +
+                      convReg.id +
+                      ' tel=' +
+                      ('' + convReg.getString('phone_number')).replace(/\D/g, '').slice(-4),
+                  )
+                }
+              } catch (errCasa) {
+                console.log('Webhook WhatsApp: falha ao casar conversa: ' + errCasa.message)
+              }
               if (!convReg && msg.type === 'reaction' && msg.reaction) {
                 // Reação de número sem conversa conhecida: não há bolha
                 // alguma para ancorar — não cria conversa vazia.

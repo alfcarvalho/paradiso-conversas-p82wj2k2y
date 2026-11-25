@@ -132,6 +132,25 @@ routerAdd('GET', '/backend/v1/public/diag-duplicadas-e4h8w2', (e) => {
         ? hist.filter((m) => m && typeof m === 'object' && ('' + (m.text || '')).trim()).length
         : 0
 
+      // RADIOGRAFIA DO CAMPO (sem despejar o conteúdo da conversa):
+      // tipo do valor cru, tamanho e os primeiros caracteres. É o que diz se
+      // o histórico está vazio, duplamente codificado ou em bytes.
+      let brutoTipo = typeof c.get('messages_history')
+      let brutoLen = 0
+      let brutoInicio = ''
+      try {
+        const bruto = c.get('messages_history')
+        if (bruto == null) {
+          brutoTipo = 'null'
+        } else if (Array.isArray(bruto)) {
+          brutoTipo = 'array(' + bruto.length + ')'
+          brutoLen = bruto.length
+        } else if (typeof bruto === 'string') {
+          brutoLen = bruto.length
+          brutoInicio = bruto.slice(0, 40)
+        }
+      } catch (_) {}
+
       const linha = {
         id: c.id,
         telefone: mascarar(tel),
@@ -144,6 +163,9 @@ routerAdd('GET', '/backend/v1/public/diag-duplicadas-e4h8w2', (e) => {
         bolhas_com_texto: bolhasComTexto,
         tem_deal: Boolean(c.getString('deal')),
         ultima_em: c.getString('last_message_at'),
+        bruto_tipo: brutoTipo,
+        bruto_len: brutoLen,
+        bruto_inicio: brutoInicio,
       }
 
       if (criada >= desde) recentes.push(linha)
