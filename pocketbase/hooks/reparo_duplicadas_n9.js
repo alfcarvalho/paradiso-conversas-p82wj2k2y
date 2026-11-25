@@ -202,6 +202,34 @@ routerAdd('POST', '/backend/v1/public/reparar-duplicadas-n9-v3k7q1', (e) => {
         const outra = outras[o]
         let movidas = 0
         let repetidas = 0
+
+        // CONVERSA DUPLICADA NASCIDA VAZIA
+        //
+        // O caso real (Vitória, 25/11): a duplicata foi criada com
+        // message_count=1 mas o campo `messages_history` ficou SEM nenhuma
+        // bolha — a mensagem da família virou apenas `last_message`, e por
+        // isso a conversa "aparecia na lista e não abria na janela".
+        //
+        // Se não há bolha nenhuma mas existe `last_message` com hora, a fala
+        // da família é reconstruída como UMA bolha de entrada. Sem isso, o
+        // reparo jogaria fora o único vestígio que sobrou da mensagem.
+        if (outra.hist.length === 0) {
+          const textoUltimo = ('' + (outra.rec.getString('last_message') || '')).trim()
+          const horaUltima = outra.rec.getString('last_message_at')
+          if (textoUltimo) {
+            outra.hist.push({
+              sender: 'family',
+              text: textoUltimo,
+              timestamp:
+                horaUltima ||
+                new Date(paraMs(outra.rec.getString('created')) || Date.now()).toISOString(),
+              direction: 'in',
+              sender_name:
+                outra.rec.getString('profile_name') || outra.rec.getString('display_name') || '',
+            })
+          }
+        }
+
         for (let b = 0; b < outra.hist.length; b++) {
           const bolha = outra.hist[b]
           if (!bolha || typeof bolha !== 'object') continue
