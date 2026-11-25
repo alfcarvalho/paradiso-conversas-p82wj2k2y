@@ -579,10 +579,7 @@ export const Students: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <GraduationCap className="w-5 h-5 text-teal-600" />
-            <span>Módulo 9 — Gestão de Alunos Matriculados</span>
-          </h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Alunos</h1>
         </div>
 
         <div className="flex items-center gap-2">
@@ -616,6 +613,7 @@ export const Students: React.FC = () => {
             onClick={() => setFilterTag(filterTag === c.id ? 'all' : c.id)}
             aria-pressed={filterTag === c.id}
             className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-md border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
+>>>>>>>
               filterTag === c.id
                 ? 'bg-teal-600 text-white border-teal-600'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -727,6 +725,7 @@ export const Students: React.FC = () => {
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">
                 Série & Turma
               </TableHead>
+>>>>>>>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">
                 Turno & Plano
               </TableHead>

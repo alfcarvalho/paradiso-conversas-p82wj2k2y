@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, LogOut, MessageSquare, Send, User } from 'lucid
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
+import { whatsappService } from '@/services/crm'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import type { TeamMember, Tag } from '@/types/crm'
@@ -94,12 +95,56 @@ export function JanelaConversa({
   alunosProntos = false,
 }: JanelaConversaProps) {
   const [painelAberto, setPainelAberto] = useState(false)
+  /**
+   * Registro RELIDO DIRETO DO SERVIDOR — fonte do HISTÓRICO da janela.
+   * Caso Camila (Run 19f): o objeto que o pai entrega (lista + polling de 15s)
+   * podia chegar velho/truncado e a janela mostrava SÓ A ÚLTIMA MENSAGEM,
+   * mesmo com messages_history íntegro no banco. Aqui o histórico é sempre
+   * re-lido do servidor (getConversation); uma resposta atrasada ou mais antiga
+   * nunca regride (comparador por last_message_at) e nunca descarta bolhas
+   * anteriores — inclusive quando duas mensagens chegam em sequência.
+   */
+  const [doServidor, setDoServidor] = useState<WhatsAppConversa | null>(null)
   const [transferirAberto, setTransferirAberto] = useState(false)
   const [encerrando, setEncerrando] = useState(false)
   const { toast } = useToast()
   const fimRef = useRef<HTMLDivElement>(null)
 
-  const mensagens: ConversaMensagem[] = conversa ? lerHistorico(conversa.messages_history) : []
+  // Releitura do histórico no servidor: a cada troca de conversa e a cada
+  // atualização que o pai entrega. Sem sessão ativa no cleanup (resposta de
+  // uma troca anterior não sobrescreve a atual); falha é silenciosa — a
+  // janela segue com o objeto do pai, como antes.
+  useEffect(() => {
+    if (!conversa?.id) {
+      setDoServidor(null)
+      return
+    }
+    let vivo = true
+    whatsappService
+      .getConversation(conversa.id)
+      .then((r) => {
+        if (!vivo) return
+        setDoServidor((atual) => {
+          if (!atual || atual.id !== r.id) return r
+          // Nunca regridir: fica com o registro de atividade mais recente.
+          const tAtual = new Date(atual.last_message_at || 0).getTime()
+          const tNovo = new Date(r.last_message_at || 0).getTime()
+          return tNovo >= tAtual ? r : atual
+        })
+      })
+      .catch(() => {})
+    return () => {
+      vivo = false
+    }
+  }, [conversa])
+
+  // Fonte do histórico: o registro do servidor quando já chegou (mesma
+  // conversa); o objeto do pai só cobre o instante antes da releitura.
+  const fonteDoHistorico =
+    doServidor && conversa && doServidor.id === conversa.id ? doServidor : conversa
+  const mensagens: ConversaMensagem[] = fonteDoHistorico
+    ? lerHistorico(fonteDoHistorico.messages_history)
+    : []
 
   useEffect(() => {
     fimRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -395,8 +440,10 @@ export function JanelaConversa({
         <div ref={fimRef} />
       </div>
 
+      {/* O composer continua com o objeto do pai (destinatário nunca muda;
+          a releitura é só para o HISTÓRICO). */}
       <ComposerEnvio
-        conversa={conversa}
+        conversa={fonteDoHistorico}
         teamId={teamId}
         senderName={senderName}
         senderEmail={senderEmail}
