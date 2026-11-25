@@ -1159,6 +1159,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               }
               const histReg = lerHistConv(convReg.get('messages_history'))
               if (!Array.isArray(histReg)) throw new Error('histórico inválido')
+              // Run 15: a GRAVAÇÃO deste ramo agora é JSON.stringify(histRegFinal)
+              // (string, como o PocketBase exige) — gravar array de objetos no
+              // campo json devolvia "Must be a valid json value" e a mensagem da
+              // família era PERDIDA (comprovado 25/11: 556192176217, 556196313897).
               // REAÇÃO ANCORADA NA MENSAGEM-ALVO (padrão WhatsApp): o emoji
               // mora NA bolha que foi reagida — e em mais lugar nenhum.
               // O payload da Meta traz o id da mensagem-alvo em
@@ -1241,6 +1245,31 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   sender_name: profileName || '',
                 })
               }
+              // Run 15 — LAST_INBOUND_AT NO RAMO DE REGISTRO: o caminho normal
+              // (motor) seta, mas este ramo (automations_enabled=false) nunca
+              // setava — o relógio da família congelava e o cron de reengajamento
+              // encerrava conversa com fala recente (caso Poliana, 24/11).
+              // Reação NÃO entra (é só bolha, não é fala da família) e
+              // last_message_at já é setado adiante junto com last_message.
+              // Formato = formato do motor (whatsapp_simulate_incoming.js):
+              // "AAAA-MM-DD HH:MM:SSZ"; nunca regride o relógio.
+              if (!ehReacaoMsg) {
+                try {
+                  const agoraReg = new Date().toISOString()
+                  const pbAgora = agoraReg.replace('T', ' ').substring(0, 19) + 'Z'
+                  const agoraMs = new Date(agoraReg).getTime()
+                  const atualLi = convReg.getString('last_inbound_at') || ''
+                  const tAtual = atualLi ? new Date(atualLi.replace(' ', 'T')).getTime() : 0
+                  if (!tAtual || agoraMs >= tAtual) {
+                    convReg.set('last_inbound_at', pbAgora)
+                  }
+                } catch (errRel) {
+                  console.log(
+                    'Webhook WhatsApp: falha ao atualizar last_inbound_at da conversa: ' +
+                      errRel.message,
+                  )
+                }
+              }
               // MÍDIA RECEBIDA SEM VÍNCULO (backfill em linha): mídia de
               // ENTRADA gravada com conversation vazio (contato novo — a
               // conversa ainda não existia quando o arquivo foi salvo) fica
@@ -1285,7 +1314,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 convReg.set('last_message_at', new Date().toISOString())
               }
               convReg.set('message_count', histRegFinal.length)
-              convReg.set('messages_history', histRegFinal)
+              // Run 15 — GRAVAÇÃO COMO STRING: o campo json do PocketBase só
+              // aceita texto nesta JSVM; gravar o array de objetos devolvia
+              // "Must be a valid json value" e a mensagem da família era
+              // PERDIDA (comprovado 25/11: ...76217, ...13897). Mesmo formato
+              // do caminho normal e do cron (JSON.stringify).
+              convReg.set('messages_history', JSON.stringify(histRegFinal))
               $app.save(convReg)
             } catch (errReg) {
               console.log(

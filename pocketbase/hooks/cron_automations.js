@@ -726,7 +726,42 @@ cronAdd('automation_reengajamento', '*/15 * * * *', () => {
         // jogar fora a chance de recuperar o lead.
         const jaRetomou = Boolean((conv.getString('reengagement_sent_at') || '').trim())
         const silencioMs = agora - (lastInbound || 0)
-        if (lastInbound > 0 && lastMessage >= lastInbound && jaRetomou && silencioMs >= DOIS_DIAS) {
+
+        // RUN 15 — TRAVA ANTI-RELÓGIO-CONGELADO: o ENCERRAMENTO só é seguro se
+        // last_inbound_at estiver atualizado. Se a PRÓPRIA conversa foi tocada
+        // mais de 1h DEPOIS da última fala da família, o relógio está
+        // congelado ou o dado está em correção (caso Poliana 24/11: falou
+        // 14:29 e foi fechada no mesmo segundo como "2 dias sem resposta") —
+        // encerrar nesse estado apaga atendimento vivo. A retomada NÃO é
+        // afetada (enviar mensagem não destrói nada); só o encerramento é
+        // rejeitado.
+        let relogioSuspeito = false
+        try {
+          const upd = ('' + (conv.get('updated') || '')).trim()
+          if (lastInbound > 0 && upd) {
+            // `updated` vem como "AAAA-MM-DD HH:MM:SS.sssZ" (com espaço) — o
+            // espaço trocado por T garante parse determinístico na JSVM.
+            const atualizadoMs = new Date(upd.replace(' ', 'T')).getTime()
+            if (!isNaN(atualizadoMs) && atualizadoMs > lastInbound + 3600000) {
+              relogioSuspeito = true
+              console.log(
+                'cron reengajamento: encerramento REJEITADO (relógio suspeito) — ' +
+                  (conv.getString('family_name') || '') +
+                  ' | updated=' +
+                  upd.substring(0, 19) +
+                  ' | last_inbound_at=' +
+                  (conv.getString('last_inbound_at') || '').substring(0, 19),
+              )
+            }
+          }
+        } catch (_) {}
+        if (
+          lastInbound > 0 &&
+          !relogioSuspeito &&
+          lastMessage >= lastInbound &&
+          jaRetomou &&
+          silencioMs >= DOIS_DIAS
+        ) {
           try {
             conv.set('status', 'closed')
             conv.set('handoff_reason', 'Encerrada por 2 dias sem resposta da família')
