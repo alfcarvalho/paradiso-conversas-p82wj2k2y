@@ -1,35 +1,49 @@
 // ============================================================================
-// RUN 19c — REPARO 1x: DISPLAYS INVERTIDOS + HISTÓRICO ILEGÍVEL ([0])
+// RUN 19e — REPARO 1x: MAPEAMENTO DOS NÚMEROS (CAUSA RAIZ) + DISPLAYS
 //
-// O DEFEITO (25/11 e anteriores)
+// A CAUSA RAIZ (diagnosticada por leitura real do banco, 26/11)
 //
-//   1) whatsapp_settings (registro único pt5ymkq4vd9xlkj) tinha os telefones
-//      de exibição TROCADOS:
-//        display_phone_number_principal = "+55 61 3199-9680"
-//        display_phone_number_anuncios = "+55 61 9888-0026"
-//      O correto (ordem confirmada pela rota whatsapp_numeros, 26/11):
-//        phone_number_id (principal)  = 1486…970 → display +55 61 3199-9680
-//        phone_number_id_familia      = 1521…979 → display +55 61 9888-0026
-//   2) Conversas criadas pelo ramo de pausa do webhook nasceram com
-//      messages_history ilegível ("[0]") — o frontend mostrava "Esta conversa
-//      ainda não tem mensagens" (caso Bruna Rodrigues vcid9hovb4uknyl).
+//   Em whatsapp_settings (registro único pt5ymkq4vd9xlkj) os campos de ID
+//   nasceram com os papéis TROCADOS:
+//     phone_number_id          = 1486…970 → é o número dos ANÚNCIOS
+//                                            (display real +55 61 3199-9680)
+//     phone_number_id_familia  = 1521…979 → é o número PRINCIPAL
+//                                            (display real +55 61 9888-0026)
 //
-// O QUE ESTE REPARO FAZ (janela: conversas de 24/11 em diante)
+//   Por isso a Run 19c (0.0.564) não pegou: ela trocou só os DISPLAYS, e a
+//   rota whatsapp/numeros re-deriva os displays de cada ID pela Graph API
+//   (GET /{phone_number_id}?fields=display_phone_number) a cada chamada —
+//   com os IDs invertidos, ela RE-INVERTIA os displays de novo. O conserto
+//   durava até a próxima visita à tela.
 //
-//   a) Troca os DOIS displays no registro único de whatsapp_settings —
-//      NÃO toca em nenhum campo phone_number_id (só se um dos displays já
-//      estiver certo, troca apenas o outro). Idempotente: numa 2ª execução
-//      não troca nada.
-//   b) Regrava messages_history legível (JSON string de [{sender, text,
-//      timestamp, direction:'in', sender_name}]) nas conversas cujo
-//      histórico está vazio/ilegível mas que têm last_message conhecido —
-//      mínimo: bolha da família com texto e timestamp.
-//   c) Devolve o relatório JSON do que corrigiu (telefones mascarados,
-//      textos das bolhas gravadas).
+// O QUE ESTE REPARO FAZ (rota pública, padrão whatsapp_reparar_origem)
 //
-// Rota pública de reparo (padrão whatsapp_reparar_origem): roda sem sessão,
-// mas exige dry_run ou executar explícito. Roda 1x e pode ser neutralizada
-// em deploy futuro.
+//   a) Corrige o MAPEAMENTO no registro único:
+//        phone_number_id         = 1521…979 (Principal, 9888-0026)
+//        phone_number_id_familia = 1486…970 (Anúncios, 3199-9680)
+//      Troca APENAS quando o par atual está exatamente invertido
+//      (idempotente: na 2ª execução nada é trocado).
+//   b) Grava os displays coerentes com esse mapeamento:
+//        display_phone_number_principal = +55 61 9888-0026
+//        display_phone_number_anuncios  = +55 61 3199-9680
+//      (a rota whatsapp/numeros continua revalidando pela Graph — agora
+//      com os IDs certos ela CONFERE em vez de re-inverter).
+//   c) Regrava messages_history legível (parte da 19c mantida: conversas de
+//      24/11 em diante com histórico vazio/ilegível e last_message conhecido).
+//
+// NÃO TOCA EM: access_token, app_secret, verify_token, team, is_active —
+// nem em nenhum outro campo. Motor do bot, templates, crons e tags intactos.
+//
+// LEITORES DOS CAMPOS (conferidos na 19e, nenhum precisa mudar):
+//   - whatsapp_webhook_post.js resolve o time testando phone_number_id E
+//     phone_number_id_familia → segue achando o time nos dois números;
+//   - whatsapp_send_message.js / whatsapp_send_media.js: a ORIGEM da conversa
+//     (phone_number_id gravado nela) tem prioridade — aprendizado da Run 18 —
+//     e a config é só fallback; o comportamento de envio NÃO muda.
+//
+// Gate: exige {"dry_run":true} (ou ?dry_run=1) para conferir ou
+// {"executar":true} (ou ?executar=1) para corrigir. Roda 1x e pode ser
+// neutralizada em deploy futuro (padrão das rotas de reparo).
 // ============================================================================
 
 const repararLegendaHandler = (e) => {
@@ -57,10 +71,12 @@ const repararLegendaHandler = (e) => {
       return isNaN(ms) ? 0 : ms
     }
 
-    // ---------------- (a) displays de whatsapp_settings ----------------
-    const CORRETO_PRINCIPAL = '+55 61 9888-0026' // phone_number_id_familia (1521…979)
-    const CORRETO_ANUNCIOS = '+55 61 3199-9680' // phone_number_id (1486…970)
-    const trocasDisplay = []
+    // ---------------- (a+b) mapeamento + displays de whatsapp_settings -----
+    // Mapeamento CORRETO (conferido contra a Graph API — displays reais):
+    const ID_PRINCIPAL = '1521074787745979' // Principal  = +55 61 9888-0026
+    const ID_ANUNCIOS = '1486911287828970' // Anúncios   = +55 61 3199-9680
+    const DISPLAY_PRINCIPAL = '+55 61 9888-0026'
+    const DISPLAY_ANUNCIOS = '+55 61 3199-9680'
 
     let cfg = null
     try {
@@ -68,40 +84,70 @@ const repararLegendaHandler = (e) => {
       if (cfgs.length > 0) cfg = cfgs[0]
     } catch (_) {}
 
-    if (cfg) {
-      const atualPrincipal = (cfg.getString('display_phone_number_principal') || '').trim()
-      const atualAnuncios = (cfg.getString('display_phone_number_anuncios') || '').trim()
+    const mapeamentoCorrigido = []
+    const displaysCorrigidos = []
 
-      // Só troca quando o valor atual está INVERTIDO (idempotente: já corrigido
-      // → nada a fazer; vazio → também não inventa valor).
-      const principalErrado = atualPrincipal === CORRETO_ANUNCIOS
-      const anunciosErrado = atualAnuncios === CORRETO_PRINCIPAL
-      if (principalErrado || anunciosErrado) {
+    if (cfg) {
+      const pid = (cfg.getString('phone_number_id') || '').trim()
+      const pidF = (cfg.getString('phone_number_id_familia') || '').trim()
+      const dispP = (cfg.getString('display_phone_number_principal') || '').trim()
+      const dispA = (cfg.getString('display_phone_number_anuncios') || '').trim()
+
+      // IDs invertidos = o par atual é exatamente o trocado. Só assim mexe:
+      // se já está certo (2ª execução) ou vazio/incompleto, não inventa nada.
+      const idsInvertidos = pid === ID_ANUNCIOS && pidF === ID_PRINCIPAL
+      // Displays invertidos com IDs já certos (estado deixado pela 19c):
+      const displaysInvertidos =
+        !idsInvertidos &&
+        dispP === DISPLAY_ANUNCIOS &&
+        dispA === DISPLAY_PRINCIPAL &&
+        pid === ID_PRINCIPAL &&
+        pidF === ID_ANUNCIOS
+
+      if (idsInvertidos || displaysInvertidos) {
         if (executar) {
-          if (principalErrado) cfg.set('display_phone_number_principal', CORRETO_PRINCIPAL)
-          if (anunciosErrado) cfg.set('display_phone_number_anuncios', CORRETO_ANUNCIOS)
+          if (idsInvertidos) {
+            cfg.set('phone_number_id', ID_PRINCIPAL)
+            cfg.set('phone_number_id_familia', ID_ANUNCIOS)
+          }
+          cfg.set('display_phone_number_principal', DISPLAY_PRINCIPAL)
+          cfg.set('display_phone_number_anuncios', DISPLAY_ANUNCIOS)
           try {
             $app.save(cfg)
           } catch (errSave) {
             return e.json(500, { ok: false, erro: 'settings: ' + errSave.message })
           }
         }
-        trocasDisplay.push({
+        if (idsInvertidos) {
+          mapeamentoCorrigido.push({
+            registro: cfg.id,
+            campo: 'phone_number_id',
+            de: mascarar(pid),
+            para: mascarar(ID_PRINCIPAL) + ' (Principal, 9888-0026)',
+          })
+          mapeamentoCorrigido.push({
+            registro: cfg.id,
+            campo: 'phone_number_id_familia',
+            de: mascarar(pidF),
+            para: mascarar(ID_ANUNCIOS) + ' (Anúncios, 3199-9680)',
+          })
+        }
+        displaysCorrigidos.push({
           registro: cfg.id,
           campo: 'display_phone_number_principal',
-          de: atualPrincipal || '(vazio)',
-          para: CORRETO_PRINCIPAL,
+          de: dispP || '(vazio)',
+          para: DISPLAY_PRINCIPAL,
         })
-        trocasDisplay.push({
+        displaysCorrigidos.push({
           registro: cfg.id,
           campo: 'display_phone_number_anuncios',
-          de: atualAnuncios || '(vazio)',
-          para: CORRETO_ANUNCIOS,
+          de: dispA || '(vazio)',
+          para: DISPLAY_ANUNCIOS,
         })
       }
     }
 
-    // ---------------- (b) histórico ilegível → regravar ----------------
+    // ---------------- (c) histórico ilegível → regravar ----------------
     // Interpreta o campo cru em QUALQUER formato que o projeto já produziu
     // (bytes, string JSON, array de objetos). `[0]` (o defeito) volta como []:
     // decodificar bytes de [0] dá um caractere nulo, JSON.parse falha e o
@@ -252,8 +298,10 @@ const repararLegendaHandler = (e) => {
     return e.json(200, {
       ok: true,
       modo: dryRun ? 'dry_run' : 'executar',
-      display_trocado: trocasDisplay,
-      total_display_trocado: trocasDisplay.length / 2,
+      mapeamento_corrigido: mapeamentoCorrigido,
+      total_mapeamento_corrigido: mapeamentoCorrigido.length / 2,
+      display_trocado: displaysCorrigidos,
+      total_display_trocado: displaysCorrigidos.length / 2,
       historico_regravado: historicoRegravado,
       total_historico_regravado: historicoRegravado.length,
       historico_ja_legivel: okJa,
