@@ -30,10 +30,13 @@
 // mais a mídia, a rota reporta a falha e NÃO quebra — roda de novo à vontade.
 // ============================================================================
 
-routerAdd('POST', '/backend/v1/whatsapp/reparar-media', (e) => {
+const reparoMidiaHandler = (e) => {
   const info = e.requestInfo()
   const body = info.body || {}
-  const executar = body.executar === true
+  // Executa por body {"executar":true} (POST) ou por query ?executar=true (GET —
+  // mesma variante dupla GET+POST já usada em reparar-origem/reparar-last-inbound).
+  const executar =
+    body.executar === true || ('' + ((info.query || {}).executar || '')).trim() === 'true'
   const rel = {
     ok: true,
     executar: executar,
@@ -366,4 +369,7 @@ routerAdd('POST', '/backend/v1/whatsapp/reparar-media', (e) => {
   }
 
   return e.json(200, rel)
-})
+}
+
+routerAdd('POST', '/backend/v1/whatsapp/reparar-media', reparoMidiaHandler)
+routerAdd('GET', '/backend/v1/whatsapp/reparar-media', reparoMidiaHandler)
