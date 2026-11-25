@@ -5,7 +5,6 @@ import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
-import { AreaGuardAdmin } from '@/pages/configuracoes/AreaGuardAdmin'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import {
   DESCRICAO_REGRA,
@@ -23,7 +22,7 @@ import {
  * do contato canônico + students.tags dos alunos vinculados) e reporta quantos
  * registros foram atualizados.
  *
- * Só admin (AreaGuardAdmin), como /configuracoes/agente.
+ * Só admin (rota sob AreaGuard area="direcao" no App.tsx).
  */
 
 interface RegistroRegra {
@@ -122,7 +121,7 @@ export function RegrasTags() {
   }
 
   return (
-    <AreaGuardAdmin>
+    <>
       <div className="p-4 md:p-6 space-y-6 max-w-4xl">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -210,6 +209,6 @@ export function RegrasTags() {
           </div>
         )}
       </div>
-    </AreaGuardAdmin>
+    </>
   )
 }

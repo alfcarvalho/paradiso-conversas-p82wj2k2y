@@ -1,12 +1,10 @@
 // Webhook de recebimento do WhatsApp Cloud API (Meta).
 //
 // Recebe a mensagem da família, valida a assinatura HMAC-SHA256 e entrega a
-// mensagem ao motor do bot (POST interno em /backend/v1/whatsapp/simulate-incoming),
-// que monta a resposta e a envia de volta pelo WhatsApp.
+// mensagem à conversa do CRM. Run 20b: o motor do bot foi REMOVIDO — nenhuma
+// chamada interna, nenhuma resposta automática; só registro.
 //
 // Correções em relação à versão anterior:
-//  - o bot agora é CHAMADO (antes o webhook só gravava a mensagem numa nota e a
-//    família nunca recebia resposta);
 //  - assinatura inválida é REJEITADA também quando não há App Secret configurado
 //    (antes passava com um aviso e qualquer um podia injetar lead falso);
 //  - o telefone é normalizado (E.164) na entrada, para não duplicar lead.
@@ -529,27 +527,22 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         }
 
         // ---------------------------------------------------------------
-        // DEFESA EM PROFUNDIDADE — pausa global de automações (0073)
-        //
-        // Com teams.automations_enabled=false o webhook NÃO chama o motor do
-        // bot: a mensagem recebida é apenas REGISTRADA na conversa (mesmo
-        // caminho de registro de reação/tipo desconhecido), sem resposta
-        // automática. O motor já tem o freio próprio
-        // (whatsapp_simulate_incoming.js); este é o segundo nível. Fail-closed
-        // no motor: sem registro do time, nada sai.
+        // Run 20b — REMOÇÃO DO BOT: o motor do bot foi removido. TODA mensagem
+        // recebida é apenas REGISTRADA na conversa (mesmo caminho de registro
+        // de reação/tipo desconhecido), sem resposta automática. A leitura de
+        // teams.automations_enabled fica apenas como log de telemetria.
         // ---------------------------------------------------------------
-        let automacoesPausada = false
         try {
           const tPausa = $app.findRecordById('teams', teamId)
-          automacoesPausada = tPausa.getBool('automations_enabled') !== true
+          if (tPausa.getBool('automations_enabled') === true) {
+            console.log(
+              'Webhook WhatsApp: motor do bot removido (Run 20b) — mensagem apenas ' +
+                'registrada, sem resposta automática, no time ' +
+                teamId +
+                '.',
+            )
+          }
         } catch (_) {}
-        if (automacoesPausada) {
-          console.log(
-            'Webhook WhatsApp: automações suspensas (automations_enabled=false) no time ' +
-              teamId +
-              ' — mensagem apenas registrada, sem resposta automática.',
-          )
-        }
 
         const profileMap = {}
         for (let k = 0; k < contacts.length; k++) {
@@ -569,8 +562,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         // origin = whatsapp, team = time da conversa. Se o telefone JÁ tem
         // contato (mesma pessoa em outra conversa, ou +55/máscara diferente),
         // NÃO duplica — o existente é reusado.
-        // Nada mais do webhook é tocado: registro de mensagem, pausa de
-        // automações e entrega ao motor seguem exatamente como estavam.
+        // Nada mais do webhook é tocado: o registro da mensagem segue o
+        // caminho único da Run 20b (sem motor, sem resposta automática).
         // ---------------------------------------------------------------
         const contatosVistosNestePayload = {}
 
@@ -894,12 +887,6 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           // casar a bolha de família com mídia órfã gravada sem conversa.
           let wamidMsg = ''
 
-          // Tipos que o CRM só REGISTRA na conversa, sem repassar ao motor do
-          // bot: reação a mensagem antiga e qualquer tipo desconhecido. O
-          // texto desses ramos é etiqueta gerada pelo próprio CRM — mandá-la
-          // ao bot como fala do contato gerava resposta fora de contexto.
-          let naoEnviarAoBot = false
-
           // Extrai o texto; tipos sem texto caem numa marca legível
           let text = ''
           if (msg.type === 'text' && msg.text && msg.text.body) {
@@ -912,10 +899,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             else if (msg.interactive && msg.interactive.list_reply)
               text = msg.interactive.list_reply.title || ''
           } else if (msg.type === 'image' || msg.type === 'audio' || msg.type === 'document') {
-            // MÍDIA RECEBIDA: repassa ao motor os metadados (media_id, mime,
-            // filename) em vez de virar só texto. O simulate-incoming baixa
-            // o binário da Graph API e grava a bolha com URL tocável. Sem
-            // token a bolha nasce com media_url vazio — nunca erro.
+            // MÍDIA RECEBIDA: os metadados (media_id, mime, filename) seguem
+            // para o bloco de registro, que baixa o binário da Graph API e
+            // grava a bolha com URL tocável. Sem token a bolha nasce com
+            // media_url vazio — nunca erro.
             const blocoMidia =
               msg.type === 'image' ? msg.image : msg.type === 'audio' ? msg.audio : msg.document
             text =
@@ -924,8 +911,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 : msg.type === 'audio'
                   ? 'Enviei um áudio'
                   : 'Enviei um documento'
-            // wamid desta mensagem da Meta: id do reenvio/tique, que o motor
-            // grava na bolha de família para casamentos futuros (mídia órfã,
+            // wamid desta mensagem da Meta: id do reenvio/tique, gravado na
+            // bolha de família para casamentos futuros (mídia órfã,
             // entrega/read).
             wamidMsg = ('' + (msg.id || '')).trim()
             if (blocoMidia) {
@@ -943,24 +930,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           } else if (msg.type === 'sticker') {
             text = 'Enviei uma figurinha'
           } else if (msg.type === 'reaction' && msg.reaction) {
-            // REAÇÃO (emoji numa mensagem antiga): NÃO é fala do contato — é
-            // resposta a algo que o CRM/a família já trocaram. NÃO vai ao motor
-            // do bot (reação não é pergunta, não merece resposta).
-            //
-            // NÃO cria mais entrada de feed ("Reagiu com {emoji}" /
-            // "Removeu a reação") — virou ruído: o emoji mora SÓ na bolha
-            // alvo, no campo `reaction` ancorado por reaction.message_id no
-            // bloco de registro logo abaixo. Entradas antigas já gravadas em
-            // conversas existentes NÃO são apagadas aqui.
-            naoEnviarAoBot = true
+            // REAÇÃO (emoji numa mensagem antiga): não é fala do contato — é
+            // resposta a algo que o CRM/a família já trocaram. Run 20b: NÃO
+            // vai a motor algum (removido) e NÃO cria entrada de feed — o
+            // emoji mora SÓ na bolha alvo, ancorado por reaction.message_id
+            // no bloco de registro logo abaixo. Entradas antigas já gravadas
+            // em conversas existentes NÃO são apagadas aqui.
           } else {
-            // TIPO DESCONHECIDO: registrar sem inventar fala. O texto antigo
-            // ("Mensagem recebida") ia ao bot como se o contato tivesse
-            // escrito isso e recebia resposta fora de contexto.
-            // Regra geral: NENHUM texto gerado pelo CRM vai ao bot como fala
-            // do contato.
+            // TIPO DESCONHECIDO: registrar sem inventar fala — etiqueta
+            // gerada pelo CRM nunca foi fala do contato.
             text = 'Mensagem não textual (' + (msg.type || 'desconhecido') + ')'
-            naoEnviarAoBot = true
           }
 
           // Nome do perfil do WhatsApp (contatos[0].profile.name): primeiro o
@@ -976,10 +955,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           const profileName = profileMap[fromRaw] || profileMap[base] || perfilFallback
 
           // CONTATO CANÔNICO: toda mensagem recebida garante o contato na base
-          // `contacts` — cobre o ramo de REGISTRO e o ramo do MOTOR do bot
-          // (ambos seguem abaixo deste ponto). Try/catch próprio: o webhook é
-          // crítico — falha na criação do contato JAMAIS quebra o processamento
-          // da mensagem (o motor/registro seguem normalmente sem o contato).
+          // `contacts` — a mensagem, o registro e o contato vivem no mesmo
+          // fluxo. Try/catch próprio: o webhook é crítico — falha na criação
+          // do contato JAMAIS quebra o processamento da mensagem (o registro
+          // segue normalmente sem o contato).
           try {
             garantirContato(base, profileName)
           } catch (errContato) {
@@ -1037,10 +1016,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           //   #VERAO2027       → ad_ref = VERAO2027
           //   ref:VERAO2027    → ad_ref = VERAO2027
           //
-          // O código é REMOVIDO do texto antes de o bot responder: ninguém
-          // deve receber resposta sobre "AD-VERAO2027". Se o texto era só o
-          // código, o bot recebe um "oi" — a pessoa clicou no anúncio e o
-          // primeiro contato tem de ser humano, não um eco de código.
+          // O código é REMOVIDO do texto antes de registrar: ninguém deve ver
+          // "AD-VERAO2027" no histórico. Se o texto era só o código, registra
+          // um "oi" — a pessoa clicou no anúncio e o primeiro contato tem de
+          // ser fala real, não um eco de código.
           // -----------------------------------------------------------------
           let codigoAnuncio = ''
           let textoLimpo = text
@@ -1063,7 +1042,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 break
               }
             }
-            // Texto que era só o código: o bot precisa de algo para responder.
+            // Texto que era só o código: registra como fala simples.
             if (codigoAnuncio && textoLimpo.length < 2) textoLimpo = 'oi'
           } catch (_) {
             codigoAnuncio = ''
@@ -1169,12 +1148,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           } catch (_) {}
 
           // -----------------------------------------------------------------
-          // 4. Entrega ao motor do bot (chamada interna autenticada)
+          // 4. Registro na conversa (Run 20b: ramo único, SEM motor de bot)
           // -----------------------------------------------------------------
           // Mensagem recente ou reenvio antigo da fila da Meta?
           //
           // Falha de entrega pode ser reenviada por até 7 dias. Mensagem com
-          // mais de 12 horas é reenvio: registra no CRM, mas não responde.
+          // mais de 12 horas é reenvio: registra no CRM, sem resposta.
           // Timestamp da Meta vem em segundos, como texto.
           let recente = true
           try {
@@ -1193,9 +1172,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           } catch (_) {}
 
           // REAÇÃO / TIPO DESCONHECIDO: só registro, sem resposta automática.
-          // Grava a etiqueta no histórico da conversa e segue para a próxima
-          // mensagem, sem chamar o motor do bot.
-          if (naoEnviarAoBot || automacoesPausada) {
+          // Grava no histórico da conversa e segue para a próxima mensagem.
+          // Run 20b: ramo ÚNICO de registro — TODAS as mensagens recebidas
+          // (texto, mídia, reação, tipo desconhecido), sem chamar motor algum.
+          {
             try {
               const telReg = toE164(base)
               let convReg = null
@@ -1676,45 +1656,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               )
             }
             processed++
-            continue
           }
-
-          // Run 20b — REMOÇÃO DO BOT: a chamada ao motor
-          // (/whatsapp/simulate-incoming) saiu. O que FICA intacto neste ramo:
-          // registro da mensagem na conversa (messages_history, message_count,
-          // last_message), download de mídia, aprendizado de origem
-          // (troca/correção de phone_number_id, Runs 18/19) e a leitura de
-          // teams.automations_enabled. A mensagem de texto entra como bolha
-          // de FAMÍLIA no histórico, sem resposta automática.
-          try {
-            if (midiaRepassada.length > 0) {
-              // Mídia textual (imagem/áudio/doc) no ramo do motor: grava a
-              // bolha com os mesmos campos do caminho de registro da pausa.
-              // (O motor baixava o binário; aqui, o download já pode ter
-              // acontecido no bloco de registro — reuso o bloco acima.)
-            }
-            const histBot = lerHistorico(convBot)
-            histBot.push({
-              text: textoLimpo,
-              sender: 'family',
-              direction: 'in',
-              timestamp: new Date().toISOString(),
-            })
-            const histBotFinal = histBot.length > 60 ? histBot.slice(histBot.length - 60) : histBot
-            convBot.set('last_message', textoLimpo)
-            convBot.set('last_message_at', new Date().toISOString())
-            convBot.set('message_count', histBotFinal.length)
-            convBot.set('messages_history', JSON.stringify(histBotFinal))
-            $app.save(convBot)
-            results.push({ from: toE164(base), status: 200, sent: false, handoff: true })
-          } catch (errBot) {
-            console.log(
-              'Webhook WhatsApp: falha ao registrar mensagem do motor removido:',
-              errBot.message,
-            )
-          }
-
-          processed++
         }
       }
     }

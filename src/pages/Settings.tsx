@@ -1,18 +1,16 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Bot,
   Settings as SettingsIcon,
   Plus,
   Trash2,
-  Layers,
   Save,
-  Sparkles,
   Image as ImageIcon,
   GraduationCap,
   Upload,
   ArrowUp,
   ArrowDown,
+  Sparkles,
   Calendar,
   Sun,
   Moon,
@@ -23,7 +21,6 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import {
-  stageService,
   teamService,
   schoolStructureService,
   whatsappOfficialService,
@@ -50,7 +47,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -68,27 +64,13 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import type {
-  PipelineStage,
-  SchoolGrade,
-  SchoolClass,
-  SchoolSegment,
-  SchoolShift,
-} from '@/types/crm'
+import type { SchoolGrade, SchoolClass, SchoolSegment, SchoolShift } from '@/types/crm'
 
 export const Settings: React.FC = () => {
   const { team, role, refreshAuth, canManageSettingsAndTeam } = useAuth()
   const { toast } = useToast()
 
   const [loading, setLoading] = useState(true)
-
-  // Tab 1: General & Funnel
-  const [stages, setStages] = useState<PipelineStage[]>([])
-  const [automationsEnabled, setAutomationsEnabled] = useState(false)
-  const [newStageName, setNewStageName] = useState('')
-  const [newStageColor, setNewStageColor] = useState('#3B82F6')
-  const [newStageFollowup, setNewStageFollowup] = useState('2')
-  const [addingStage, setAddingStage] = useState(false)
 
   // Tab 2: Identity & Branding
   const [teamName, setTeamName] = useState('')
@@ -295,15 +277,12 @@ export const Settings: React.FC = () => {
     if (!team) return
     setLoading(true)
     try {
-      const [stgs, grds, clss] = await Promise.all([
-        stageService.getStagesByTeam(team.id),
+      const [grds, clss] = await Promise.all([
         schoolStructureService.getGradesByTeam(team.id),
         schoolStructureService.getClassesByTeam(team.id),
       ])
-      setStages(stgs)
       setGrades(grds)
       setClasses(clss)
-      setAutomationsEnabled(team.automations_enabled ?? true)
       setTeamName(team.name || '')
       setTeamDescription(team.description || '')
 
@@ -402,73 +381,6 @@ export const Settings: React.FC = () => {
       })
     } finally {
       setSavingBrand(false)
-    }
-  }
-
-  // Toggle automations
-  const handleToggleAutomations = async (checked: boolean) => {
-    if (!team) return
-    setAutomationsEnabled(checked)
-    try {
-      await teamService.updateTeam(team.id, { automations_enabled: checked })
-      await refreshAuth()
-      toast({
-        title: 'Automação atualizada',
-        description: checked ? 'Automações ativadas.' : 'Automações desativadas.',
-      })
-    } catch {
-      setAutomationsEnabled(!checked)
-    }
-  }
-
-  // Add Stage
-  const handleAddStage = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!team || !newStageName.trim()) return
-
-    setAddingStage(true)
-    try {
-      const highestPos = stages.reduce((max, s) => Math.max(max, s.position), 0)
-      const days = parseInt(newStageFollowup, 10)
-      const created = await stageService.createStage(team.id, {
-        name: newStageName.trim(),
-        color: newStageColor,
-        position: highestPos + 1,
-        is_closed: false,
-        follow_up_after_days: isNaN(days) ? null : days,
-      })
-
-      setStages((prev) => [...prev, created])
-      setNewStageName('')
-      toast({
-        title: 'Etapa criada!',
-        description: `"${created.name}" foi adicionada ao funil.`,
-      })
-    } catch {
-      toast({
-        variant: 'destructive',
-        title: 'Erro ao criar etapa',
-        description: 'Não foi possível adicionar a nova etapa.',
-      })
-    } finally {
-      setAddingStage(false)
-    }
-  }
-
-  const handleDeleteStage = async (id: string, name: string) => {
-    try {
-      await stageService.deleteStage(id)
-      setStages((prev) => prev.filter((s) => s.id !== id))
-      toast({
-        title: 'Etapa excluída',
-        description: `"${name}" foi removida.`,
-      })
-    } catch {
-      toast({
-        variant: 'destructive',
-        title: 'Erro ao excluir etapa',
-        description: 'Verifique se não há famílias vinculadas a esta etapa.',
-      })
     }
   }
 
@@ -680,27 +592,9 @@ export const Settings: React.FC = () => {
         </h1>
       </div>
 
-      {/* Atalhos de admin: Agente de WhatsApp e Regras de tags */}
+      {/* Atalho de admin: Regras de tags (o atendimento automático saiu — run 20b) */}
       {isAdmin && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Link
-            to="/configuracoes/agente"
-            className="flex items-center gap-4 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 shadow-xs transition-colors hover:bg-teal-100/60"
-          >
-            <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shrink-0">
-              <Bot className="w-5 h-5 text-white" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                Agente de WhatsApp
-                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-              </p>
-              <p className="text-xs text-slate-500">
-                Calibração e bases de conhecimento do atendimento automático
-              </p>
-            </div>
-            <ArrowUp className="w-4 h-4 text-teal-600 -rotate-45" />
-          </Link>
           <Link
             to="/configuracoes/regras-tags"
             className="flex items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs transition-colors hover:bg-amber-100/60"
@@ -734,13 +628,6 @@ export const Settings: React.FC = () => {
           >
             <GraduationCap className="w-3.5 h-3.5" />
             <span>Séries, Turmas & Vagas (Módulo 10)</span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="pipeline"
-            className="text-xs font-semibold data-[state=active]:bg-teal-600 data-[state=active]:text-white rounded-lg flex items-center gap-1.5"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Funil de Captação & Follow-ups</span>
           </TabsTrigger>
           <TabsTrigger
             value="whatsapp-official"
@@ -1697,132 +1584,6 @@ export const Settings: React.FC = () => {
                     </Button>
                   </div>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* TAB: FUNIL DE CAPTAÇÃO & FOLLOW-UPS */}
-        <TabsContent value="pipeline" className="space-y-4 m-0">
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
-            <CardHeader className="pb-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-base text-slate-800">
-                    Automações de Follow-up
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Criação de tarefas automáticas ao avançar etapas no funil de captação.
-                  </CardDescription>
-                </div>
-                <Switch
-                  checked={automationsEnabled}
-                  onCheckedChange={handleToggleAutomations}
-                  disabled={!isAdmin}
-                />
-              </div>
-            </CardHeader>
-          </Card>
-
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
-            <CardHeader className="pb-4">
-              <CardTitle className="text-base text-slate-800">
-                Etapas do Funil de Captação Escolar
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Etapas padronizadas para guiar a família da captação até o fechamento.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                {stages.map((stage) => (
-                  <div
-                    key={stage.id}
-                    className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0"
-                        style={{ backgroundColor: stage.color }}
-                      />
-                      <span className="font-semibold text-slate-800 truncate">
-                        {stage.position}. {stage.name}
-                      </span>
-                      {stage.is_closed && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
-                          Fechamento
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      {stage.follow_up_after_days ? (
-                        <span className="text-[11px] text-slate-500">
-                          Follow-up em {stage.follow_up_after_days} dias
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">Sem follow-up</span>
-                      )}
-
-                      {isAdmin && stages.length > 2 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteStage(stage.id, stage.name)}
-                          className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {isAdmin && (
-                <form
-                  onSubmit={handleAddStage}
-                  className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end"
-                >
-                  <div className="sm:col-span-2 space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">Nova Etapa</Label>
-                    <Input
-                      value={newStageName}
-                      onChange={(e) => setNewStageName(e.target.value)}
-                      placeholder="Nome da etapa..."
-                      className="h-8 text-xs bg-slate-50"
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">Cor & Follow-up</Label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={newStageColor}
-                        onChange={(e) => setNewStageColor(e.target.value)}
-                        className="w-8 h-8 rounded border border-slate-200 cursor-pointer p-0.5 bg-white"
-                      />
-                      <Input
-                        type="number"
-                        value={newStageFollowup}
-                        onChange={(e) => setNewStageFollowup(e.target.value)}
-                        placeholder="Dias"
-                        min="1"
-                        className="h-8 text-xs w-20 bg-slate-50"
-                      />
-                    </div>
-                  </div>
-
-                  <Button
-                    type="submit"
-                    disabled={addingStage}
-                    className="h-8 text-xs bg-slate-900 hover:bg-slate-800 text-white font-semibold"
-                  >
-                    + Adicionar Etapa
-                  </Button>
-                </form>
               )}
             </CardContent>
           </Card>
