@@ -165,6 +165,28 @@ routerAdd(
       const teamId = (corpoReq.team_id || info.query.team_id || '').trim()
       if (!teamId) return e.json(400, { ok: false, erro: 'team_id é obrigatório' })
 
+      // Usuário logado só sincroniza o time DE QUE É MEMBRO. Sem isso,
+      // qualquer conta da plataforma mexeria no catálogo de outra escola.
+      // (A chave interna, que é do próprio servidor, não passa por aqui.)
+      if (!isInternal) {
+        let pertence = []
+        try {
+          pertence = $app.findRecordsByFilter(
+            'team_members',
+            'team = {:t} && user = {:u}',
+            '-created',
+            1,
+            0,
+            { t: teamId, u: e.auth.id },
+          )
+        } catch (_) {
+          pertence = []
+        }
+        if (pertence.length === 0) {
+          return e.forbiddenError('Você não é membro deste time')
+        }
+      }
+
       let token = ''
       let pid = ''
       try {
