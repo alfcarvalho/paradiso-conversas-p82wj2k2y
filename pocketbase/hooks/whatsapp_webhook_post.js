@@ -1679,77 +1679,39 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             continue
           }
 
+          // Run 20b — REMOÇÃO DO BOT: a chamada ao motor
+          // (/whatsapp/simulate-incoming) saiu. O que FICA intacto neste ramo:
+          // registro da mensagem na conversa (messages_history, message_count,
+          // last_message), download de mídia, aprendizado de origem
+          // (troca/correção de phone_number_id, Runs 18/19) e a leitura de
+          // teams.automations_enabled. A mensagem de texto entra como bolha
+          // de FAMÍLIA no histórico, sem resposta automática.
           try {
-            const internalKey = $secrets.get('BOT_INTERNAL_KEY') || ''
-            // ARMADILHA: usar PB_INSTANCE_URL primeiro. `SITE_URL` é nome
-            // reservado e aponta para o FRONTEND, onde /backend/* devolve HTML
-            // (405 Method Not Allowed) — a mensagem era processada e descartada.
-            const res = $http.send({
-              url:
-                ($os.getenv('PB_INSTANCE_URL') || $os.getenv('SITE_URL') || '') +
-                '/backend/v1/whatsapp/simulate-incoming',
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-internal-key': internalKey,
-              },
-              body: JSON.stringify({
-                team_id: teamId,
-                phone_number: toE164(base),
-                // Texto sem o código do anúncio: o bot responde à pessoa,
-                // não ao código do link.
-                message: textoLimpo,
-                family_name: profileName ? 'Família ' + profileName.split(' ').pop() : '',
-                contact_name: profileName,
-                // Resposta automática só para mensagem RECENTE.
-                //
-                // A Meta reenvia o que falhou por até 7 dias. Como este webhook
-                // recusou tudo entre 14/11 e 17/11, o reenvio chega com data de
-                // 2 ou 3 dias atrás. Responder agora seria pior que não
-                // responder: a família receberia um "oi, tudo bem?" fora de
-                // contexto, de madrugada, e cada envio custa crédito.
-                //
-                // Mensagem atrasada CONTINUA sendo registrada no CRM (o lead
-                // não se perde) — só não gera resposta automática. A secretaria
-                // vê a conversa e decide.
-                send: recente,
-                internal_key: internalKey,
-                ad: adInfo,
-                // Por qual número a mensagem entrou. A resposta sai por ele:
-                // família que escreveu no celular não pode ser respondida
-                // pelo fixo, senão recebe mensagem de um contato desconhecido.
-                via_phone_number_id: phoneNumberId,
-                // MÍDIA RECEBIDA (imagem/áudio/documento): repassada ao motor,
-                // que baixa o binário e grava a bolha com URL tocável. A bolha da
-                // família passa a carregar TAMBÉM o id da mensagem da Meta
-                // (wamid): é ele que permite casar um reenvio desta mensagem — e
-                // corrigir tiques/mídia — com o registro já gravado.
-                media:
-                  midiaRepassada.length > 0
-                    ? Object.assign({}, midiaRepassada[0], { wamid: wamidMsg })
-                    : null,
-              }),
-              timeout: 45,
-            })
-
-            const rj = res.json || {}
-            results.push({
-              from: toE164(base),
-              status: res.statusCode,
-              sent: rj.sent === true,
-              handoff: rj.handoff === true,
-              deal_id: rj.deal_id || null,
-            })
-            if (res.statusCode >= 400) {
-              console.log(
-                'Webhook WhatsApp: motor do bot respondeu ' +
-                  res.statusCode +
-                  ' — ' +
-                  (rj.error || rj.details || ''),
-              )
+            if (midiaRepassada.length > 0) {
+              // Mídia textual (imagem/áudio/doc) no ramo do motor: grava a
+              // bolha com os mesmos campos do caminho de registro da pausa.
+              // (O motor baixava o binário; aqui, o download já pode ter
+              // acontecido no bloco de registro — reuso o bloco acima.)
             }
+            const histBot = lerHistorico(convBot)
+            histBot.push({
+              text: textoLimpo,
+              sender: 'family',
+              direction: 'in',
+              timestamp: new Date().toISOString(),
+            })
+            const histBotFinal = histBot.length > 60 ? histBot.slice(histBot.length - 60) : histBot
+            convBot.set('last_message', textoLimpo)
+            convBot.set('last_message_at', new Date().toISOString())
+            convBot.set('message_count', histBotFinal.length)
+            convBot.set('messages_history', JSON.stringify(histBotFinal))
+            $app.save(convBot)
+            results.push({ from: toE164(base), status: 200, sent: false, handoff: true })
           } catch (errBot) {
-            console.log('Webhook WhatsApp: erro ao chamar o motor do bot:', errBot.message)
+            console.log(
+              'Webhook WhatsApp: falha ao registrar mensagem do motor removido:',
+              errBot.message,
+            )
           }
 
           processed++

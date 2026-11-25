@@ -8,14 +8,12 @@ import {
   LogOut,
   Bell,
   Menu,
-  Bot,
   Baby,
   Pencil,
   Settings,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
-import { NexoAssistant } from '@/components/NexoAssistant'
 import { getInitials } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { EditarNomeUsuario } from '@/components/EditarNomeUsuario'
@@ -39,7 +37,6 @@ export const Layout: React.FC = () => {
     role,
     canViewCRM,
     canManageSettingsAndTeam,
-    canConfigureAutomations,
     canViewConversations,
     canViewDirection,
   } = useAuth()
@@ -143,12 +140,6 @@ export const Layout: React.FC = () => {
       label: 'Alunos',
       icon: Baby,
       visible: canViewCRM,
-    },
-    {
-      to: '/atendimento-automatico',
-      label: 'Atendimento automático',
-      icon: Bot,
-      visible: canConfigureAutomations,
     },
     {
       to: '/templates',

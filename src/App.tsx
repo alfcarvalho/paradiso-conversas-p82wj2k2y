@@ -12,9 +12,6 @@ import Team from '@/pages/Team'
 import CreateTeam from '@/pages/CreateTeam'
 import AcceptInvite from '@/pages/AcceptInvite'
 import ResetPassword from '@/pages/ResetPassword'
-import KnowledgeBase from '@/pages/KnowledgeBase'
-import Automations from '@/pages/Automations'
-import AgentsAndSkills from '@/pages/AgentsAndSkills'
 import Importation from '@/pages/Importation'
 import Students from '@/pages/Students'
 import Birthdays from '@/pages/Birthdays'
@@ -38,7 +35,6 @@ import NotFound from '@/pages/NotFound'
 // /segmentacoes, /campanhas e /fidelizacao — digitá-las cai no NotFound.
 // /aniversarios (aba mantida) segue viva; /cadastro e /minha-equipe também.
 import FamiliasAlunos from '@/pages/FamiliasAlunos'
-import AtendimentoAutomatico from '@/pages/AtendimentoAutomatico'
 import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
 import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
@@ -103,9 +99,9 @@ function AreaGuard({
     // Manda para a área que o perfil realmente usa
     if (canViewConversations) return <Navigate to="/conversas" replace />
     if (canViewCRM) return <Navigate to="/agenda-visitas" replace />
-    // /dashboard saiu de vez (run 11, funções standby): o destino da Direção é
-    // o atendimento automático, que continua vivo.
-    if (canViewDirection) return <Navigate to="/atendimento-automatico" replace />
+    // Run 20b — /atendimento-automatico saiu (bot e automações removidos):
+    // o destino da Direção é o painel da equipe.
+    if (canViewDirection) return <Navigate to="/minha-equipe" replace />
     return <Navigate to="/entrar" replace />
   }
 
@@ -306,14 +302,6 @@ export function App() {
                 }
               />
               <Route
-                path="/atendimento-automatico"
-                element={
-                  <AreaGuard area="direcao">
-                    <AtendimentoAutomatico />
-                  </AreaGuard>
-                }
-              />
-              <Route
                 path="/minha-equipe"
                 element={
                   <AreaGuard area="direcao">
@@ -325,30 +313,8 @@ export function App() {
               {/* ---- DIREÇÃO ---- */}
               {/* /dashboard, /relatorios e /familias-fundadoras saíram de vez
                   (run 11, funções standby): digitá-las cai no NotFound. */}
-              <Route
-                path="/agentes"
-                element={
-                  <AreaGuard area="direcao">
-                    <AgentsAndSkills />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/automacoes"
-                element={
-                  <AreaGuard area="direcao">
-                    <Automations />
-                  </AreaGuard>
-                }
-              />
-              <Route
-                path="/knowledge-base"
-                element={
-                  <AreaGuard area="direcao">
-                    <KnowledgeBase />
-                  </AreaGuard>
-                }
-              />
+              {/* Run 20b — /agentes, /automacoes e /knowledge-base saíram
+                  (bot e automações removidos): digitá-las cai no NotFound. */}
               <Route
                 path="/equipe"
                 element={
@@ -365,13 +331,8 @@ export function App() {
                   </AreaGuard>
                 }
               />
-              {/* Agente de WhatsApp: a gestão agora vive em /atendimento-automatico
-                  (aba "Agentes de IA"), que já exige a área de direção. A rota antiga
-                  redireciona — ConfigAgente é renderizado DENTRO dela. */}
-              <Route
-                path="/configuracoes/agente"
-                element={<Navigate to="/atendimento-automatico" replace />}
-              />
+              {/* Run 20b — /configuracoes/agente saiu junto com o atendimento
+                  automático: digitá-la cai no NotFound. */}
               {/* Regras das tags automáticas de conversas — decisão da direção:
                   só admin. */}
               <Route
