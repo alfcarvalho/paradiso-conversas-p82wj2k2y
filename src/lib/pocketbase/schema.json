@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T15:36:56.340Z",
+  "generatedAt": "2026-11-25T16:05:20.210Z",
   "collections": [
     {
       "name": "users",
@@ -2657,6 +2657,18 @@
         },
         {
           "name": "phone_number_id_familia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "display_phone_number_principal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "display_phone_number_anuncios",
           "type": "text",
           "required": false,
           "system": false

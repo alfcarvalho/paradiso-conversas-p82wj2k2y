@@ -22,6 +22,7 @@ import {
 import { ToolbarConversas } from './ToolbarConversas'
 import { ChipTag } from './ChipTag'
 import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import type { TagAlunoExibicao } from '@/components/tagsEscopo'
 import type { TagCompleta } from '@/services/tagsAutomaticas'
 import type { TeamMember } from '@/types/crm'
@@ -72,8 +73,13 @@ interface ListaConversasProps {
   gruposAlunosDe: (c: WhatsAppConversa) => TagAlunoExibicao[]
   /** Carga de students terminou (false = spinner central, não por linha). */
   alunosProntos?: boolean
-  /** Números de origem do time: principal (cor A) e família (cor B). */
-  numerosOrigem: { principal: string; familia: string }
+  /** Números de origem do time: principal e anúncios, IDs + telefones reais. */
+  numerosOrigem: {
+    principal: string
+    familia: string
+    display_principal: string
+    display_anuncios: string
+  }
 }
 
 // ------------------- Prévia da última mensagem (mídia) -------------------
@@ -165,6 +171,20 @@ export function ListaConversas({
     )
   }
 
+  /** Rótulo do número de origem com o telefone real, quando existe:
+   * "Principal (61 99928-8607)" / "Anúncios (61 99928-8607)". Sem número
+   * gravado (Graph ainda não consultou), o rótulo sai limpo — nunca
+   * "undefined" nem parênteses vazios. */
+  const rotuloOrigem = (o: 'principal' | 'familia'): string => {
+    if (o === 'principal')
+      return numerosOrigem.display_principal
+        ? `Principal (${formatarTelefoneExibicao(numerosOrigem.display_principal)})`
+        : 'Principal'
+    return numerosOrigem.display_anuncios
+      ? `Anúncios (${formatarTelefoneExibicao(numerosOrigem.display_anuncios)})`
+      : 'Anúncios'
+  }
+
   const renderConversa = (c: WhatsAppConversa) => {
     const naoLida = temNaoLida(c)
     const selecionada = c.id === selecionadaId
@@ -178,7 +198,10 @@ export function ListaConversas({
           type="button"
           onClick={() => onSelecionar(c.id)}
           className={cn(
-            'w-full text-left px-4 py-3 border-b border-slate-100 transition-colors',
+            // `relative` ancora a bolinha de não-lida na BORDA ESQUERDA da
+            // linha (fora do bloco de texto) — não pode parecer a bolinha
+            // de origem, que fica no canto direito junto da hora.
+            'relative w-full text-left px-4 py-3 border-b border-slate-100 transition-colors',
             selecionada ? 'bg-teal-50' : 'hover:bg-slate-50',
           )}
         >
@@ -195,8 +218,16 @@ export function ListaConversas({
               {origem && (
                 <span
                   role="img"
-                  title={origem === 'principal' ? 'Número principal' : 'Número da família'}
-                  aria-label={origem === 'principal' ? 'Número principal' : 'Número da família'}
+                  title={
+                    origem === 'principal'
+                      ? `Número principal — ${rotuloOrigem('principal')}`
+                      : `Número dos anúncios — ${rotuloOrigem('familia')}`
+                  }
+                  aria-label={
+                    origem === 'principal'
+                      ? `Número principal — ${rotuloOrigem('principal')}`
+                      : `Número dos anúncios — ${rotuloOrigem('familia')}`
+                  }
                   className={cn(
                     'h-2.5 w-2.5 shrink-0 rounded-full',
                     origem === 'principal' ? 'bg-teal-500' : 'bg-violet-500',
@@ -227,8 +258,13 @@ export function ListaConversas({
             </span>
             {naoLida && (
               <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full bg-teal-500"
-                aria-label="Não lida"
+                // Bolinha de NÃO LIDA, visualmente DISTINTA da bolinha de
+                // origem (mesma cor teal, mas com anel + deslocada para a
+                // borda esquerda da linha — não parece "duas bolinhas
+                // iguais", reclamação do usuário em 25/11).
+                className="absolute left-1 top-1/2 -translate-y-1/2 h-3 w-3 shrink-0 rounded-full bg-teal-500 ring-2 ring-white motion-safe:animate-pulse"
+                aria-label="Mensagem não lida"
+                role="img"
               />
             )}
           </div>
@@ -274,11 +310,11 @@ export function ListaConversas({
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-teal-500" aria-hidden="true" />
-            Número principal
+            {rotuloOrigem('principal')}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-violet-500" aria-hidden="true" />
-            Número da família
+            {rotuloOrigem('familia')}
           </span>
         </div>
       )}

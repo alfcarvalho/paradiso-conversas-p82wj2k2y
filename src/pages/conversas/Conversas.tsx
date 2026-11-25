@@ -56,12 +56,18 @@ export function Conversas() {
   const telefoneUrl = searchParams.get('telefone') || ''
 
   // Números de origem do WhatsApp do time (whatsapp_settings): principal e
-  // família. Usados só para o indicador colorido de origem nas conversas.
-  const [numerosOrigem, setNumerosOrigem] = useState({ principal: '', familia: '' })
+  // anúncios, com os telefones de exibição reais (Graph API, gravados pela
+  // rota). Usados no indicador colorido de origem e na legenda da lista.
+  const [numerosOrigem, setNumerosOrigem] = useState({
+    principal: '',
+    familia: '',
+    display_principal: '',
+    display_anuncios: '',
+  })
   useEffect(() => {
     if (!teamId) return
     let vivo = true
-    // Lido por ROTA (só os IDs dos números). A coleção whatsapp_settings
+    // Lido por ROTA (só os IDs e os telefones). A coleção whatsapp_settings
     // guarda tokens e está fechada para o cliente: lê-la direto dava
     // 403 "Only superusers" e o indicador de origem nunca aparecia.
     whatsappService

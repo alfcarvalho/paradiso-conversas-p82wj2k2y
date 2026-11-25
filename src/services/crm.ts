@@ -1154,21 +1154,34 @@ export const whatsappService = {
     )
   },
   /**
-   * Números de ORIGEM do time (principal × família) — só os IDs.
-   * Lidos por ROTA, não pela coleção: `whatsapp_settings` guarda
+   * Números de ORIGEM do time (principal × anúncios) — IDs + telefones de
+   * EXIBIÇÃO. Lidos por ROTA, não pela coleção: `whatsapp_settings` guarda
    * access_token/app_secret/verify_token e está fechada para o cliente.
    * Ler a coleção direto dava 403 "Only superusers" e o indicador de origem
-   * simplesmente não aparecia.
+   * simplesmente não aparecia. A rota consulta a Graph API
+   * (display_phone_number) e grava em whatsapp_settings; se a Graph falhar
+   * devolve o último gravado — vazio só quando nunca deu certo (o frontend
+   * mostra o rótulo sem número, nunca "undefined").
    */
-  async getNumerosOrigem(teamId: string): Promise<{ principal: string; familia: string }> {
+  async getNumerosOrigem(teamId: string): Promise<{
+    principal: string
+    familia: string
+    display_principal: string
+    display_anuncios: string
+  }> {
     try {
       const r = await pb.send(
         '/backend/v1/whatsapp/numeros?team_id=' + encodeURIComponent(teamId),
         { method: 'GET' },
       )
-      return { principal: (r && r.principal) || '', familia: (r && r.familia) || '' }
+      return {
+        principal: (r && r.principal) || '',
+        familia: (r && r.familia) || '',
+        display_principal: (r && r.display_principal) || '',
+        display_anuncios: (r && r.display_anuncios) || '',
+      }
     } catch {
-      return { principal: '', familia: '' }
+      return { principal: '', familia: '', display_principal: '', display_anuncios: '' }
     }
   },
   async getConversation(id: string): Promise<WhatsAppConversation> {
