@@ -2211,6 +2211,24 @@ export const templatesService = {
   async delete(id: string): Promise<boolean> {
     return await pb.collection('message_templates').delete(id)
   },
+  /**
+   * Pede à Meta o status REAL de cada template e traz para o banco.
+   * Cria no CRM o que só existe na Meta e atualiza status/categoria dos que
+   * já existem. Devolve o relatório do que mudou.
+   */
+  async syncWithMeta(teamId: string): Promise<{
+    ok: boolean
+    erro?: string
+    lidos_da_meta?: number
+    total_criados?: number
+    total_atualizados?: number
+    sem_mudanca?: number
+  }> {
+    return await pb.send('/backend/v1/templates/meta/sincronizar', {
+      method: 'POST',
+      body: { team_id: teamId },
+    })
+  },
   /** Envia o template para um número de teste. */
   async testSend(
     teamId: string,

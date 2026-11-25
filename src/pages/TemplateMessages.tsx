@@ -132,6 +132,7 @@ export const Templates: React.FC = () => {
   const [enviandoTeste, setEnviandoTeste] = useState(false)
 
   const [confirmarExclusao, setConfirmarExclusao] = useState<MessageTemplate | null>(null)
+  const [sincronizando, setSincronizando] = useState(false)
 
   const carregar = async () => {
     if (!team) return
@@ -147,6 +148,47 @@ export const Templates: React.FC = () => {
       toast({ variant: 'destructive', title: 'Erro ao carregar templates' })
     } finally {
       setLoading(false)
+    }
+  }
+
+  // Sincronizar = perguntar à Meta o status REAL de cada template.
+  // Antes este botão só relia o banco local e o status ficava congelado na
+  // foto do cadastro (por isso um template aprovado continuava "em análise").
+  const sincronizarComMeta = async () => {
+    if (!team) return
+    setSincronizando(true)
+    try {
+      const r = await templatesService.syncWithMeta(team.id)
+      if (!r.ok) {
+        toast({
+          variant: 'destructive',
+          title: 'A Meta não respondeu',
+          description: (r.erro || 'Tente de novo em instantes.').substring(0, 160),
+        })
+        return
+      }
+      const criados = r.total_criados || 0
+      const atualizados = r.total_atualizados || 0
+      const partes: string[] = []
+      if (atualizados > 0) partes.push(`${atualizados} status atualizado(s)`)
+      if (criados > 0) partes.push(`${criados} trazido(s) da Meta`)
+      toast({
+        title: partes.length > 0 ? 'Sincronizado com a Meta' : 'Já estava tudo em dia',
+        description:
+          partes.length > 0
+            ? partes.join(' · ')
+            : `${r.lidos_da_meta || 0} template(s) conferido(s), nenhuma mudança.`,
+      })
+      await carregar()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : ''
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao sincronizar',
+        description: msg.substring(0, 160),
+      })
+    } finally {
+      setSincronizando(false)
     }
   }
 
@@ -339,10 +381,12 @@ export const Templates: React.FC = () => {
             variant="outline"
             size="sm"
             className="h-8.5 text-xs rounded-xl"
-            onClick={carregar}
+            onClick={sincronizarComMeta}
+            disabled={sincronizando}
+            title="Pergunta à Meta o status real de cada template"
           >
-            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-            Sincronizar
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${sincronizando ? 'animate-spin' : ''}`} />
+            {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
           </Button>
           <Button
             size="sm"
