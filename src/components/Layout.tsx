@@ -1,40 +1,25 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useState, useEffect } from 'react'
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   Users2,
   Users,
   MessageSquare,
-  BarChart3,
   MessageSquareText,
   LogOut,
   Bell,
   Menu,
-  ChevronDown,
-  Building2,
-  Plus,
-  ChevronRight,
   Bot,
-  GitMerge,
   Baby,
   Pencil,
+  Settings,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
 import { NexoAssistant } from '@/components/NexoAssistant'
-import { VinculoMark } from '@/components/VinculoBrand'
 import { getInitials } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { EditarNomeUsuario } from '@/components/EditarNomeUsuario'
 import { ROLE_INFO, type Notification, type UserRole } from '@/types/crm'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -43,17 +28,6 @@ interface NavItemConfig {
   to: string
   label: string
   icon: React.ComponentType<{ className?: string }>
-  badge?: number | null
-  visible: boolean
-  group?: 'primary' | 'crm' | 'intelligence' | 'system'
-  description?: string
-}
-
-interface NavGroupConfig {
-  id: string
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-  items: NavItemConfig[]
   visible: boolean
 }
 
@@ -61,8 +35,6 @@ export const Layout: React.FC = () => {
   const {
     user,
     team,
-    userTeams,
-    switchTeam,
     logout,
     role,
     canViewCRM,
@@ -77,101 +49,12 @@ export const Layout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
-  const [openGroupId, setOpenGroupId] = useState<string | null>(null)
-  const [panelPos, setPanelPos] = useState<{ top: number; left: number }>({ top: 0, left: 74 })
   const [editarNomeAberto, setEditarNomeAberto] = useState(false)
-  const groupButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const floatingPanelRef = useRef<HTMLDivElement | null>(null)
 
-  // Fecha o drawer mobile e qualquer painel suspenso ao navegar
+  // Fecha o drawer mobile ao navegar
   useEffect(() => {
     setMobileMenuOpen(false)
-    setOpenGroupId(null)
   }, [location.pathname])
-
-  // Atualiza a posição do painel ancorado sempre que openGroupId muda ou em resize/scroll
-  useEffect(() => {
-    if (!openGroupId) return
-
-    const updatePosition = () => {
-      const btn = groupButtonRefs.current[openGroupId]
-      if (btn) {
-        const rect = btn.getBoundingClientRect()
-        // Largura do rail é 68px; botão está ancorado, posiciona com folga de 6px à direita do rail
-        const left = rect.right + 6
-        // Garante que o painel não ultrapasse a parte inferior da viewport (estimativa de 320px)
-        const panelHeightApprox = 280
-        const maxTop = Math.max(12, window.innerHeight - panelHeightApprox - 16)
-        const top = Math.min(Math.max(12, rect.top), maxTop)
-        setPanelPos({ top, left })
-      }
-    }
-
-    updatePosition()
-    window.addEventListener('resize', updatePosition)
-    window.addEventListener('scroll', updatePosition, true)
-
-    return () => {
-      window.removeEventListener('resize', updatePosition)
-      window.removeEventListener('scroll', updatePosition, true)
-    }
-  }, [openGroupId])
-
-  // Fecha o menu suspenso ao pressionar Esc ou clicar fora
-  useEffect(() => {
-    if (!openGroupId) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpenGroupId(null)
-      }
-    }
-
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null
-      if (!target) return
-
-      // Se o clique foi no painel flutuante, não fecha
-      if (floatingPanelRef.current?.contains(target)) {
-        return
-      }
-
-      // Se o clique foi num link do painel flutuante, deixa a navegação
-      // do link acontecer: fechar o painel aqui desmonta o <a> antes do
-      // clique navegar e o usuário fica preso na tela atual (24/11).
-      if (target.closest('a')) {
-        return
-      }
-
-      // Se o clique foi no próprio botão que abre esse grupo, o handler do botão cuidará de alternar
-      const activeBtn = groupButtonRefs.current[openGroupId]
-      if (activeBtn?.contains(target)) {
-        return
-      }
-
-      // Se o clique foi em qualquer outro botão de grupo, deixa o clique do botão abrir o novo grupo
-      const isOtherGroupBtn = Object.values(groupButtonRefs.current).some((btn) =>
-        btn?.contains(target),
-      )
-      if (isOtherGroupBtn) {
-        return
-      }
-
-      setOpenGroupId(null)
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    // Pequeno timeout para não capturar o próprio clique que abriu o painel
-    const timer = setTimeout(() => {
-      window.addEventListener('mousedown', handleClickOutside)
-    }, 0)
-
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [openGroupId])
 
   // Atualiza o favicon dinamicamente se o logo da escola estiver presente
   useEffect(() => {
@@ -236,363 +119,121 @@ export const Layout: React.FC = () => {
     }
   }
 
-  // /painel, /pipeline, /negocios e /followups saíram de vez (24/11/2026):
-  // rotas removidas, menu nunca as listou de novo e as URLs caem no NotFound.
+  // Run 12: menu lateral refeito do zero — lista PLANA, sem grupos, sem
+  // submenus e sem o botão de logo da escola no topo. Um botão por item,
+  // todos do mesmo tipo, nesta ordem.
   const roleKey = (role || 'member') as UserRole
   const roleBadge = ROLE_INFO[roleKey] || ROLE_INFO.member
 
-  // 1. Itens DIRETO NO RAIL — no máximo 3, para a navegação ficar simples.
-  // Conversas é o item principal: é o que quase todas as funcionárias usam.
-  const directRailItems: NavItemConfig[] = [
+  const navItems: NavItemConfig[] = [
     {
       to: '/conversas',
       label: 'Conversas',
       icon: MessageSquare,
       visible: canViewConversations,
-      description: 'Atendimento no WhatsApp com as famílias',
     },
-  ]
-
-  // 2. Grupos de MENUS SUSPENSOS (Estilo RD Conversas: ícone no rail -> painel flutuante navy)
-  // - Conversas: Contatos, Mensagens prontas
-  // - Direção: Atendimento automático, Equipe e configurações
-  // ---------------------------------------------------------------------
-  // ---------------------------------------------------------------------
-  // NAVEGAÇÃO — REESTRUTURAÇÃO (21/11/2026): comunicação é a função
-  // principal, CRM é secundário. Os grupos de CRM saíram do menu
-  // ("Famílias e alunos", "Captação", "Visão geral" e "Retornos
-  // pendentes"); as ROTAS continuam valendo — digitá-las mostra a página
-  // "Em manutenção" (App.tsx). O menu fica com o essencial:
-  // Conversas (rail), grupo Conversas (Contatos, Mensagens prontas) e
-  // grupo Direção (Atendimento automático, Equipe e configurações).
-  // ---------------------------------------------------------------------
-  const navGroups: NavGroupConfig[] = [
-    // ---------------- CONVERSAS ----------------
     {
-      id: 'conversas',
-      label: 'Conversas',
-      icon: MessageSquare,
+      to: '/contatos',
+      label: 'Contatos',
+      icon: Users2,
       visible: canViewConversations,
-      // A tela de atendimento NÃO entra aqui: ela já está no rail
-      // (`directRailItems`, 1 clique) e apareceria duas vezes no menu do
-      // celular, que mostra o rail e os grupos juntos.
-      items: [
-        {
-          to: '/contatos',
-          label: 'Contatos',
-          icon: Users2,
-          visible: canViewConversations,
-          description: 'Toda a base da escola — buscar e iniciar conversa',
-        },
-        {
-          // Tela viva (com UI de tags por aluno) que ficou fora do menu na
-          // reestruturação de 21/11 — só acessível digitando /alunos. Volta
-          // como item do grupo Conversas, logo após Contatos.
-          to: '/alunos',
-          label: 'Alunos',
-          icon: Baby,
-          visible: canViewCRM,
-          description: 'Base de alunos — turmas, turno e tags',
-        },
-        {
-          to: '/templates',
-          label: 'Mensagens prontas',
-          icon: MessageSquareText,
-          visible: canViewConversations,
-          description: 'Textos aprovados para enviar às famílias',
-        },
-        {
-          to: '/contatos/revisao',
-          label: 'Revisão de contatos',
-          icon: GitMerge,
-          visible: canViewConversations,
-          description: 'Unir duplicatas da base canônica (manual)',
-        },
-      ],
     },
-
-    // ---------------- DIREÇÃO ----------------
     {
-      id: 'direcao',
-      label: 'Direção',
-      icon: BarChart3,
-      visible: canViewDirection,
-      items: [
-        {
-          to: '/atendimento-automatico?aba=agentes',
-          label: 'Atendimento automático',
-          icon: Bot,
-          visible: canConfigureAutomations,
-          description: 'Agentes de IA, automações e base de conhecimento',
-        },
-        {
-          to: '/minha-equipe?aba=equipe',
-          label: 'Equipe e configurações',
-          icon: Users,
-          visible: canManageSettingsAndTeam,
-          description: 'Funcionárias, perfis, escola e WhatsApp',
-        },
-      ],
+      to: '/alunos',
+      label: 'Alunos',
+      icon: Baby,
+      visible: canViewCRM,
     },
-  ]
+    {
+      to: '/atendimento-automatico',
+      label: 'Atendimento automático',
+      icon: Bot,
+      visible: canConfigureAutomations,
+    },
+    {
+      to: '/templates',
+      label: 'Templates',
+      icon: MessageSquareText,
+      visible: canViewConversations,
+    },
+    {
+      to: '/equipe',
+      label: 'Equipe',
+      icon: Users,
+      visible: canViewDirection,
+    },
+    {
+      // Só para admin (como hoje): canManageSettingsAndTeam é role === 'admin'.
+      to: '/configuracoes',
+      label: 'Configurações',
+      icon: Settings,
+      visible: canManageSettingsAndTeam,
+    },
+  ].filter((item) => item.visible)
 
-  // Função auxiliar para verificar rota ativa.
-  //
-  // ATENÇÃO ao `split('?')`: os itens das seções com abas apontam para
-  // "/cadastro?aba=familias". Comparar o endereço inteiro com `pathname` nunca
-  // casaria, e o item apareceria como inativo mesmo estando aberto.
+  // Rota ativa: compara só o caminho (sem a query — itens de seção com abas
+  // tipo /atendimento-automatico?aba=agentes ficariam nunca ativos) e trata
+  // subpaths (/configuracoes/regras-tags deixa Configurações ativo).
   const isRouteActive = (targetPath: string) => {
     const alvo = targetPath.split('?')[0]
-    if (location.pathname === alvo) return true
-
-    // Um item de seção fica ativo quando QUALQUER aba dela está aberta —
-    // inclusive as rotas antigas, que continuam funcionando.
-    // Run 11 (funções standby): /visao-geral, /captacao e as telas de
-    // marketing/relatórios saíram de vez — o mapa não as lista mais, e as
-    // rotas caem no NotFound em App.tsx.
-    const equivalente: Record<string, string[]> = {
-      '/cadastro': [
-        '/familias',
-        '/alunos',
-        '/rematricula',
-        '/etiquetas',
-        '/carteiras',
-        '/importacao',
-      ],
-      '/atendimento-automatico': ['/agentes', '/automacoes', '/knowledge-base'],
-      '/minha-equipe': ['/equipe', '/configuracoes'],
-    }
-    const irmaos = equivalente[alvo]
-    if (irmaos && irmaos.indexOf(location.pathname) !== -1) return true
-    return false
+    return location.pathname === alvo || location.pathname.startsWith(alvo + '/')
   }
 
-  // Grupos visíveis (com ao menos um item visível)
-  const visibleGroups = navGroups
-    .filter((g) => g.visible)
-    .map((g) => ({
-      ...g,
-      items: g.items.filter((item) => item.visible),
-    }))
-    .filter((g) => g.items.length > 0)
-
-  const logoUrl = team?.logo && team?.id ? getPocketBaseFileUrl('teams', team.id, team.logo) : null
   const userInitials = getInitials(user?.name || user?.email || 'N')
 
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex h-screen bg-[#F8FAFC] overflow-hidden text-slate-800 antialiased font-sans">
         {/* ========================================================= */}
-        {/* DESKTOP SLIM RAIL (68px, #0B1F33, RD Station Conversas style) */}
+        {/* DESKTOP SLIM RAIL (68px, #0B1F33) — lista plana de links   */}
         {/* ========================================================= */}
         <aside
           className="hidden md:flex flex-col w-[68px] min-w-[68px] max-w-[68px] bg-[#0B1F33] text-slate-300 border-r border-[#132A42] shrink-0 select-none z-30 justify-between py-3 items-center shadow-xl shadow-slate-950/20"
           aria-label="Barra de navegação principal"
         >
-          {/* Top Section: Brand Logo + School Switcher */}
-          <div className="flex flex-col items-center gap-3 w-full px-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="group relative flex items-center justify-center w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 text-white shadow-md shadow-teal-950/40 hover:shadow-teal-500/20 hover:scale-105 active:scale-95 transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F33]"
-                  title={team?.name || 'Vínculo'}
-                  aria-label="Menu da Escola"
-                >
-                  {/* Logo da escola, se a escola enviou um. Sem logo, a marca
-                      do Vínculo (dois traços que se encontram) em vez do "N". */}
-                  {logoUrl ? (
-                    <img
-                      src={logoUrl}
-                      alt={team?.name || 'Escola'}
-                      className="w-full h-full object-contain p-1 rounded-xl bg-white"
-                    />
-                  ) : (
-                    <VinculoMark size={28} variant="branco" />
-                  )}
-                  {/* Subtle school switcher badge */}
-                  <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#081726] border border-[#1E3A59] text-[9px] flex items-center justify-center text-teal-300 group-hover:text-white transition-colors">
-                    <ChevronDown className="w-2.5 h-2.5" />
-                  </span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side="right"
-                align="start"
-                sideOffset={12}
-                className="w-64 bg-[#0E243A] border border-[#1E3A59] text-slate-200 shadow-2xl rounded-2xl p-1.5"
-              >
-                <DropdownMenuLabel className="px-2.5 py-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-lg bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0">
-                      <Building2 className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="font-bold text-xs text-white block truncate">
-                        {team?.name || 'Vínculo'}
-                      </span>
-                      <span className="text-[10px] text-teal-300 block truncate font-medium">
-                        {roleBadge.label}
-                      </span>
-                    </div>
-                  </div>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator className="bg-[#1E3A59] my-1" />
-                <div className="px-2.5 py-1 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  Suas Escolas / Unidades
-                </div>
-                {userTeams.map((t) => (
-                  <DropdownMenuItem
-                    key={t.id}
-                    onClick={() => switchTeam(t.id)}
-                    className={`text-xs cursor-pointer rounded-lg px-2.5 py-2 transition-colors ${
-                      t.id === team?.id
-                        ? 'bg-teal-500/20 text-teal-300 font-bold border border-teal-500/30'
-                        : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
-                    }`}
-                  >
-                    <span className="truncate">{t.name}</span>
-                  </DropdownMenuItem>
-                ))}
-                {canManageSettingsAndTeam && (
-                  <>
-                    <DropdownMenuSeparator className="bg-[#1E3A59] my-1" />
-                    <DropdownMenuItem
-                      onClick={() => navigate('/criar-escola')}
-                      className="text-xs text-teal-300 hover:bg-teal-500/10 hover:text-teal-200 cursor-pointer rounded-lg px-2.5 py-2 flex items-center gap-1.5 font-medium"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Criar Nova Escola</span>
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <div className="w-8 h-[1px] bg-[#1A334F]" />
-          </div>
-
-          {/* Center Navigation Icons (Slim Rail) */}
+          {/* Navegação: um botão por item, todos do mesmo tipo, em sequência direta */}
           <nav className="flex-1 flex flex-col items-center gap-1.5 w-full px-2 py-2 overflow-y-auto overflow-x-hidden custom-scrollbar">
-            {/* 1. ITENS DIRETOS NO RAIL */}
-            {directRailItems
-              .filter((item) => item.visible)
-              .map((item) => {
-                const Icon = item.icon
-                const active = isRouteActive(item.to)
-
-                return (
-                  <Tooltip key={`direct-${item.to}`}>
-                    <TooltipTrigger asChild>
-                      <NavLink
-                        to={item.to}
-                        onClick={() => setOpenGroupId(null)}
-                        aria-label={item.label}
-                        className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none ${
-                          active
-                            ? 'bg-teal-500/20 text-white shadow-inner font-semibold'
-                            : 'text-slate-400 hover:text-white hover:bg-[#132A42]/70'
-                        }`}
-                      >
-                        {/* Teal pill/indicator on active */}
-                        {active && (
-                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
-                        )}
-                        <Icon
-                          className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 ${
-                            active ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
-                          }`}
-                        />
-                        {/* Follow-up pending badge (amber) */}
-                        {item.badge !== null && item.badge !== undefined && (
-                          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-black text-[10px] flex items-center justify-center shadow-md ring-2 ring-[#0B1F33] animate-pulse">
-                            {item.badge}
-                          </span>
-                        )}
-                      </NavLink>
-                    </TooltipTrigger>
-                    <TooltipContent
-                      side="right"
-                      sideOffset={14}
-                      className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-2 z-50"
-                    >
-                      <span>{item.label}</span>
-                      {item.badge !== null && item.badge !== undefined && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950">
-                          {item.badge}
-                        </span>
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
-                )
-              })}
-
-            {/* Separador sutil entre itens diretos e menus suspensos */}
-            <div className="w-8 h-[1px] bg-[#1A334F] my-1" />
-
-            {/* 2. MENUS SUSPENSOS (RD Conversas Style) */}
-            {visibleGroups.map((group) => {
-              const GroupIcon = group.icon
-              const hasChildActive = group.items.some((item) => isRouteActive(item.to))
-              const isOpen = openGroupId === group.id
+            {navItems.map((item) => {
+              const Icon = item.icon
+              const active = isRouteActive(item.to)
 
               return (
-                <div key={group.id} className="relative flex items-center justify-center">
-                  <Tooltip open={isOpen ? false : undefined}>
-                    <TooltipTrigger asChild>
-                      <button
-                        ref={(el) => {
-                          groupButtonRefs.current[group.id] = el
-                        }}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setOpenGroupId((prev) => (prev === group.id ? null : group.id))
-                        }}
-                        aria-label={`Menu ${group.label}`}
-                        aria-expanded={isOpen}
-                        aria-haspopup="menu"
-                        className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none cursor-pointer ${
-                          isOpen
-                            ? 'bg-teal-500/25 text-teal-300 ring-1 ring-teal-400/50 shadow-md'
-                            : hasChildActive
-                              ? 'bg-teal-500/20 text-white shadow-inner font-semibold'
-                              : 'text-slate-400 hover:text-white hover:bg-[#132A42]/70'
+                <Tooltip key={item.to}>
+                  <TooltipTrigger asChild>
+                    <NavLink
+                      to={item.to}
+                      onClick={(e) => {
+                        // Padrão Run 4E: navegação explícita, sem depender do clique do link
+                        e.preventDefault()
+                        navigate(item.to)
+                      }}
+                      aria-label={item.label}
+                      aria-current={active ? 'page' : undefined}
+                      className={`relative group flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F33] ${
+                        active
+                          ? 'bg-teal-500/20 text-white shadow-inner font-semibold'
+                          : 'text-slate-400 hover:text-white hover:bg-[#132A42]/70'
+                      }`}
+                    >
+                      {/* Teal pill/indicator on active */}
+                      {active && (
+                        <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
+                      )}
+                      <Icon
+                        className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 ${
+                          active ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
                         }`}
-                      >
-                        {/* Teal pill/indicator on active group */}
-                        {(hasChildActive || isOpen) && (
-                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-teal-400 rounded-r-full shadow-[0_0_8px_rgba(45,212,191,0.6)]" />
-                        )}
-                        <GroupIcon
-                          className={`w-5 h-5 transition-transform duration-150 group-hover:scale-110 pointer-events-none ${
-                            hasChildActive || isOpen ? 'text-teal-300 stroke-[2.2]' : 'stroke-[1.8]'
-                          }`}
-                        />
-                        {/* Pequeno pontinho indicador no canto inferior direito para indicar menu suspenso */}
-                        <span
-                          className={`absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full transition-colors pointer-events-none ${
-                            isOpen
-                              ? 'bg-teal-400 ring-2 ring-[#0B1F33]'
-                              : hasChildActive
-                                ? 'bg-teal-300'
-                                : 'bg-slate-500 group-hover:bg-slate-300'
-                          }`}
-                        />
-                      </button>
-                    </TooltipTrigger>
-                    {!isOpen && (
-                      <TooltipContent
-                        side="right"
-                        sideOffset={14}
-                        className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 z-50 pointer-events-none"
-                      >
-                        <span>{group.label}</span>
-                        <ChevronRight className="w-3 h-3 text-teal-400" />
-                      </TooltipContent>
-                    )}
-                  </Tooltip>
-                </div>
+                      />
+                    </NavLink>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="right"
+                    sideOffset={14}
+                    className="bg-[#0E243A] text-white border border-[#1E3A59] shadow-xl text-xs font-semibold px-2.5 py-1.5 rounded-lg z-50"
+                  >
+                    <span>{item.label}</span>
+                  </TooltipContent>
+                </Tooltip>
               )
             })}
           </nav>
@@ -604,7 +245,7 @@ export const Layout: React.FC = () => {
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="w-10 h-10 rounded-xl bg-[#132A42] hover:bg-[#1A3755] text-teal-300 font-bold text-xs flex items-center justify-center cursor-pointer border border-[#1E3A59] transition-colors shadow-sm select-none outline-none"
+                  className="w-10 h-10 rounded-xl bg-[#132A42] hover:bg-[#1A3755] text-teal-300 font-bold text-xs flex items-center justify-center cursor-pointer border border-[#1E3A59] transition-colors shadow-sm select-none outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F33]"
                   aria-label={`Usuário: ${user?.name || user?.email}`}
                 >
                   {userInitials}
@@ -643,7 +284,7 @@ export const Layout: React.FC = () => {
                   type="button"
                   onClick={logout}
                   aria-label="Sair da conta"
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors duration-150 outline-none"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F33]"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -667,132 +308,54 @@ export const Layout: React.FC = () => {
             side="left"
             className="w-[280px] sm:w-[320px] p-0 bg-[#0B1F33] text-slate-200 border-r border-[#132A42] flex flex-col justify-between"
           >
-            {/* Header com Logo & Escola */}
+            {/* Header só com o nome da escola — sem logo/botão */}
             <SheetHeader className="p-4 border-b border-[#132A42] text-left">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white font-black text-lg shadow-md shrink-0">
-                  {logoUrl ? (
-                    <img
-                      src={logoUrl}
-                      alt={team?.name || 'Escola'}
-                      className="w-full h-full object-contain p-1 rounded-xl bg-white"
-                    />
-                  ) : (
-                    <VinculoMark size={26} variant="branco" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <SheetTitle className="font-bold text-sm text-white tracking-tight truncate leading-tight">
-                    {team?.name || 'Vínculo'}
-                  </SheetTitle>
-                  <span className="text-[11px] text-teal-400 font-semibold flex items-center gap-1.5 mt-0.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse" />
-                    CRM de Matrículas
-                  </span>
-                </div>
-              </div>
+              <SheetTitle className="font-bold text-sm text-white tracking-tight truncate leading-tight">
+                {team?.name || 'Vínculo'}
+              </SheetTitle>
+              <span className="text-[11px] text-teal-400 font-semibold flex items-center gap-1.5 mt-0.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse motion-reduce:animate-none" />
+                CRM de Matrículas
+              </span>
             </SheetHeader>
 
-            {/* Nav Links Lista Mobile: Reorganizado pelos mesmos grupos solicitados */}
-            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 custom-scrollbar text-xs">
-              {/* Itens Diretos Principais */}
-              <div>
-                <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                  Acesso Rápido
-                </span>
-                <nav className="space-y-0.5">
-                  {directRailItems
-                    .filter((item) => item.visible)
-                    .map((item) => {
-                      const Icon = item.icon
-                      const active = isRouteActive(item.to)
-
-                      return (
-                        <NavLink
-                          key={`mob-direct-${item.to}`}
-                          to={item.to}
-                          onClick={(e) => {
-                            e.preventDefault()
-                            const destino = item.to
-                            setMobileMenuOpen(false)
-                            navigate(destino)
-                          }}
-                          className={`flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-colors ${
-                            active
-                              ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
-                              : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Icon
-                              className={`w-4 h-4 shrink-0 ${active ? 'text-teal-300' : 'text-teal-400'}`}
-                            />
-                            <span className="truncate">{item.label}</span>
-                          </div>
-                          {item.badge !== null && item.badge !== undefined && (
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 shrink-0">
-                              {item.badge}
-                            </span>
-                          )}
-                        </NavLink>
-                      )
-                    })}
-                </nav>
-              </div>
-
-              {/* Grupos Reorganizados: Pessoas, Captação, WhatsApp, Gestão, Configuração */}
-              {visibleGroups.map((group) => {
-                const GroupIcon = group.icon
+            {/* Nav Links Mobile: lista plana, um botão por item */}
+            <nav
+              className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5 custom-scrollbar"
+              aria-label="Menu"
+            >
+              {navItems.map((item) => {
+                const ItemIcon = item.icon
+                const active = isRouteActive(item.to)
 
                 return (
-                  <div key={`mob-group-${group.id}`}>
-                    <div className="flex items-center gap-2 px-2 mb-1.5">
-                      <GroupIcon className="w-3.5 h-3.5 text-teal-400" />
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {group.label}
-                      </span>
+                  <NavLink
+                    key={`mob-${item.to}`}
+                    to={item.to}
+                    onClick={(e) => {
+                      // Padrão Run 4E: preventDefault + fechar painel + navigate explícito
+                      e.preventDefault()
+                      const destino = item.to
+                      setMobileMenuOpen(false)
+                      navigate(destino)
+                    }}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex items-center px-3 py-2.5 rounded-xl font-medium transition-colors ${
+                      active
+                        ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
+                        : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ItemIcon
+                        className={`w-4 h-4 shrink-0 ${active ? 'text-teal-300' : 'text-slate-400'}`}
+                      />
+                      <span className="truncate">{item.label}</span>
                     </div>
-                    <nav className="space-y-0.5">
-                      {group.items.map((item) => {
-                        const ItemIcon = item.icon
-                        const active = isRouteActive(item.to)
-
-                        return (
-                          <NavLink
-                            key={`mob-${item.to}-${group.id}`}
-                            to={item.to}
-                            onClick={(e) => {
-                              e.preventDefault()
-                              const destino = item.to
-                              setMobileMenuOpen(false)
-                              navigate(destino)
-                            }}
-                            className={`flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors ${
-                              active
-                                ? 'bg-teal-500/20 text-teal-300 font-bold border-l-4 border-teal-400 pl-2'
-                                : 'text-slate-300 hover:bg-[#132A42] hover:text-white'
-                            }`}
-                          >
-                            {' '}
-                            <div className="flex items-center gap-3 min-w-0">
-                              <ItemIcon
-                                className={`w-4 h-4 shrink-0 ${
-                                  active ? 'text-teal-300' : 'text-slate-400'
-                                }`}
-                              />
-                              <span className="truncate">{item.label}</span>
-                            </div>
-                            {active && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)] shrink-0" />
-                            )}
-                          </NavLink>
-                        )
-                      })}
-                    </nav>
-                  </div>
+                  </NavLink>
                 )
               })}
-            </div>
+            </nav>
 
             {/* User Footer Mobile */}
             <div className="p-3 border-t border-[#132A42] bg-[#081726]/80 flex items-center justify-between">
@@ -918,101 +481,6 @@ export const Layout: React.FC = () => {
             <Outlet />
           </main>
         </div>
-
-        {/* PAINEL FLUTUANTE NAVY VIA PORTAL (Estilo RD Conversas) */}
-        {openGroupId &&
-          typeof document !== 'undefined' &&
-          (() => {
-            const activeGroup = visibleGroups.find((g) => g.id === openGroupId)
-            if (!activeGroup) return null
-            const GroupIcon = activeGroup.icon
-
-            return createPortal(
-              <div
-                ref={floatingPanelRef}
-                style={{
-                  position: 'fixed',
-                  top: `${panelPos.top}px`,
-                  left: `${panelPos.left}px`,
-                }}
-                className="w-64 bg-[#081827] border border-[#1E3A59] text-slate-200 rounded-2xl shadow-2xl shadow-black/80 p-2 z-[9999] backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-150 select-none"
-                role="menu"
-                aria-label={`Opções de ${activeGroup.label}`}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {/* Cabeçalho do painel RD Conversas */}
-                <div className="px-3 py-2 border-b border-[#142D45] flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-lg bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0">
-                      <GroupIcon className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="font-bold text-xs text-white uppercase tracking-wider">
-                      {activeGroup.label}
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-teal-400/80 font-medium">
-                    {activeGroup.items.length} {activeGroup.items.length === 1 ? 'item' : 'itens'}
-                  </span>
-                </div>
-
-                {/* Lista de itens filhos.
-                    ROLAGEM: antes este painel não tinha altura máxima, então
-                    com 8 itens em "Direção" a lista era cortada pela borda da
-                    tela e o Alfredo não conseguia ver até o fim (relato de
-                    18/11). Agora ele cresce até 70% da altura da janela e rola
-                    dentro. */}
-                <div className="space-y-1 max-h-[70vh] overflow-y-auto custom-scrollbar">
-                  {activeGroup.items.map((item) => {
-                    const ItemIcon = item.icon
-                    const isItemActive = isRouteActive(item.to)
-
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          const destino = item.to
-                          setOpenGroupId(null)
-                          navigate(destino)
-                        }}
-                        className={`group/item flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-all duration-150 ${
-                          isItemActive
-                            ? 'bg-teal-500/20 text-teal-200 font-bold border border-teal-500/40 shadow-inner'
-                            : 'text-slate-300 hover:bg-[#122A42] hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                              isItemActive
-                                ? 'bg-teal-500/30 text-teal-300'
-                                : 'bg-[#102438] text-slate-400 group-hover/item:text-teal-300 group-hover/item:bg-teal-500/10'
-                            }`}
-                          >
-                            <ItemIcon className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0 text-left">
-                            <span className="block truncate font-medium text-xs">{item.label}</span>
-                            {item.description && (
-                              <span className="block text-[10px] text-slate-400 truncate group-hover/item:text-slate-300">
-                                {item.description}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {isItemActive && (
-                          <span className="w-2 h-2 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)] shrink-0 ml-1.5" />
-                        )}
-                      </NavLink>
-                    )
-                  })}
-                </div>
-              </div>,
-              document.body,
-            )
-          })()}
 
         {/* Embedded Copilot Assistant (Módulo 5: LGPD Sanitized) */}
         <NexoAssistant />
