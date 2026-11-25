@@ -258,11 +258,12 @@ export function ListaConversas({
             </span>
             {naoLida && (
               <span
-                // Bolinha de NÃO LIDA, visualmente DISTINTA da bolinha de
-                // origem (mesma cor teal, mas com anel + deslocada para a
-                // borda esquerda da linha — não parece "duas bolinhas
-                // iguais", reclamação do usuário em 25/11).
-                className="absolute left-1 top-1/2 -translate-y-1/2 h-3 w-3 shrink-0 rounded-full bg-teal-500 ring-2 ring-white motion-safe:animate-pulse"
+                // Run 19 — BARRINHA de NÃO LIDA: vertical, fina, vermelha
+                // suave, colada na borda esquerda da linha e SEM pulso (a
+                // bolinha pulsante teal confundia com a bolinha de origem do
+                // canto direito — "duas bolinhas iguais", 25/11). A bolinha de
+                // ORIGEM permanece intocada no canto direito.
+                className="absolute left-0 top-0 h-full w-[3px] bg-rose-400/80"
                 aria-label="Mensagem não lida"
                 role="img"
               />

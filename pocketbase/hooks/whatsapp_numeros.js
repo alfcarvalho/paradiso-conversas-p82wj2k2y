@@ -130,8 +130,22 @@ routerAdd('GET', '/backend/v1/whatsapp/numeros', (e) => {
         }
       }
 
+      // RUN 19 — ORDEM DOS CAMPOS CONFIRMADA PELO USUÁRIO (26/11):
+      // phone_number_id (principal) é o número com final 0026 e
+      // phone_number_id_familia é o dos anúncios (final 9680). A versão 18b-2
+      // gravava as DISPLAYS nos campos trocados — a legenda de /conversas
+      // mostrava "Principal (61 3199-9680)", invertido. Esta ordem corrige a
+      // gravação; a troca dos valores já gravados é feita 1x pela rota
+      // reparar-legenda (sem migration de dados).
       buscarDisplay(principal, 'display_phone_number_principal', 'principal')
       buscarDisplay(familia, 'display_phone_number_anuncios', 'anuncios')
+      try {
+        const dispP = (rec.getString('display_phone_number_principal') || '').trim()
+        const dispA = (rec.getString('display_phone_number_anuncios') || '').trim()
+        if (dispP && dispA && dispP === dispA) {
+          console.log('whatsapp/numeros: ALERTA — displays iguais, conferir inversion')
+        }
+      } catch (_) {}
 
       const temErro = Object.keys(erros).length > 0
       return e.json(200, {
