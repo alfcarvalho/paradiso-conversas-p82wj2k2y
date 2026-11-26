@@ -16,6 +16,7 @@ import {
   Edit2,
   Save,
   FileText,
+  ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { studentService, schoolStructureService } from '@/services/crm'
@@ -50,6 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Table,
   TableBody,
@@ -105,6 +107,10 @@ export const Students: React.FC = () => {
   // Run 7 — filtro pronto de matrícula 2027: 'all' | 'sem2027' |
   // 'rematriculado2027' | 'novo2027'.
   const [filterSituacao, setFilterSituacao] = useState<string>('all')
+
+  // Popover de tags (padrão /conversas): busca + contagem por tag.
+  const [popoverTagsAberto, setPopoverTagsAberto] = useState(false)
+  const [buscaTag, setBuscaTag] = useState('')
 
   // Selected student for drawer
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
@@ -561,6 +567,19 @@ export const Students: React.FC = () => {
     })
   }, [tagsFiltro, filteredStudents, tagsOverride])
 
+  const tagsFiltradasBusca = useMemo(() => {
+    const q = normalizarTexto(buscaTag)
+    if (!q) return contadoresTag
+    return contadoresTag.filter((c) => normalizarTexto(c.nome).includes(q))
+  }, [contadoresTag, buscaTag])
+
+  // Anos letivos do aluno a partir de s.matriculas (ex.: ["2026","2027"]).
+  const anosLetivos = (s: Student): string[] => {
+    const anos = Array.isArray(s.matriculas) ? s.matriculas.filter(Boolean) : []
+    if (anos.length > 0) return anos
+    return s.enrollment_year ? [String(s.enrollment_year)] : []
+  }
+
   // Paginação em memória: 20 alunos por página sobre o conjunto já carregado.
   const TAMANHO_PAGINA = 20
   const [pagina, setPagina] = useState(1)
@@ -602,26 +621,6 @@ export const Students: React.FC = () => {
             </Button>
           )}
         </div>
-      </div>
-
-      {/* Contadores por tag (clicáveis: aplicam o filtro de tag) */}
-      <div className="flex flex-wrap gap-2">
-        {contadoresTag.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => setFilterTag(filterTag === c.id ? 'all' : c.id)}
-            aria-pressed={filterTag === c.id}
-            className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-md border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
-              filterTag === c.id
-                ? 'bg-teal-600 text-white border-teal-600'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <span>{c.nome}</span>
-            <span className="tabular-nums">{c.n}</span>
-          </button>
-        ))}
       </div>
 
       {/* Filters Bar */}
@@ -696,21 +695,78 @@ export const Students: React.FC = () => {
             </Select>
           </div>
 
-          {/* Filtro de tags (padrão /contatos): catálogo do time, escopo aluno */}
+          {/* Filtro de tags — popover com busca + contagem (padrão /conversas) */}
           <div>
-            <Select value={filterTag} onValueChange={setFilterTag}>
-              <SelectTrigger className="h-9 text-xs bg-slate-50">
-                <SelectValue placeholder="Tags" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as Tags</SelectItem>
-                {tagsFiltro.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Popover open={popoverTagsAberto} onOpenChange={setPopoverTagsAberto}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  aria-label="Filtrar por tag"
+                  className="w-full h-9 justify-between text-xs font-normal bg-slate-50 border-slate-200 rounded-xl"
+                >
+                  <span className="truncate">
+                    {filterTag === 'all'
+                      ? 'Tags'
+                      : (tagsFiltro.find((t) => t.id === filterTag)?.name ?? 'Tags')}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64 p-0">
+                <div className="relative border-b border-slate-100">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Input
+                    value={buscaTag}
+                    onChange={(e) => setBuscaTag(e.target.value)}
+                    placeholder="Buscar tag..."
+                    className="h-9 text-xs pl-8 border-0 rounded-b-none focus-visible:ring-0"
+                    aria-label="Buscar tag"
+                  />
+                </div>
+                <div className="max-h-64 overflow-y-auto p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterTag('all')
+                      setPopoverTagsAberto(false)
+                    }}
+                    className={`w-full text-left text-xs font-semibold px-2.5 py-2 rounded-md flex items-center justify-between focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
+                      filterTag === 'all'
+                        ? 'bg-slate-100 text-slate-900'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>Todas as tags</span>
+                    <span className="text-[11px] text-slate-500 tabular-nums">
+                      {filteredStudents.length}
+                    </span>
+                  </button>
+                  {tagsFiltradasBusca.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setFilterTag(filterTag === c.id ? 'all' : c.id)
+                        setPopoverTagsAberto(false)
+                      }}
+                      className={`w-full text-left text-xs font-semibold px-2.5 py-2 rounded-md flex items-center justify-between focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
+                        filterTag === c.id
+                          ? 'bg-teal-50 text-teal-800'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="truncate">{c.nome}</span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">{c.n}</span>
+                    </button>
+                  ))}
+                  {tagsFiltradasBusca.length === 0 && (
+                    <p className="text-xs text-slate-400 px-2.5 py-3">
+                      Nenhuma tag encontrada para “{buscaTag}”.
+                    </p>
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
       </div>
@@ -732,11 +788,8 @@ export const Students: React.FC = () => {
               </TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">Ano Letivo</TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5">Status</TableHead>
-              <TableHead className="text-xs font-bold text-slate-700 py-3.5">
-                Situação 2027
-              </TableHead>
               <TableHead className="text-xs font-bold text-slate-700 py-3.5 text-right">
-                Ações
+                <span className="sr-only">Ficha do contato</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -744,13 +797,13 @@ export const Students: React.FC = () => {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-10 text-xs text-slate-400">
+                <TableCell colSpan={6} className="text-center py-10 text-xs text-slate-400">
                   Carregando lista de alunos…
                 </TableCell>
               </TableRow>
             ) : filteredStudents.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-10 text-xs text-slate-400">
+                <TableCell colSpan={6} className="text-center py-10 text-xs text-slate-400">
                   Nenhum aluno encontrado com os filtros selecionados.
                 </TableCell>
               </TableRow>
@@ -816,7 +869,17 @@ export const Students: React.FC = () => {
                   </TableCell>
 
                   <TableCell className="py-3 text-xs font-bold text-slate-700">
-                    {student.enrollment_year || '—'}
+                    {(() => {
+                      const anos = anosLetivos(student)
+                      if (anos.length === 0) return '—'
+                      return (
+                        <div className="flex flex-col items-start gap-0.5">
+                          {anos.map((a) => (
+                            <span key={a}>{a}</span>
+                          ))}
+                        </div>
+                      )
+                    })()}
                   </TableCell>
 
                   <TableCell className="py-3">
@@ -836,10 +899,11 @@ export const Students: React.FC = () => {
                     </div>
                   </TableCell>
 
-                  <TableCell className="py-3 text-right">
+                  <TableCell className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label={`Ver ficha de ${student.full_name}`}
                       className="h-7 text-xs text-teal-600 hover:text-teal-700 hover:bg-teal-50 px-2"
                     >
                       <span>Ver Ficha</span>
