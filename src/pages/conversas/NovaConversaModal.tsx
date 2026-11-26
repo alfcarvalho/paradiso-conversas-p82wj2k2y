@@ -139,38 +139,11 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Nova conversa</DialogTitle>
-          <DialogDescription>
-            A conversa é criada aqui no CRM para você escrever depois. Nenhuma mensagem é enviada
-            agora.
-          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="nova-conversa-telefone">Telefone (WhatsApp)</Label>
-            <Input
-              id="nova-conversa-telefone"
-              value={telefone}
-              onChange={(e) => setTelefone(mascaraTelefoneBR(e.target.value))}
-              placeholder="+55 (11) 99999-9999"
-              inputMode="tel"
-              autoFocus
-            />
-            {telefone.length > 0 && !valido ? (
-              <p className="text-xs text-red-600">
-                Digite o número completo com DDD: {digitos.length} de 10 ou 11 dígitos.
-              </p>
-            ) : null}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="nova-conversa-nome">Nome (opcional)</Label>
-            <Input
-              id="nova-conversa-nome"
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              placeholder="Nome da família ou contato"
-            />
-          </div>
-          <div className="space-y-2 border-t border-slate-200 pt-3">
+          {/* Run 23 — ordem invertida: primeiro selecionar contato existente,
+              depois número novo + nome. Sem texto explicativo. */}
+          <div className="space-y-2">
             <Label htmlFor="nova-conversa-busca-contato">Contatos da base</Label>
             <Input
               id="nova-conversa-busca-contato"
@@ -204,6 +177,30 @@ export function NovaConversaModal({ aberto, onFechar, onCriada }: NovaConversaMo
                 ))
               )}
             </div>
+          </div>
+          <div className="space-y-1.5 border-t border-slate-200 pt-3">
+            <Label htmlFor="nova-conversa-telefone">Telefone (WhatsApp)</Label>
+            <Input
+              id="nova-conversa-telefone"
+              value={telefone}
+              onChange={(e) => setTelefone(mascaraTelefoneBR(e.target.value))}
+              placeholder="+55 (11) 99999-9999"
+              inputMode="tel"
+            />
+            {telefone.length > 0 && !valido ? (
+              <p className="text-xs text-red-600">
+                Digite o número completo com DDD: {digitos.length} de 10 ou 11 dígitos.
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="nova-conversa-nome">Nome (opcional)</Label>
+            <Input
+              id="nova-conversa-nome"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Nome da família ou contato"
+            />
           </div>
           {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
         </div>

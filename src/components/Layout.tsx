@@ -6,19 +6,18 @@ import {
   MessageSquare,
   MessageSquareText,
   LogOut,
-  Bell,
   Menu,
   Baby,
   Pencil,
   Settings,
+  Tags,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { notificationService, getPocketBaseFileUrl } from '@/services/crm'
+import { getPocketBaseFileUrl } from '@/services/crm'
 import { getInitials } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { EditarNomeUsuario } from '@/components/EditarNomeUsuario'
-import { NexoAssistant } from '@/components/NexoAssistant'
-import { ROLE_INFO, type Notification, type UserRole } from '@/types/crm'
+import { ROLE_INFO, type UserRole } from '@/types/crm'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -45,8 +44,6 @@ export const Layout: React.FC = () => {
   const location = useLocation()
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [notifications, setNotifications] = useState<Notification[]>([])
-  const [unreadCount, setUnreadCount] = useState(0)
   const [editarNomeAberto, setEditarNomeAberto] = useState(false)
 
   // Fecha o drawer mobile ao navegar
@@ -67,55 +64,6 @@ export const Layout: React.FC = () => {
       favicon.href = logoUrl
     }
   }, [team?.logo, team?.id])
-
-  // -------------------------------------------------------------------
-  // SINO DE NOTIFICAÇÕES — leve (18/11/2026)
-  //
-  // ANTES: a cada 30 segundos baixava TODAS as notificações do usuário
-  // (~11 mil, em 11 requisições de 1000) para contar as não lidas. Em toda
-  // aba aberta. Isso saturava o back-end e deixava lento até o envio de
-  // anexo, que ficava atrás dessa fila.
-  //
-  // AGORA: a cada 30 s pede só a CONTAGEM (1 requisição, 1 registro). A
-  // lista — 30 itens, o que cabe no painel — é carregada uma vez, ao abrir,
-  // e de novo apenas quando o usuário abre o painel do sino.
-  // -------------------------------------------------------------------
-  const loadNotifications = async () => {
-    if (!user) return
-    try {
-      const notifs = await notificationService.getUserNotifications(user.id, 30)
-      setNotifications(notifs)
-    } catch {
-      /* intentionally ignored */
-    }
-  }
-
-  const refreshUnread = async () => {
-    if (!user) return
-    try {
-      setUnreadCount(await notificationService.countUnread(user.id))
-    } catch {
-      /* intentionally ignored */
-    }
-  }
-
-  useEffect(() => {
-    loadNotifications()
-    refreshUnread()
-    const interval = setInterval(refreshUnread, 30000)
-    return () => clearInterval(interval)
-  }, [user?.id])
-
-  const handleMarkAllAsRead = async () => {
-    if (!user) return
-    try {
-      await notificationService.markAllAsRead(user.id)
-      setUnreadCount(0)
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
-    } catch {
-      /* intentionally ignored */
-    }
-  }
 
   // Run 12: menu lateral refeito do zero — lista PLANA, sem grupos, sem
   // submenus e sem o botão de logo da escola no topo. Um botão por item,
@@ -160,6 +108,14 @@ export const Layout: React.FC = () => {
       label: 'Configurações',
       icon: Settings,
       visible: canManageSettingsAndTeam,
+    },
+    {
+      // Run 23 — item próprio "Etiquetas" (7º), acessível a todos os perfis;
+      // saiu de dentro de Configurações.
+      to: '/etiquetas',
+      label: 'Etiquetas',
+      icon: Tags,
+      visible: true,
     },
   ].filter((item) => item.visible)
 
@@ -419,53 +375,7 @@ export const Layout: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3">
-              {/* Notification Bell */}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    className="relative p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors outline-none"
-                    aria-label="Notificações"
-                  >
-                    <Bell className="w-4 h-4" />
-                    {unreadCount > 0 && (
-                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
-                    )}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent className="w-80 p-0 rounded-2xl shadow-xl border-[#E5E9F0] bg-white">
-                  <div className="p-3 border-b border-[#E5E9F0] flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">Notificações</span>
-                    {unreadCount > 0 && (
-                      <button
-                        onClick={handleMarkAllAsRead}
-                        className="text-[11px] text-teal-600 hover:underline font-semibold"
-                      >
-                        Marcar todas como lidas
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-[#E5E9F0]">
-                    {notifications.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-400">
-                        Nenhuma notificação por enquanto.
-                      </div>
-                    ) : (
-                      notifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className={`p-3 text-xs ${!n.read ? 'bg-teal-50/50' : 'bg-white'}`}
-                        >
-                          <span className="font-bold text-slate-900 block">{n.title}</span>
-                          <p className="text-slate-600 mt-0.5 text-[11px]">{n.message}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
+            <div className="flex items-center gap-2 sm:gap-3" />
           </header>
 
           {/* Dynamic Route Content */}
@@ -473,9 +383,6 @@ export const Layout: React.FC = () => {
             <Outlet />
           </main>
         </div>
-
-        {/* Embedded Copilot Assistant (Módulo 5: LGPD Sanitized) */}
-        <NexoAssistant />
 
         {/* Diálogo de edição do PRÓPRIO nome (sidebar e menu mobile usam o mesmo estado) */}
         <EditarNomeUsuario aberto={editarNomeAberto} onAberto={setEditarNomeAberto} />

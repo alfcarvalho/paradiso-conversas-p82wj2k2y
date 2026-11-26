@@ -234,14 +234,10 @@ export function App() {
               {/* Run 20c-2 — /rematricula, /carteiras, /importacao,
                   /aniversarios, /agenda-visitas e /cadastro saíram de vez junto
                   com suas páginas: digitá-las cai no catch-all (NotFound). */}
-              <Route
-                path="/etiquetas"
-                element={
-                  <AreaGuard area="crm">
-                    <TagsPage />
-                  </AreaGuard>
-                }
-              />
+              {/* Run 23 — Etiquetas saiu de Configurações e virou item próprio
+                  do menu, acessível a TODOS os perfis: sem AreaGuard de área
+                  (só exige sessão, pelo ProtectedRoute do Layout). */}
+              <Route path="/etiquetas" element={<TagsPage />} />
               <Route
                 path="/minha-equipe"
                 element={

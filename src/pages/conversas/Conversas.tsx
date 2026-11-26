@@ -319,7 +319,6 @@ export function Conversas() {
     <div className="p-4 md:p-6 space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Conversas</h1>
-        <p className="text-sm text-slate-500">Atendimento às famílias pelo WhatsApp da escola.</p>
       </div>
 
       <div className="flex flex-col md:flex-row h-[calc(100vh-11rem)] min-h-[520px] rounded-xl border border-slate-200 bg-white overflow-hidden">
