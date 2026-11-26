@@ -1308,6 +1308,18 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 // closed | waiting_family): o save falhava com "Invalid value
                 // bot" e a conversa nova nunca era gravada.
                 convReg.set('status', 'bot_active')
+                // RUN 22 — NASCE COM HISTÓRICO COMPLETO: o campo json de uma
+                // conversa nova, sem valor explícito, nascia como [0] (literal)
+                // — a primeira mensagem da família sobrevivia só em
+                // last_message e a janela abria vazia (casos reais 25/11:
+                // Maria Soledade m2a2y5cf0etxjvx, Bruno Carvalho
+                // tktj1rtd62pxbgz). Aqui o histórico já nasce com a bolha da
+                // primeira mensagem no formato padrão (mesmo schema das outras
+                // conversas: sender, text, timestamp, direction, sender_name,
+                // wamid, origem), message_count=1 e last_message consistente.
+                // Nunca [0].
+                convReg.set('messages_history', '[]') // valor provisório: a bolha entra logo abaixo, no histReg.push
+                convReg.set('message_count', 0)
               }
               // Run 16 — CONVERSA EXISTENTE SEM ORIGEM: conversas nascidas no
               // ramo de pausa antes desta correção (e quaisquer outras sem o
@@ -1439,6 +1451,13 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   timestamp: new Date().toISOString(),
                   direction: 'in',
                   sender_name: profileName || '',
+                  // RUN 22 — bolha no formato padrão (mesmo schema das outras
+                  // conversas): wamid para tique/casamento, origem/número e
+                  // status de entrega. Antes a bolha nascia sem wamid nem
+                  // origem, e a primeira mensagem sobrevivia só em
+                  // last_message (casos Maria/Bruno/Camille).
+                  wamid: ('' + (msg.id || '')).trim(),
+                  origem: phoneNumberId || '',
                 }
                 const blocoMidiaReg =
                   midiaRepassada.length > 0 && midiaRepassada[0] ? midiaRepassada[0] : null
