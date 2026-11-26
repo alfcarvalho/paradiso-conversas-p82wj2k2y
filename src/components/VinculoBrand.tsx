@@ -39,7 +39,7 @@ export const VinculoMark: React.FC<VinculoMarkProps> = ({
       height={(size * 48) / 64}
       className={className}
       role="img"
-      aria-label="Vínculo"
+      aria-label="Paradiso"
     >
       <path
         d="M15 9 C15 20, 19 27, 32 34"
@@ -85,7 +85,7 @@ export const VinculoLogo: React.FC<{
           className={`font-extrabold tracking-tight block leading-none ${corTexto}`}
           style={{ fontSize: size * 0.55 }}
         >
-          Vínculo
+          Paradiso
         </span>
         {subtitle && (
           <span

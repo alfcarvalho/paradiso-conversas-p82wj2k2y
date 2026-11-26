@@ -126,10 +126,6 @@ export function RegrasTags() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Regras de tags automáticas</h1>
-            <p className="text-sm text-slate-500">
-              Como o Nexo marca automaticamente as conversas. Desligar uma regra faz deixa de valer
-              no próximo recálculo.
-            </p>
           </div>
           <Button
             onClick={recalcularAgora}

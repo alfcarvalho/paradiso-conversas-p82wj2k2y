@@ -14,7 +14,7 @@ const NotFound = () => {
       <div className="text-center max-w-sm">
         <div className="flex items-center justify-center gap-2.5 mb-6">
           <VinculoMark size={34} />
-          <span className="text-lg font-extrabold text-slate-900 tracking-tight">Vínculo</span>
+          <span className="text-lg font-extrabold text-slate-900 tracking-tight">Paradiso</span>
         </div>
         <h1 className="text-4xl font-black text-slate-900 mb-2">404</h1>
         <p className="text-sm text-slate-600 mb-1">Esta página não existe.</p>

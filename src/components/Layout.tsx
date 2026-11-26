@@ -259,7 +259,7 @@ export const Layout: React.FC = () => {
             {/* Header só com o nome da escola — sem logo/botão */}
             <SheetHeader className="p-4 border-b border-[#132A42] text-left">
               <SheetTitle className="font-bold text-sm text-white tracking-tight truncate leading-tight">
-                {team?.name || 'Vínculo'}
+                {team?.name || 'Paradiso Conversas'}
               </SheetTitle>
               <span className="text-[11px] text-teal-400 font-semibold flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse motion-reduce:animate-none" />
@@ -364,7 +364,7 @@ export const Layout: React.FC = () => {
 
               <div className="flex items-center gap-2.5">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  {team?.name || 'Vínculo'}
+                  {team?.name || 'Paradiso Conversas'}
                 </span>
                 <span className="text-slate-300 hidden sm:inline">•</span>
                 <span

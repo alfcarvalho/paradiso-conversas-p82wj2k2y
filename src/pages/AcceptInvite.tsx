@@ -143,7 +143,7 @@ export const AcceptInvite: React.FC = () => {
           <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-sm">
             <VinculoMark size={26} />
           </div>
-          <span className="text-lg font-bold text-slate-900 tracking-tight">Vínculo</span>
+          <span className="text-lg font-bold text-slate-900 tracking-tight">Paradiso</span>
         </div>
 
         <div className="text-center mb-6">
