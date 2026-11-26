@@ -25,14 +25,18 @@ import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
  *
  * Cada tela decide apenas o CONTAINER (Sheet, lateral da conversa etc.).
 *
-* Cabeçalho de filhos UNIFICADO (Run 24b): a linha sob o nome lê SEMPRE
+* Cabeçalho de filhos UNIFICADO (Run 25): a linha sob o nome lê SEMPRE
 * `contacts.children` (expand) — a MESMA lista do campo principal
-* (PainelRelacoesContato). O `detalhe` vindo do deal só entra como fallback
-* quando o contato ainda não tem registro/filhos (conversa não casada).
+* "Filhos (alunos)" do PainelRelacoesContato. Nada de deal: a prop `detalhe`
+* (nome do filho vindo do deal) foi ELIMINADA — era ela que divergia do
+* campo editável.
 *
-* Exclusão lógica de contato (Run 24b): bloco no rodapé do cartão de tags,
-* só com `podeExcluir` (admin, em /contatos) e Dialog de confirmação — grava
-* `deleted: true` (nunca apaga o registro; histórico preservado).
+* Exclusão lógica de contato (Run 24b/25): bloco no rodapé com `podeExcluir`
+* (admin, em /contatos) e Dialog de confirmação — grava `deleted: true`
+* (nunca apaga o registro; histórico preservado). Com registro canônico o
+* botão fica ativo; sem registro (contato não casado) fica DESABILITADO com
+* tooltip pedindo para salvar os dados primeiro. /conversas não passa
+* podeExcluir (decisão de produto: exclusão só na tela de Contatos).
  *
  * Opção B do usuário (pós-Run 9): a seção de Tags mostra SOMENTE as tags do
  * próprio contato (escopo contact/both). As tags de escopo student dos FILHOS
@@ -94,8 +98,6 @@ export interface FichaContatoProps {
   onContatoCriado?: (id: string) => void
   /** Uma relação de família foi gravada no registro — o pai recarrega a ficha. */
   onRelacaoAlterada?: (id: string) => void
-  /** Detalhe opcional no cabeçalho (ex.: nome do filho no deal). */
-  detalhe?: string
   /** Deal de referência — link "Ver família na base". */
   dealId?: string | null
   /** Permite exclusão lógica do contato (ex.: admin na tela de Contatos). */
@@ -119,7 +121,6 @@ export function FichaContato({
   onSalvo,
   onContatoCriado,
   onRelacaoAlterada,
-  detalhe,
   dealId,
   podeExcluir,
   onExcluido,
@@ -127,6 +128,41 @@ export function FichaContato({
   const { toast } = useToast()
   const [modalExcluirAberto, setModalExcluirAberto] = useState(false)
   const [excluindo, setExcluindo] = useState(false)
+
+  // Nomes dos filhos para o cabeçalho — MESMA FONTE do campo "Filhos (alunos)"
+  // (PainelRelacoesContato): contacts.children expandido. Se o registro que
+  // chegou já veio com expand, usa; senão busca com expand aqui mesmo.
+  const [filhosCabecalho, setFilhosCabecalho] = useState<string[]>([])
+  useEffect(() => {
+    let cancelado = false
+    const doRegistro = (registro: DadosContato | null) => {
+      const expandidos = Array.isArray(registro?.expand?.children)
+        ? registro!.expand!.children!
+        : []
+      return expandidos.map((f) => {
+        const filho = f as unknown as { full_name?: string; canonical_name?: string }
+        return ((filho.full_name || filho.canonical_name || '') as string).trim() || 'Sem nome'
+      })
+    }
+    const doExpandLocal = doRegistro(contato)
+    if (contatoId && doExpandLocal.length === 0) {
+      pb.collection('contacts')
+        .getOne<DadosContato>(contatoId, { expand: 'children' })
+        .then((r) => {
+          if (!cancelado) setFilhosCabecalho(doRegistro(r))
+        })
+        .catch(() => {
+          if (!cancelado) setFilhosCabecalho([])
+        })
+      return () => {
+        cancelado = true
+      }
+    }
+    setFilhosCabecalho(doExpandLocal)
+    return () => {
+      cancelado = true
+    }
+  }, [contatoId, contato])
 
   const executarExclusao = async () => {
     if (!contatoId) return
@@ -167,7 +203,7 @@ export function FichaContato({
         </div>
         <p className="truncate text-xs text-slate-500">
           {formatarTelefoneExibicao(telefone) || 'sem telefone'}
-          {detalhe ? ` • ${detalhe}` : ''}
+          {filhosCabecalho.length > 0 ? ` • ${filhosCabecalho.join(', ')}` : ''}
         </p>
       </div>
 
@@ -252,19 +288,40 @@ export function FichaContato({
         )}
       </div>
 
-      {/* 5. Ações destrutivas (exclusão lógica) — só admin e com registro canônico existente. */}
-      {podeExcluir && contatoId && (
+      {/* 5. Ações destrutivas (exclusão lógica) — só admin (podeExcluir). Com
+          registro canônico o botão é ativo; sem registro fica desabilitado
+          com tooltip (Run 25b). */}
+      {podeExcluir && (
         <div className="pt-2 border-t border-slate-200">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setModalExcluirAberto(true)}
-            className="w-full text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center gap-1.5 h-8 font-medium"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Excluir contato
-          </Button>
+          {contatoId ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setModalExcluirAberto(true)}
+              className="w-full text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center gap-1.5 h-8 font-medium"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Excluir contato
+            </Button>
+          ) : (
+            <span
+              title="Cadastre os dados e salve para poder excluir"
+              className="block cursor-not-allowed"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled
+                aria-disabled
+                className="w-full text-xs text-rose-400 flex items-center justify-center gap-1.5 h-8 font-medium opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Excluir contato
+              </Button>
+            </span>
+          )}
         </div>
       )}
 
