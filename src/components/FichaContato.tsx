@@ -24,6 +24,15 @@ import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
  *   4. Tags (TagsPessoa — só admin edita) + seção própria "Tags dos alunos".
  *
  * Cada tela decide apenas o CONTAINER (Sheet, lateral da conversa etc.).
+*
+* Cabeçalho de filhos UNIFICADO (Run 24b): a linha sob o nome lê SEMPRE
+* `contacts.children` (expand) — a MESMA lista do campo principal
+* (PainelRelacoesContato). O `detalhe` vindo do deal só entra como fallback
+* quando o contato ainda não tem registro/filhos (conversa não casada).
+*
+* Exclusão lógica de contato (Run 24b): bloco no rodapé do cartão de tags,
+* só com `podeExcluir` (admin, em /contatos) e Dialog de confirmação — grava
+* `deleted: true` (nunca apaga o registro; histórico preservado).
  *
  * Opção B do usuário (pós-Run 9): a seção de Tags mostra SOMENTE as tags do
  * próprio contato (escopo contact/both). As tags de escopo student dos FILHOS
@@ -33,8 +42,19 @@ import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
  * useGruposTagsFilhos) é renderizada na conversa (lista/cabeçalho de
  * /conversas) para garantir a paridade ficha ↔ conversa.
  */
-import React, { useState } from 'react'
-import { ExternalLink, UserRound } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { ExternalLink, Trash2, UserRound } from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { useToast } from '@/hooks/use-toast'
 import { FormDadosContato } from '@/components/FormDadosContato'
 import type { DadosContato } from '@/components/FormDadosContato'
 import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
