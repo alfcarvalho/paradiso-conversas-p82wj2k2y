@@ -1129,6 +1129,15 @@ export const whatsappService = {
       family_name: nome || `Contato +55${data.telefone}`,
       name_edited: nome ? true : false,
       status: 'bot_active',
+      // RUN 21 — histórico no FORMATO PADRÃO do leitor da JanelaConversa
+      // (array de bolhas com id/texto/remetente/timestamp): conversa nascia
+      // com messages_history=[0] e message_count=1 sem bolha legível (caso
+      // real +5511978506319, criada 18:44). Nascimento limpo: histórico
+      // vazio, contagem 0 e last_message nulo até a 1ª mensagem.
+      messages_history: [],
+      message_count: 0,
+      last_message: null,
+      last_message_at: null,
     })
   },
 }

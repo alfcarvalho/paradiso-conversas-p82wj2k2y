@@ -472,16 +472,39 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
       return e.json(400, { success: false, error: 'Mensagem acima de 4.000 caracteres.' })
     }
 
-    // --- Credenciais: família recebe pelo CELULAR da escola -------------
+    // --- Credenciais ------------------------------------------------------
+    // RUN 21 — NÚMERO PRINCIPAL FIXO: toda conversa criada pela +nova sai
+    // pelo phone_number_id do número PRINCIPAL (final 0026), nunca pelo de
+    // Anúncios. Identificação robusta: o registro do time em
+    // whatsapp_settings cujo display_phone_number_principal termina em 0026
+    // manda; fallback é o campo phone_number_id (o principal da coleção).
+    // Nada de "primeiro registro" por índice.
     let token = ''
     let phoneNumberId = ''
     try {
       token = ($secrets.get('WHATSAPP_TOKEN') || '').trim()
-      phoneNumberId =
-        ($secrets.get('WHATSAPP_PHONE_NUMBER_ID_FAMILIA') || '').trim() ||
-        ($secrets.get('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
     } catch (_) {}
     if (!token) token = ($os.getenv('WHATSAPP_TOKEN') || '').trim()
+    try {
+      const cfgs = $app.findRecordsByFilter('whatsapp_settings', 'team = {:t}', '-updated', 1, 0, {
+        t: teamId,
+      })
+      if (cfgs.length > 0) {
+        if (!token) token = (cfgs[0].getString('access_token') || '').trim()
+        const pidPrincipal = (cfgs[0].getString('phone_number_id') || '').trim()
+        const pidAnuncios = (cfgs[0].getString('phone_number_id_familia') || '').trim()
+        const dispPrincipal = (cfgs[0].getString('display_phone_number_principal') || '').replace(
+          /\D/g,
+          '',
+        )
+        phoneNumberId = dispPrincipal.endsWith('0026') ? pidPrincipal : pidAnuncios
+        // Segurança: o campo phone_number_id da coleção É o principal
+        // (Run 19e provou: 1521…5979 = 9888-0026). Só cai no Anúncios se o
+        // display desmentir isso explicitamente.
+        if (!dispPrincipal && phoneNumberId !== pidPrincipal) phoneNumberId = pidPrincipal
+        if (!phoneNumberId) phoneNumberId = pidPrincipal || pidAnuncios
+      }
+    } catch (_) {}
     if (!phoneNumberId) phoneNumberId = ($os.getenv('WHATSAPP_PHONE_NUMBER_ID') || '').trim()
     if (!token || !phoneNumberId) {
       return e.json(400, {
@@ -727,6 +750,12 @@ routerAdd('POST', '/backend/v1/whatsapp/nova-conversa', (e) => {
             conv.set('family_name', c.nome)
             conv.set('status', 'human_takeover')
             conv.set('handoff_reason', 'Contato iniciado pela secretaria')
+            // RUN 21 — nascimento no formato padrão: histórico vazio (o
+            // texto de abertura entra logo abaixo, em `limpo.push`), contagem
+            // coerente e last_message nulo ATÉ esta primeira mensagem.
+            // Antes, sem essas chaves, o campo json nascia como [0].
+            conv.set('messages_history', [])
+            conv.set('message_count', 0)
           }
           if (c.deal_id && !conv.getString('deal')) conv.set('deal', c.deal_id)
 

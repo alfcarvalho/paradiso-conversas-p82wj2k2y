@@ -129,7 +129,16 @@ export function JanelaConversa({
           // Nunca regridir: fica com o registro de atividade mais recente.
           const tAtual = new Date(atual.last_message_at || 0).getTime()
           const tNovo = new Date(r.last_message_at || 0).getTime()
-          return tNovo >= tAtual ? r : atual
+          if (tNovo >= tAtual) return r
+          // RUN 21 — COMPARADOR POR CONTAGEM DE BOLHAS: a releitura do
+          // servidor com MAIS (ou as mesmas) bolhas vence, mesmo que o
+          // last_message_at dela regrida — o relógio do pai podia estar
+          // na frente por atualização local (tique de envio) e descartava
+          // o histórico íntegro do banco (caso Camille 34eltjuj9cmc6kb:
+          // 3 bolhas no banco, 1 na janela).
+          const nAtual = lerHistorico(atual.messages_history).length
+          const nNovo = lerHistorico(r.messages_history).length
+          return nNovo >= nAtual ? r : atual
         })
       })
       .catch(() => {})
