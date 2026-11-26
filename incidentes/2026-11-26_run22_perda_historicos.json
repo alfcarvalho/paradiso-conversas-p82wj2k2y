@@ -1,0 +1,162 @@
+{
+  "incidente": "Run 22 — perda de messages_history (26/11/2026, 01:47)",
+  "causa": "Rota 1x /backend/v1/public/reparar-history-webhook-k7wq2v (pocketbase/hooks/reparo_history_webhook_r22.js, hoje só-comentário) sobrescreveu messages_history de 73 conversas com UMA bolha marcada \"reconstruida\":\"run22\". A rota de direção (/backend/v1/public/reparar-direcao-r22-x4tq9m, reparo_direcao_r22.js) corrigiu 2 delas às 01:52 (Camille 34eltjuj9cmc6kb e aaa8ffkg90oglci para school/out).",
+  "backup_do_original": "NENHUM. Comprovado por: (1) registro completo de w547mt0ro4e7nmc — a bolha termina em \"reconstruida\":\"run22\", sem chave de backup/corr/original; (2) db_show_schema — whatsapp_conversations não tem campo de meta/backup; (3) não existe coleção de backup no banco; (4) logs das 01:47 registram só ids/contagens, nunca conteúdo.",
+  "o_que_sobreviveu": "Em cada conversa afetada, a bolha única contém o texto de last_message (a ÚLTIMA mensagem real da troca). Todo o restante do histórico foi perdido. message_count ficou 1 e status foi resetado (ex.: Camille voltou a closed).",
+  "restauracao": "Única via: snapshot de plataforma do backend ANTERIOR às 01:47 de 26/11 (Skip Cloud). A Meta Cloud API não devolve histórico antigo. Ao obter o snapshot, reaplicar via rota 1x idempotente com backup do estado atual antes e log antes/depois (regra pós-incidente: reparo só em histórico vazio/[0]).",
+  "como_listar_as_73": "Painel PocketBase → whatsapp_conversations com filtro messages_history ~ 'run22' (todas têm updated 01:47:32 de 26/11, exceto as 2 tocadas às 01:52).",
+  "inventario_parcial": [
+    {
+      "id": "w547mt0ro4e7nmc",
+      "nome": "Camila (Michetti)",
+      "telefone": "+556199038485",
+      "bolhas_antes": 9,
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "34eltjuj9cmc6kb",
+      "nome": "Camille",
+      "telefone": "+5521988977122",
+      "bolhas_antes": 3,
+      "bolhas_agora": 1,
+      "status_agora": "closed (era aberta)"
+    },
+    {
+      "id": "6ybuaejrs2oj4m8",
+      "nome": "Vitória Calastro (canônica 0026)",
+      "telefone": "+5561982336362",
+      "bolhas_antes": 6,
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "ljhidljl7s9wwj6",
+      "nome": "Vitória Calastro (duplicata absorvida r21)",
+      "telefone": "+556182336362",
+      "bolhas_agora": 1,
+      "deleted": true
+    },
+    {
+      "id": "m2a2y5cf0etxjvx",
+      "nome": "Maria soledade Ferreiraj",
+      "telefone": "+556185014802",
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "fcnitt7okngptkt",
+      "nome": "Luciana Campos",
+      "telefone": "+554399522020",
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "kk438bj63o90x5g",
+      "nome": "Camila",
+      "telefone": "+5561981268586",
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "rtbdlghze8tdtiz",
+      "nome": "Juliana",
+      "telefone": "+556199798767",
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "68liitampu4wuhi",
+      "nome": "Família Voar",
+      "telefone": "+5561936180434",
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "i54ukrfd7180h09",
+      "nome": "Família Helen",
+      "telefone": "+556183697645",
+      "bolhas_agora": 1,
+      "status_agora": "human_takeover"
+    },
+    {
+      "id": "rrvkuj1z8mxz1mc",
+      "nome": "Mariana Matheus",
+      "telefone": "+5521997937474",
+      "bolhas_agora": 1,
+      "status_agora": "bot_active"
+    },
+    {
+      "id": "3opp892b03sxlzp",
+      "nome": "Contato +5511978506319",
+      "telefone": "+5511978506319",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    { "id": "5h5y7pf4fr54lzg", "nome": "Alfredo Assis de Carvalho", "bolhas_agora": 1 },
+    {
+      "id": "05caz0e04dbirih",
+      "nome": "Família Gabi",
+      "telefone": "+556184913115",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "0e376qv11u48xey",
+      "nome": "Família Michella",
+      "telefone": "+556185629691",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "163rjlfi38mgijo",
+      "nome": "Míria C.",
+      "telefone": "+556193391092",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "1hzi4ioj6komfpi",
+      "nome": "Família Melo",
+      "telefone": "+556182053058",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "30bqxvjm583rwbd",
+      "nome": "Família Aline",
+      "telefone": "+556191573027",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "3m0w38vagoy5tf4",
+      "nome": "Família .",
+      "telefone": "+556184335589",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "45jcse9yfa5z31d",
+      "nome": "Família Marli",
+      "telefone": "+556195990223",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "4ha7b26bkxyoqcs",
+      "nome": "Família Silveira",
+      "telefone": "+556196040242",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    },
+    {
+      "id": "4hjysj0ckz2o1ll",
+      "nome": "Família Rodrigues",
+      "bolhas_agora": 1,
+      "status_agora": "closed"
+    }
+  ],
+  "ids_restantes_no_log": "A linha 'REPARO RUN22 (GET): reparadas=73 ids=...' de 01:47:32.268 (logs do backend) lista as 73 ids completas — a exibição trunca, mas o registro existe no backend; também recuperável pelo filtro messages_history ~ 'run22'.",
+  "observacoes": "Inventário parcial (22 de 73) capturado por leitura durante a run de emergência. NADA foi escrito no banco nesta run — sem backup, qualquer escrita seria nova perda. A Meta Cloud API não fornece histórico de mensagens antigo."
+}
