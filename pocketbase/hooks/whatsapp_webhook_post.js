@@ -881,6 +881,22 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             }
           }
 
+          // RUN 21 — kinds não textuais: marca a bolha com `kind` para a janela
+          // renderizar etiqueta em vez de fala. Os kinds de MÍDIA baixável
+          // (image/audio/document) são tratados pelo ramo de mídia abaixo.
+          let rotuloNaoTextual = ''
+          if (
+            msg.type === 'sticker' ||
+            msg.type === 'contacts' ||
+            msg.type === 'location' ||
+            msg.type === 'order' ||
+            msg.type === 'video' ||
+            msg.type === 'unsupported' ||
+            msg.type === 'unknown'
+          ) {
+            rotuloNaoTextual = msg.type
+          }
+
           // Mídia do payload da Meta (preenchido pelo ramo image/audio/document)
           let midiaRepassada = []
           // wamid da mensagem da Meta atual (id do reenvio/tique). Usado para
@@ -926,9 +942,13 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               })
             }
           } else if (msg.type === 'location') {
-            text = 'Compartilhei minha localização'
+            text = 'Localização'
           } else if (msg.type === 'sticker') {
-            text = 'Enviei uma figurinha'
+            text = 'Figurinha'
+          } else if (msg.type === 'contacts' && Array.isArray(msg.contacts)) {
+            text = 'Contato'
+          } else if (msg.type === 'order') {
+            text = 'Pedido'
           } else if (msg.type === 'reaction' && msg.reaction) {
             // REAÇÃO (emoji numa mensagem antiga): não é fala do contato — é
             // resposta a algo que o CRM/a família já trocaram. Run 20b: NÃO
@@ -937,9 +957,27 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             // no bloco de registro logo abaixo. Entradas antigas já gravadas
             // em conversas existentes NÃO são apagadas aqui.
           } else {
-            // TIPO DESCONHECIDO: registrar sem inventar fala — etiqueta
-            // gerada pelo CRM nunca foi fala do contato.
-            text = 'Mensagem não textual (' + (msg.type || 'desconhecido') + ')'
+            // RUN 21 — TIPO NÃO TEXTUAL: rótulo legível em português em vez
+            // de "mensagem não textual (unsupported)" (caso real:
+            // +5511978506319, conversa 3opp892b03sxlzp, 25/11). Etiqueta
+            // gerada pelo CRM nunca foi fala do contato — e `kind` marca a
+            // bolha como não-textual para a janela renderizar como etiqueta,
+            // não como fala.
+            const rotulosR21 = {
+              contacts: 'Contato',
+              audio: 'Áudio',
+              video: 'Vídeo',
+              image: 'Imagem',
+              sticker: 'Figurinha',
+              location: 'Localização',
+              reaction: 'Reação',
+              order: 'Pedido',
+              unsupported: 'Mensagem não suportada',
+            }
+            text = rotulosR21[msg.type] || 'Mensagem não suportada'
+          }
+          if (rotuloNaoTextual) {
+            midiaRepassada.push({ kind: rotuloNaoTextual, media_id: '' })
           }
 
           // Nome do perfil do WhatsApp (contatos[0].profile.name): primeiro o
@@ -1404,6 +1442,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 }
                 const blocoMidiaReg =
                   midiaRepassada.length > 0 && midiaRepassada[0] ? midiaRepassada[0] : null
+                if (blocoMidiaReg && !(blocoMidiaReg.media_id || '').trim() && blocoMidiaReg.kind) {
+                  // RUN 21 — ETIQUETA NÃO TEXTUAL (Figurinha/Localização/…):
+                  // sem mídia para baixar; bolha nasce com kind para a janela
+                  // renderizar etiqueta, não fala do contato.
+                  bolhaReg = Object.assign({}, bolhaReg, { kind: blocoMidiaReg.kind })
+                }
                 if (blocoMidiaReg && (blocoMidiaReg.media_id || '').trim() && teamId) {
                   const kindReg = blocoMidiaReg.kind || ''
                   const mimeReg = (blocoMidiaReg.mime_type || '').trim()
@@ -1595,6 +1639,21 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   console.log(
                     'Webhook WhatsApp: falha ao atualizar last_inbound_at da conversa: ' +
                       errRel.message,
+                  )
+                }
+                // RUN 21 — REABERTURA AUTOMÁTICA: conversa fechada/arquivada
+                // que RECEBE mensagem da família volta a ficar aberta. Casos
+                // reais (25/11): Família Voar (mensagem 19:36 gravada em
+                // conversa 'closed' — ninguém viu na aba abertas) e Vitória.
+                // Regra: status 'closed' → 'bot_active' com handoff_reason
+                // vazio. Reação NÃO reabre (não é fala do contato).
+                if (convReg.getString('status') === 'closed') {
+                  convReg.set('status', 'bot_active')
+                  convReg.set('handoff_reason', '')
+                  console.log(
+                    'Webhook WhatsApp: conversa ' +
+                      convReg.id +
+                      ' REABERTA (recebeu mensagem com status closed).',
                   )
                 }
               }

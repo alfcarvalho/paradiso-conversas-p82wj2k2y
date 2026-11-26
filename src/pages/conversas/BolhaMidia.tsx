@@ -28,6 +28,28 @@ export function BolhaMidia({ msg }: BolhaMidiaProps) {
   const url = urlMidia(msg)
 
   if (!url) {
+    // RUN 21 — TIPO NÃO TEXTUAL SEM ARQUIVO (figurinha, localização, contato,
+    // vídeo, reação, unsupported): não é mídia que faltou — é um tipo que a
+    // Meta manda sem binário baixável. Mostra etiqueta com o rótulo em
+    // português gravado no texto da bolha, nunca "Mídia indisponível".
+    const rotulosSemArquivo: Record<string, string> = {
+      sticker: 'Figurinha',
+      location: 'Localização',
+      contacts: 'Contato',
+      video: 'Vídeo',
+      reaction: 'Reação',
+      order: 'Pedido',
+      unsupported: 'Mensagem não suportada',
+    }
+    const rotulo = rotulosSemArquivo[msg.kind || '']
+    if (rotulo) {
+      return (
+        <div className="flex items-center gap-2 rounded-lg bg-black/10 px-2 py-1.5 text-xs">
+          <FileWarning className="h-4 w-4 shrink-0" />
+          <span>{rotulo}</span>
+        </div>
+      )
+    }
     return (
       <div className="flex items-center gap-2 rounded-lg bg-black/10 px-2 py-1.5 text-xs">
         <FileWarning className="h-4 w-4 shrink-0" />
@@ -79,5 +101,11 @@ export function rotuloMidiaLista(kind?: string): string {
   if (kind === 'image') return '📷 Imagem'
   if (kind === 'audio') return '🎙️ Áudio'
   if (kind === 'document') return '📎 Documento'
+  if (kind === 'sticker') return 'Figurinha'
+  if (kind === 'location') return 'Localização'
+  if (kind === 'contacts') return 'Contato'
+  if (kind === 'video') return 'Vídeo'
+  if (kind === 'reaction') return 'Reação'
+  if (kind === 'unsupported') return 'Mensagem não suportada'
   return ''
 }

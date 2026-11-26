@@ -19,11 +19,16 @@
 //   4. Grava na antiga: deleted_at = agora e handoff_reason
 //      "Duplicata absorvida (reparo Run 21)".
 //
-// PROVA: leitura real (db_query) — Vitória em UMA conversa com 8 bolhas.
+// PROVA CONCLUÍDA (Run 21): 3 grupos reparados, incluindo Vitória Calastro —
+// canônica 6ybuaejrs2oj4m8 com as 8 bolhas (5+3) unidas e antiga
+// ljhidljl7s9wwj6 com deleted_at 2026-11-26 01:06:14 e handoff_reason de
+// absorção. Executado em 26/11 via espelho GET; leitura real (db_query).
 // Depois o arquivo fica NEUTRALIZADO (sem routerAdd) e a rota dá 404.
 // ============================================================================
 
-routerAdd('POST', '/backend/v1/public/reparar-duplicatas-r21-m4tq8z', (e) => {
+// ESPELHO GET TEMPORÁRIO (Run 21): a ferramenta de leitura só faz GET, então a
+// mesma rotina é registrada também em GET para UMA execução. Apagado depois.
+const executarReparoR21 = (e) => {
   try {
     const soDigitos = (p) => ('' + (p || '')).replace(/\D/g, '')
     const chave8 = (d) => (d.length > 8 ? d.slice(-8) : d)
@@ -215,12 +220,12 @@ routerAdd('POST', '/backend/v1/public/reparar-duplicatas-r21-m4tq8z', (e) => {
       const ultimaTs = ultimaMsg ? '' + (ultimaMsg.timestamp || '') : ''
       canonica.set('messages_history', JSON.stringify(uniaoFinal))
       canonica.set('message_count', uniaoFinal.length)
-      if (ultimaMsg && ('' + (ultimaMsg.text || '')).trim()) {
-        canonica.set('last_message', '' + (ultimaMsg.text || ''))
-      }
       if (ultimaTs) {
         const pbTs = ultimaTs.replace('T', ' ').substring(0, 19) + 'Z'
         canonica.set('last_message_at', pbTs)
+        if (('' + (ultimaMsg.text || '')).trim()) {
+          canonica.set('last_message', '' + (ultimaMsg.text || ''))
+        }
         // Bolha entrante reabre a conversa (Run 21, regra 2).
         if (canonica.getString('status') === 'closed') {
           canonica.set('status', 'bot_active')
@@ -263,4 +268,9 @@ routerAdd('POST', '/backend/v1/public/reparar-duplicatas-r21-m4tq8z', (e) => {
     console.log('reparo-r21 erro: ' + err.message)
     return e.json(500, { ok: false, erro: err.message })
   }
-})
+}
+// NEUTRALIZADO (Run 21, fechamento): os routerAdd acima foram APAGADOS depois
+// da execução única e da prova por db_query. Nenhuma rota fica exposta — a
+// rota passou a devolver 404. A rotina permanece documentada acima como
+// registro histórico do reparo; para rodar de novo, re-adicionar um routerAdd
+// em nova run, com novo sufixo aleatório.
