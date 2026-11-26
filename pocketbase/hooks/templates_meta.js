@@ -493,15 +493,30 @@ routerAdd(
       componentes.push(corpoMeta)
       if (rodape.trim()) componentes.push({ type: 'FOOTER', text: rodape.trim() })
 
-      const payload = {
-        name: nomeTecnico,
-        language: idioma,
-        category: categoria,
-        components: componentes,
+      const metaTemplateId = (reg.getString('meta_template_id') || '').trim()
+
+      let urlMeta = ''
+      let payload = {}
+      let modo = 'criacao'
+      if (metaTemplateId) {
+        // Ramo de EDIÇÃO: template já existe na Meta — POST /{meta_template_id}
+        // (endpoint de edição da Graph API; aceita components e category).
+        modo = 'edicao'
+        urlMeta = 'https://graph.facebook.com/v21.0/' + metaTemplateId
+        payload = { category: categoria, components: componentes }
+      } else {
+        modo = 'criacao'
+        urlMeta = 'https://graph.facebook.com/v21.0/' + waba + '/message_templates'
+        payload = {
+          name: nomeTecnico,
+          language: idioma,
+          category: categoria,
+          components: componentes,
+        }
       }
 
       const res = $http.send({
-        url: 'https://graph.facebook.com/v21.0/' + waba + '/message_templates',
+        url: urlMeta,
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -516,8 +531,10 @@ routerAdd(
 
       if (okEnvio) {
         try {
-          reg.set('meta_template_name', nomeTecnico)
-          reg.set('meta_template_id', jr.id || '')
+          if (modo === 'criacao') {
+            reg.set('meta_template_name', nomeTecnico)
+            reg.set('meta_template_id', jr.id || '')
+          }
           reg.set('status', 'pending')
           reg.set('meta_category', categoria)
           reg.set('language', idioma)

@@ -55,6 +55,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
+import pb from '@/lib/pocketbase/client'
 
 const CANAIS: { id: TemplateChannel; label: string }[] = [
   { id: 'whatsapp', label: 'WhatsApp' },
@@ -118,6 +119,7 @@ export const Templates: React.FC = () => {
   const [nome, setNome] = useState('')
   const [categoria, setCategoria] = useState('')
   const [status, setStatus] = useState<TemplateStatus>('pending')
+  const [submetendo, setSubmetendo] = useState(false)
   const [metaCategoria, setMetaCategoria] = useState<MetaCategory>('UTILITY')
   const [idioma, setIdioma] = useState('pt_BR')
   const [metaNome, setMetaNome] = useState('')
@@ -291,6 +293,50 @@ export const Templates: React.FC = () => {
       })
     } finally {
       setSalvando(false)
+    }
+  }
+
+  const submeterMeta = async () => {
+    if (!team || !editando) return
+    setSubmetendo(true)
+    try {
+      // Salva antes de submeter: a rota lê o template do banco.
+      await templatesService.update(editando.id, {
+        name: nome.trim(),
+        meta_category: metaCategoria,
+        language: idioma,
+        meta_template_name: metaNome.trim() || nome.trim(),
+        header_type: cabecalho ? 'text' : 'none',
+        header_text: cabecalho,
+        body: corpo,
+        footer: rodape,
+      })
+      const res = await pb.send('/backend/v1/templates/meta/submeter', {
+        method: 'POST',
+        body: { template_id: editando.id, team_id: team.id },
+      })
+      if (res && res.ok) {
+        setStatus('pending')
+        toast({
+          title: 'Submetido à Meta',
+          description: `Template em análise (${res.status_meta || 'PENDING'}).`,
+        })
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'A Meta recusou a submissão',
+          description: (res && res.erro) || 'Erro desconhecido',
+        })
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : ''
+      toast({
+        variant: 'destructive',
+        title: 'Não foi possível submeter',
+        description: msg.substring(0, 160),
+      })
+    } finally {
+      setSubmetendo(false)
     }
   }
 
@@ -603,7 +649,9 @@ export const Templates: React.FC = () => {
               {editando ? 'Editar template' : 'Novo template'}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              O nome e a estrutura precisam bater com o template aprovado no painel da Meta.
+              {editando
+                ? 'Salve e submeta à Meta: o status passa a "Em análise" até a aprovação.'
+                : 'O template será criado na Meta ao submeter.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -758,6 +806,15 @@ export const Templates: React.FC = () => {
                 onClick={() => setModalAberto(false)}
               >
                 Cancelar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={submeterMeta}
+                disabled={submetendo || salvando || !nome.trim()}
+                className="bg-slate-700 hover:bg-slate-800 text-white"
+              >
+                {submetendo ? 'Submetendo…' : 'Submeter à Meta'}
               </Button>
               <Button
                 type="submit"

@@ -810,7 +810,9 @@ export const Contacts: React.FC = () => {
               tagsDoTime={tagsDoTime}
               idsTags={tagsOverride[painel.contatoId || ''] ?? painel.tagsIds}
               podeEditarTags={ehAdmin}
-              podeExcluir={ehAdmin}
+              // Exclusão lógica disponível para todos em /contatos (Run 25):
+              // casado → ativo; não casado → desabilitado com tooltip na ficha.
+              podeExcluir
               onExcluido={() => {
                 setPainel(null)
                 void carregar()
