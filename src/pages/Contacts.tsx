@@ -122,6 +122,7 @@ export const Contacts: React.FC = () => {
   const [basePorTelefone, setBasePorTelefone] = useState<
     Map<string, { id: string; tagsIds: string[] }>
   >(new Map())
+  const [contatosExcluidos, setContatosExcluidos] = useState<Set<string>>(new Set())
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [painel, setPainel] = useState<ContatoRow | null>(null)
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
@@ -179,15 +180,21 @@ export const Contacts: React.FC = () => {
 
       // Base canônica (contacts) + catálogo de tags do time — o painel usa
       // os dois para aplicar/remover tags no registro certo.
-      Promise.all([carregarContatos(team.id), carregarTagsDoTime(team.id)])
-        .then(([bases, tags]) => {
+      // Carrega contatos ativos e contatos com deleted=true para filtrar da lista.
+      Promise.all([
+        carregarContatos(team.id),
+        carregarTagsDoTime(team.id),
+        pb
+          .collection('contacts')
+          .getFullList<{ phones?: unknown }>({
+            filter: `team = '${team.id}' && deleted = true`,
+            fields: 'phones',
+          })
+          .catch(() => []),
+      ])
+        .then(([bases, tags, excluidos]) => {
           const mapa = new Map<string, { id: string; tagsIds: string[] }>()
           for (const b of bases) {
-            // Índice duplo: a chave canônica (chaveTelefone) E os últimos 8
-            // dígitos (ultimos8). Contatos importados ficam gravados SEM DDD
-            // ("81727328") e os deals têm o número completo ("556181727328") —
-            // só a chave canônica deixava o casamento falhar e a linha mostrar
-            // "sem base" em massa, mesmo com o telefone gravado no registro.
             for (const tel of b.phones) {
               const chaves = new Set([chaveTelefone(tel), ultimos8(tel)].filter(Boolean))
               for (const k of chaves) {
@@ -195,6 +202,17 @@ export const Contacts: React.FC = () => {
               }
             }
           }
+          const chavesExcluidas = new Set<string>()
+          for (const exc of excluidos) {
+            const arr = Array.isArray(exc.phones) ? exc.phones.map(String) : []
+            for (const tel of arr) {
+              const k = chaveTelefone(tel)
+              const u = ultimos8(tel)
+              if (k) chavesExcluidas.add(k)
+              if (u) chavesExcluidas.add(u)
+            }
+          }
+          setContatosExcluidos(chavesExcluidas)
           setBasePorTelefone(mapa)
           setTagsDoTime(tags)
         })
@@ -264,6 +282,10 @@ export const Contacts: React.FC = () => {
 
     for (const d of dealsConsolidados) {
       const k = chaveTelefone(d.contact_phone)
+      const u = ultimos8(d.contact_phone)
+      if ((k && contatosExcluidos.has(k)) || (u && contatosExcluidos.has(u))) {
+        continue
+      }
       if (k) telefonesUsados.add(k)
       const conversa = k ? conversaPorTelefone.get(k) : undefined
       // O nome bom é o do cadastro; o family_name só serve de reserva.
@@ -287,6 +309,10 @@ export const Contacts: React.FC = () => {
     // Conversas que ainda não têm nenhum cadastro em deals
     for (const c of conversas) {
       const k = chaveTelefone(c.phone_number)
+      const u = ultimos8(c.phone_number)
+      if ((k && contatosExcluidos.has(k)) || (u && contatosExcluidos.has(u))) {
+        continue
+      }
       if (k && telefonesUsados.has(k)) continue
       const base = chaveTelefone(c.phone_number)
         ? basePorTelefone.get(chaveTelefone(c.phone_number))
@@ -303,7 +329,7 @@ export const Contacts: React.FC = () => {
     }
 
     return linhas
-  }, [deals, conversas, conversaPorTelefone, basePorTelefone])
+  }, [deals, conversas, conversaPorTelefone, basePorTelefone, contatosExcluidos])
 
   // ---------------- filtro ----------------
   // SEM ACENTO (regra geral): "Antônio" ≡ "Antonio" — nome comparado via
@@ -784,6 +810,11 @@ export const Contacts: React.FC = () => {
               tagsDoTime={tagsDoTime}
               idsTags={tagsOverride[painel.contatoId || ''] ?? painel.tagsIds}
               podeEditarTags={ehAdmin}
+              podeExcluir={ehAdmin}
+              onExcluido={() => {
+                setPainel(null)
+                void carregar()
+              }}
               onTagsAlterado={(novosIds) => {
                 if (painel.contatoId) {
                   setTagsOverride((prev) => ({ ...prev, [painel.contatoId!]: novosIds }))

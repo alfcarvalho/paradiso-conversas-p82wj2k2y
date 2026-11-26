@@ -32,8 +32,9 @@ export async function carregarContatos(teamId: string): Promise<ContatoMirror[]>
     phones?: unknown
     tags?: unknown
     team?: string
+    deleted?: boolean
   }>({
-    filter: `team = '${teamId}'`,
+    filter: `team = '${teamId}' && deleted != true`,
   })
   const saida: ContatoMirror[] = []
   for (const r of registros) {

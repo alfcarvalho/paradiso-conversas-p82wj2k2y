@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T10:18:21.463Z",
+  "generatedAt": "2026-11-26T12:16:45.380Z",
   "collections": [
     {
       "name": "users",
@@ -4209,6 +4209,12 @@
           "required": false,
           "system": false,
           "collectionRef": "students"
+        },
+        {
+          "name": "deleted",
+          "type": "bool",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": []

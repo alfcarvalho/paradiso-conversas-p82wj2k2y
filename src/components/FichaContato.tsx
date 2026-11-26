@@ -98,6 +98,10 @@ export interface FichaContatoProps {
   detalhe?: string
   /** Deal de referência — link "Ver família na base". */
   dealId?: string | null
+  /** Permite exclusão lógica do contato (ex.: admin na tela de Contatos). */
+  podeExcluir?: boolean
+  /** Notifica o pai quando o contato for excluído logicamente. */
+  onExcluido?: (id: string) => void
 }
 
 export function FichaContato({
@@ -117,7 +121,35 @@ export function FichaContato({
   onRelacaoAlterada,
   detalhe,
   dealId,
+  podeExcluir,
+  onExcluido,
 }: FichaContatoProps) {
+  const { toast } = useToast()
+  const [modalExcluirAberto, setModalExcluirAberto] = useState(false)
+  const [excluindo, setExcluindo] = useState(false)
+
+  const executarExclusao = async () => {
+    if (!contatoId) return
+    setExcluindo(true)
+    try {
+      await pb.collection('contacts').update(contatoId, { deleted: true })
+      toast({
+        title: 'Contato excluído',
+        description: 'O contato foi removido da lista.',
+      })
+      setModalExcluirAberto(false)
+      onExcluido?.(contatoId)
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao excluir contato',
+        description: 'Não foi possível atualizar o registro.',
+      })
+    } finally {
+      setExcluindo(false)
+    }
+  }
+
   // Exibição por escopo: SOMENTE tags próprias (contact+both). As tags de
   // escopo student dos FILHOS ficam na seção própria "Tags dos alunos" abaixo
   // (opção B) — nunca misturadas às chips do próprio contato.
@@ -220,6 +252,22 @@ export function FichaContato({
         )}
       </div>
 
+      {/* 5. Ações destrutivas (exclusão lógica) — só admin e com registro canônico existente. */}
+      {podeExcluir && contatoId && (
+        <div className="pt-2 border-t border-slate-200">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setModalExcluirAberto(true)}
+            className="w-full text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center gap-1.5 h-8 font-medium"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Excluir contato
+          </Button>
+        </div>
+      )}
+
       {/* Referência do deal (quando existe). */}
       {dealId && (
         <div className="flex items-center gap-2 text-xs">
@@ -227,6 +275,45 @@ export function FichaContato({
           <span className="truncate text-slate-600">Família no funil (deal {dealId})</span>
         </div>
       )}
+
+      {/* Dialog de confirmação de exclusão lógica */}
+      <Dialog open={modalExcluirAberto} onOpenChange={setModalExcluirAberto}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-rose-600" />
+              Excluir contato?
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 leading-relaxed pt-1">
+              Tem certeza que deseja excluir <strong>{nome || 'este contato'}</strong>? Ele será
+              removido da lista de contatos. O histórico de mensagens e relações permanecerá
+              preservado no sistema.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={excluindo}
+              onClick={() => setModalExcluirAberto(false)}
+              className="text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={excluindo}
+              onClick={executarExclusao}
+              className="text-xs bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              {excluindo ? 'Excluindo…' : 'Sim, excluir contato'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
