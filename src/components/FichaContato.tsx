@@ -1,7 +1,20 @@
 /**
  * FichaContato — a ÚNICA ficha de contato do sistema.
  *
- * Usada tanto no painel de /conversas (PainelContato, dentro da janela) quanto
+import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
+import type { ContatoFichaBase } from '@/components/PainelRelacoesContato'
+import { TagsPessoa } from '@/components/TagsPessoa'
+import type { TagCatalogo } from '@/components/TagsPessoa'
+import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
+import { idsPorEscopo } from '@/components/tagsEscopo'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
+import { PainelRelacoesContato } from '@/components/PainelRelacoesContato'
+import type { ContatoFichaBase } from '@/components/PainelRelacoesContato'
+import { TagsPessoa } from '@/components/TagsPessoa'
+import type { TagCatalogo } from '@/components/TagsPessoa'
+import { TagsAlunosSecao } from '@/components/TagsAlunosSecao'
+import { idsPorEscopo } from '@/components/tagsEscopo'
+import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
  * em /contatos (Sheet). Estrutura e ordem SEMPRE iguais:
  *   1. Cabeçalho: nome no topo + telefone (nunca um botão antes do nome);
  *   2. Dados gerais editáveis (FormDadosContato — todos os usuários editam);
@@ -20,7 +33,7 @@
  * useGruposTagsFilhos) é renderizada na conversa (lista/cabeçalho de
  * /conversas) para garantir a paridade ficha ↔ conversa.
  */
-import React from 'react'
+import React, { useState } from 'react'
 import { ExternalLink, UserRound } from 'lucide-react'
 import { FormDadosContato } from '@/components/FormDadosContato'
 import type { DadosContato } from '@/components/FormDadosContato'
