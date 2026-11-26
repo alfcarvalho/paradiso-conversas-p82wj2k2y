@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Clock,
   XCircle,
-  Send,
   FolderPlus,
   Eye,
   Smartphone,
@@ -127,11 +126,6 @@ export const Templates: React.FC = () => {
   const [rodape, setRodape] = useState('')
   const [cabecalho, setCabecalho] = useState('')
   const [salvando, setSalvando] = useState(false)
-
-  const [testando, setTestando] = useState<MessageTemplate | null>(null)
-  const [telefoneTeste, setTelefoneTeste] = useState('')
-  const [valoresTeste, setValoresTeste] = useState<string[]>([])
-  const [enviandoTeste, setEnviandoTeste] = useState(false)
 
   const [confirmarExclusao, setConfirmarExclusao] = useState<MessageTemplate | null>(null)
   const [sincronizando, setSincronizando] = useState(false)
@@ -352,42 +346,6 @@ export const Templates: React.FC = () => {
     }
   }
 
-  const abrirTeste = (t: MessageTemplate) => {
-    setTestando(t)
-    setTelefoneTeste('')
-    const qtd = (t.body || '').match(/\{\{\d+\}\}/g)?.length || 0
-    setValoresTeste(Array(qtd).fill(''))
-  }
-
-  const enviarTeste = async () => {
-    if (!team || !testando || !telefoneTeste.trim()) return
-    setEnviandoTeste(true)
-    try {
-      const res = await templatesService.testSend(team.id, testando.id, telefoneTeste, valoresTeste)
-      if (res.success) {
-        toast({
-          title: 'Template enviado!',
-          description: `Confira o WhatsApp ${telefoneTeste}.`,
-        })
-        setTestando(null)
-      } else {
-        toast({ variant: 'destructive', title: 'A Meta recusou o envio', description: res.error })
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : ''
-      toast({
-        variant: 'destructive',
-        title: 'Não foi possível enviar',
-        description:
-          msg.includes('META_CREDENTIALS') || msg.includes('Credenciais')
-            ? 'Faltam as credenciais da Meta (token e phone_number_id).'
-            : msg.substring(0, 160),
-      })
-    } finally {
-      setEnviandoTeste(false)
-    }
-  }
-
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase()
     return q
@@ -588,13 +546,6 @@ export const Templates: React.FC = () => {
                     </TableCell>
                     <TableCell className="py-2.5 text-right">
                       <div className="flex items-center justify-end gap-0.5">
-                        <button
-                          onClick={() => abrirTeste(t)}
-                          className="p-1.5 rounded-lg hover:bg-emerald-50 text-slate-400 hover:text-emerald-600"
-                          title="Enviar teste"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                        </button>
                         <button
                           onClick={() => abrirEdicao(t)}
                           className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-cyan-600"
@@ -826,71 +777,6 @@ export const Templates: React.FC = () => {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* -------- modal teste -------- */}
-      <Dialog open={!!testando} onOpenChange={(o) => !o && setTestando(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base flex items-center gap-2">
-              <Send className="w-4 h-4 text-emerald-600" />
-              Enviar teste
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Dispara <strong>{testando?.name}</strong> para um número. Usa a API oficial — pode
-              gerar custo por mensagem.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Telefone (com DDD)</Label>
-              <Input
-                value={telefoneTeste}
-                onChange={(e) => setTelefoneTeste(e.target.value)}
-                placeholder="61998880026"
-                className="h-9 text-xs"
-              />
-            </div>
-
-            {valoresTeste.length > 0 && (
-              <div className="space-y-2">
-                <Label className="text-xs font-semibold">Variáveis</Label>
-                {valoresTeste.map((v, i) => (
-                  <Input
-                    key={i}
-                    value={v}
-                    onChange={(e) =>
-                      setValoresTeste((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))
-                    }
-                    placeholder={`{{${i + 1}}}`}
-                    className="h-8 text-xs"
-                  />
-                ))}
-              </div>
-            )}
-
-            {testando?.status !== 'approved' && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-800">
-                Este template não está marcado como aprovado. A Meta pode recusar o envio.
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setTestando(null)}>
-              Cancelar
-            </Button>
-            <Button
-              size="sm"
-              onClick={enviarTeste}
-              disabled={enviandoTeste || !telefoneTeste.trim()}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
-            >
-              {enviandoTeste ? 'Enviando…' : 'Enviar teste'}
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 
