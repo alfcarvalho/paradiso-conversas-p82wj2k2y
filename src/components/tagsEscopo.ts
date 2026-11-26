@@ -138,15 +138,17 @@ export function useTagsFilhos(
   useEffect(() => {
     let ativo = true
     const ids = chave ? chave.split(',') : []
+    // Limpa SEM trocar a referência quando já está vazio: setar um [] novo a
+    // cada execução re-renderiza e, com dependência instável, vira loop.
     if (!ids.length) {
-      setIdsFilhos([])
+      setIdsFilhos((atual) => (atual.length === 0 ? atual : []))
       return
     }
     // O teamId vem do catálogo (carregarTagsDoTime sempre carrega o `team`).
     // Sem catálogo não há tags para espelhar — nada a carregar.
     const teamId = tagsDoTime.find((t) => t.team)?.team
     if (!teamId) {
-      setIdsFilhos([])
+      setIdsFilhos((atual) => (atual.length === 0 ? atual : []))
       return
     }
     alunosDoTime(teamId)
@@ -301,7 +303,8 @@ export function useGruposTagsFilhos(
     const ids = chave ? chave.split(',') : []
     const teamId = tagsDoTime.find((t) => t.team)?.team
     if (!ids.length || !teamId) {
-      setGrupos([])
+      // Sem trocar a referência quando já está vazio (evita loop de render).
+      setGrupos((atual) => (atual.length === 0 ? atual : []))
       setCarregando(false)
       return
     }

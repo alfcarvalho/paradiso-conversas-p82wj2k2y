@@ -47,6 +47,11 @@ interface TagsAlunosSecaoProps {
   className?: string
 }
 
+/** Referência ESTÁVEL para "sem catálogo": um `[]` literal no render cria um
+ * array novo a cada render, muda a dependência do efeito do hook e gera loop
+ * de renderização ("Maximum update depth exceeded") — travava a navegação. */
+const CATALOGO_VAZIO: TagCatalogo[] = []
+
 /** Grupo compacto "Antônio: [chips]" — o rótulo é o primeiro nome do filho. */
 export function TagsAlunosSecao({
   idsContatos,
@@ -56,7 +61,7 @@ export function TagsAlunosSecao({
   gruposProntos,
   className,
 }: TagsAlunosSecaoProps) {
-  const autonomo = useGruposTagsFilhos(idsContatos ?? null, tagsDoTime ?? [])
+  const autonomo = useGruposTagsFilhos(idsContatos ?? null, tagsDoTime ?? CATALOGO_VAZIO)
   // CONTROLADO vence: gruposProntos definido (mesmo vazio) = pai manda.
   const controlado = gruposProntos !== undefined
   const grupos = controlado ? gruposProntos : autonomo.grupos
