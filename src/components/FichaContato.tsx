@@ -37,7 +37,7 @@ import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 * botão fica ativo; sem registro (contato não casado) fica DESABILITADO com
 * tooltip pedindo para salvar os dados primeiro. /conversas não passa
 * podeExcluir (decisão de produto: exclusão só na tela de Contatos).
- *
+*
  * Opção B do usuário (pós-Run 9): a seção de Tags mostra SOMENTE as tags do
  * próprio contato (escopo contact/both). As tags de escopo student dos FILHOS
  * aparecem em SEÇÃO PRÓPRIA, rotulada por filho ("Tags dos alunos — Antônio:
@@ -135,13 +135,14 @@ export function FichaContato({
   const [filhosCabecalho, setFilhosCabecalho] = useState<string[]>([])
   useEffect(() => {
     let cancelado = false
+    type FilhoExpandido = { full_name?: string; canonical_name?: string } | string
     const doRegistro = (registro: DadosContato | null) => {
-      const expandidos = Array.isArray(registro?.expand?.children)
-        ? registro!.expand!.children!
-        : []
+      const raw = (registro as { expand?: { children?: unknown } } | null)?.expand?.children
+      const expandidos = Array.isArray(raw) ? (raw as FilhoExpandido[]) : []
       return expandidos.map((f) => {
-        const filho = f as unknown as { full_name?: string; canonical_name?: string }
-        return ((filho.full_name || filho.canonical_name || '') as string).trim() || 'Sem nome'
+        const filho = typeof f === 'string' ? { full_name: f } : (f ?? {})
+        const nomeFilho = filho.full_name || filho.canonical_name || ''
+        return nomeFilho.trim() || 'Sem nome'
       })
     }
     const doExpandLocal = doRegistro(contato)
