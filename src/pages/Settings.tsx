@@ -27,6 +27,7 @@ import {
   getPocketBaseFileUrl,
 } from '@/services/crm'
 import type { WhatsAppOfficialStatus } from '@/types/crm'
+import { backupService, type BackupResultado, tamanhoLegivel } from '@/services/backupService'
 import {
   MessageSquare,
   RefreshCw,
@@ -100,6 +101,30 @@ export const Settings: React.FC = () => {
   )
   const [copiedWebhook, setCopiedWebhook] = useState(false)
   const [copiedVerifyToken, setCopiedVerifyToken] = useState(false)
+
+  // Backup completo (r25) — só admin; a rota POST /backend/v1/backup/criar
+  // valida o papel de novo no servidor.
+  const [gerandoBackup, setGerandoBackup] = useState(false)
+  const [backupResultado, setBackupResultado] = useState<BackupResultado | null>(null)
+  const handleGerarBackup = async () => {
+    setGerandoBackup(true)
+    try {
+      const res = await backupService.gerar()
+      setBackupResultado(res)
+      toast({
+        title: 'Backup gerado com sucesso',
+        description: `${res.arquivo} (${tamanhoLegivel(res.tamanho_bytes)}) — link válido por 24h.`,
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao gerar backup',
+        description: err?.message || 'Não foi possível gerar o backup.',
+      })
+    } finally {
+      setGerandoBackup(false)
+    }
+  }
 
   const checkOfficialStatus = async () => {
     if (!team) return
@@ -583,6 +608,14 @@ export const Settings: React.FC = () => {
 
   const isAdmin = canManageSettingsAndTeam
 
+  // Backup completo (r25): só admin vê o card. Formata bytes em KB/MB.
+  const formatarTamanho = (bytes: number): string => {
+    if (!bytes) return '—'
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+
   return (
     <div className="max-w-5xl space-y-6 pb-12">
       <div>
@@ -611,6 +644,57 @@ export const Settings: React.FC = () => {
             </div>
             <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
           </Link>
+
+          {/* BACKUP COMPLETO (r25) — só admin; o servidor recusa não-admin com 403 */}
+          <Card className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-4">
+                <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shrink-0">
+                  <Save className="w-5 h-5 text-white" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-slate-900">Backup completo do banco</p>
+                  <p className="text-xs text-slate-500">
+                    Gera um .zip do banco de dados e entrega um link de download válido por 24h
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center gap-3">
+                <Button
+                  onClick={handleGerarBackup}
+                  disabled={gerandoBackup}
+                  className="h-9 px-4 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl disabled:opacity-50"
+                >
+                  {gerandoBackup ? 'Gerando backup…' : 'Gerar backup completo'}
+                </Button>
+                {gerandoBackup && (
+                  <span className="text-xs text-slate-500">Pode levar alguns segundos…</span>
+                )}
+              </div>
+
+              {backupResultado && (
+                <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 space-y-1">
+                  <p className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
+                    <CheckCircle className="w-3.5 h-3.5 text-teal-600" />
+                    Backup pronto: {backupResultado.arquivo}
+                  </p>
+                  <p className="text-xs text-teal-800">
+                    Tamanho: {formatarTamanho(backupResultado.tamanho_bytes)} · Link válido por 24h
+                  </p>
+                  <a
+                    href={backupResultado.url_download}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 hover:text-teal-800 underline"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Baixar backup (.zip)
+                  </a>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       )}
 

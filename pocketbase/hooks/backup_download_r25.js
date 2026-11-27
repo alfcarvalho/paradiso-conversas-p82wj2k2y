@@ -80,27 +80,49 @@ routerAdd('GET', '/backend/v1/backup/download/{token}', (e) => {
     const token = (e.request.pathValue('token') || '').trim()
     if (!token) return e.badRequestError('Token ausente')
 
-    // formato: {exp}.{hex( HMAC_SHA256(chave=PB_SUPERUSER_TOKEN, msg=exp) )}
-    const sep = token.indexOf('.')
-    if (sep < 1) return e.forbiddenError('Token inválido')
-    const expStr = token.slice(0, sep)
-    const assinatura = token.slice(sep + 1)
-    const exp = Number(expStr)
-    if (!exp || !isFinite(exp) || exp <= 0) return e.forbiddenError('Token inválido')
+    // Formato V1: {exp}.{hex( HMAC_SHA256(chave=PB_SUPERUSER_TOKEN, msg=exp) )}
+    //   → serve SEMPRE o arquivo fixo da rodada anterior.
+    // Formato V2 (esta rodada): {exp}.{hmac}.{nome}
+    //   → HMAC sobre exp+'.'+nome; serve o ARQUIVO NOMEADO no token (gerado
+    //     pela nova rota /backend/v1/backup/criar, também só pelo servidor).
+    const NOME_FIXO_V1 = 'pb_backup_20261128030400.zip'
+    let NOME = NOME_FIXO_V1
+    let expStr = ''
+    let assinatura = ''
 
-    // sem chave interna, o token assinado é obrigatório e precisa casar
-    if (!comChaveInterna) {
-      const hmac = $security.hs256(expStr, serverKey)
-      if (hmac !== assinatura) return e.forbiddenError('Token inválido')
+    const partes = token.split('.')
+    if (partes.length === 3 && partes[2].indexOf('.zip') > 0) {
+      // ---------------- formato V2 --------------------------------------
+      expStr = partes[0]
+      assinatura = partes[1]
+      NOME = partes.slice(2).join('.') // nome pode conter ponto? só .zip final
+      const exp = Number(expStr)
+      if (!exp || !isFinite(exp) || exp <= 0) return e.forbiddenError('Token inválido')
+      // sem chave interna, o token assinado é obrigatório e precisa casar
+      if (!comChaveInterna) {
+        const hmac = $security.hs256(expStr + '.' + NOME, serverKey)
+        if (hmac !== assinatura) return e.forbiddenError('Token inválido')
+      }
+      // expiração: 24h a partir da geração
+      if (Date.now() / 1000 > exp) {
+        return e.json(410, { success: false, error: 'Link de download expirado (24h)' })
+      }
+    } else {
+      // ---------------- formato V1 (inalterado) -------------------------
+      const sep = token.indexOf('.')
+      if (sep < 1) return e.forbiddenError('Token inválido')
+      expStr = token.slice(0, sep)
+      assinatura = token.slice(sep + 1)
+      const exp = Number(expStr)
+      if (!exp || !isFinite(exp) || exp <= 0) return e.forbiddenError('Token inválido')
+      if (!comChaveInterna) {
+        const hmac = $security.hs256(expStr, serverKey)
+        if (hmac !== assinatura) return e.forbiddenError('Token inválido')
+      }
+      if (Date.now() / 1000 > exp) {
+        return e.json(410, { success: false, error: 'Link de download expirado (24h)' })
+      }
     }
-
-    // expiração: 24h a partir da geração
-    if (Date.now() / 1000 > exp) {
-      return e.json(410, { success: false, error: 'Link de download expirado (24h)' })
-    }
-
-    // ---------------- serve o arquivo do backup desta rodada ------------
-    const NOME = 'pb_backup_20261128030400.zip'
     let fsys = null
     try {
       fsys = $app.newBackupsFilesystem()
