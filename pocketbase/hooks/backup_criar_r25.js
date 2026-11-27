@@ -20,9 +20,12 @@
 //     dados: a rota nativa só cria o zip em pb_data/backups.
 //
 //   - Nome determinístico gerado NO SERVIDOR; cliente não manda nada.
-//   - Token HMAC de 24h (mesma chave PB_SUPERUSER_TOKEN) na MESMA rota de
-//     download existente (backup_download_r25.js), agora com o nome do arquivo
-//     dentro do token (formato {exp}.{hmac}.{nome}).
+//   - (DESATIVADO nesta rodada) Token HMAC de 24h na rota de download: esse
+//     mecanismo quebrava a cada re-deploy (segredo não persiste) — 403 "Token
+//     inválido". A rota de download nova é /backend/v1/backup/baixar/{nome}
+//     (backup_lista_r26.js), que exige sessão de admin e não usa token. O
+//     url_download devolvido abaixo segue o formato antigo por compatibilidade,
+//     mas o frontend ignora e baixa pela lista.
 //   - SEM segredos na resposta e SEM logar segredo.
 // ============================================================================
 

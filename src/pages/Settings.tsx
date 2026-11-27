@@ -27,7 +27,14 @@ import {
   getPocketBaseFileUrl,
 } from '@/services/crm'
 import type { WhatsAppOfficialStatus } from '@/types/crm'
-import { backupService, type BackupResultado, tamanhoLegivel } from '@/services/backupService'
+import {
+  backupService,
+  type BackupArquivo,
+  type BackupResultado,
+  tamanhoLegivel,
+  dataDoNomeBackup,
+  dataLegivelBackup,
+} from '@/services/backupService'
 import {
   MessageSquare,
   RefreshCw,
@@ -102,8 +109,50 @@ export const Settings: React.FC = () => {
   const [copiedWebhook, setCopiedWebhook] = useState(false)
   const [copiedVerifyToken, setCopiedVerifyToken] = useState(false)
 
-  // Backup completo (r25) — só admin; a rota POST /backend/v1/backup/criar
-  // valida o papel de novo no servidor.
+  // BACKUPS EXISTENTES (r26) — lista real do servidor com botão Baixar.
+  // É a entrega prioritária: baixar o zip de 27/11 20:31Z, não gerar outro.
+  const [backups, setBackups] = useState<BackupArquivo[]>([])
+  const [carregandoBackups, setCarregandoBackups] = useState(false)
+  const [erroBackups, setErroBackups] = useState('')
+  const [baixandoArquivo, setBaixandoArquivo] = useState('')
+
+  const carregarBackups = async () => {
+    setCarregandoBackups(true)
+    setErroBackups('')
+    try {
+      const lista = await backupService.lista()
+      setBackups(lista)
+    } catch (err: any) {
+      setBackups([])
+      setErroBackups(
+        err?.message || 'Não foi possível carregar a lista de backups. Tente novamente.',
+      )
+    } finally {
+      setCarregandoBackups(false)
+    }
+  }
+
+  const handleBaixarBackup = async (arquivo: string) => {
+    setBaixandoArquivo(arquivo)
+    try {
+      await backupService.baixar(arquivo)
+      toast({
+        title: 'Download iniciado',
+        description: arquivo,
+      })
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao baixar backup',
+        description: err?.message || 'Não foi possível baixar o backup.',
+      })
+    } finally {
+      setBaixandoArquivo('')
+    }
+  }
+
+  // LEGADO (r25): gerar backup novo — segue disponível, mas sem ênfase nesta
+  // entrega; o objetivo do dono é baixar o zip que já está no servidor.
   const [gerandoBackup, setGerandoBackup] = useState(false)
   const [backupResultado, setBackupResultado] = useState<BackupResultado | null>(null)
   const handleGerarBackup = async () => {
@@ -111,9 +160,11 @@ export const Settings: React.FC = () => {
     try {
       const res = await backupService.gerar()
       setBackupResultado(res)
+      // após gerar, a lista deixa de estar atualizada — recarrega
+      await carregarBackups()
       toast({
         title: 'Backup gerado com sucesso',
-        description: `${res.arquivo} (${tamanhoLegivel(res.tamanho_bytes)}) — link válido por 24h.`,
+        description: `${res.arquivo} (${tamanhoLegivel(res.tamanho_bytes)}). Baixe pela lista abaixo.`,
       })
     } catch (err: any) {
       toast({
@@ -328,6 +379,11 @@ export const Settings: React.FC = () => {
   useEffect(() => {
     loadData()
     checkOfficialStatus()
+    // Lista de backups (r26): só vale a pena chamar para admins — a rota do
+    // servidor recusa não-admin com 403.
+    if (canManageSettingsAndTeam) {
+      carregarBackups()
+    }
   }, [team?.id])
 
   // Update default capacity and entry age when segment changes
@@ -608,7 +664,7 @@ export const Settings: React.FC = () => {
 
   const isAdmin = canManageSettingsAndTeam
 
-  // Backup completo (r25): só admin vê o card. Formata bytes em KB/MB.
+  // Formata bytes em KB/MB (mesma régua do tamanhoLegivel do serviço).
   const formatarTamanho = (bytes: number): string => {
     if (!bytes) return '—'
     if (bytes < 1024) return `${bytes} B`
@@ -645,7 +701,8 @@ export const Settings: React.FC = () => {
             <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
           </Link>
 
-          {/* BACKUP COMPLETO (r25) — só admin; o servidor recusa não-admin com 403 */}
+          {/* BACKUPS (r26) — entrega prioritária: BAIXAR o zip que já está no
+              servidor. Gerar backup novo ficou discretamente no fim do card. */}
           <Card className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
             <CardContent className="p-4">
               <div className="flex items-center gap-4">
@@ -653,46 +710,108 @@ export const Settings: React.FC = () => {
                   <Save className="w-5 h-5 text-white" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900">Backup completo do banco</p>
+                  <p className="text-sm font-bold text-slate-900">Backups do banco</p>
                   <p className="text-xs text-slate-500">
-                    Gera um .zip do banco de dados e entrega um link de download válido por 24h
+                    Arquivos .zip guardados no servidor — clique em Baixar para salvar no seu
+                    computador
                   </p>
                 </div>
+                <Button
+                  onClick={carregarBackups}
+                  disabled={carregandoBackups}
+                  variant="outline"
+                  aria-label="Atualizar lista de backups"
+                  className="h-8 px-2.5 text-xs font-semibold rounded-lg disabled:opacity-50 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${carregandoBackups ? 'animate-spin' : ''}`} />
+                  <span className="ml-1.5 hidden sm:inline">Atualizar</span>
+                </Button>
               </div>
 
-              <div className="mt-3 flex items-center gap-3">
-                <Button
-                  onClick={handleGerarBackup}
-                  disabled={gerandoBackup}
-                  className="h-9 px-4 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl disabled:opacity-50"
-                >
-                  {gerandoBackup ? 'Gerando backup…' : 'Gerar backup completo'}
-                </Button>
-                {gerandoBackup && (
-                  <span className="text-xs text-slate-500">Pode levar alguns segundos…</span>
+              {/* LISTA de backups existentes */}
+              <div className="mt-3">
+                {carregandoBackups && (
+                  <p className="text-xs text-slate-500 py-2">Carregando backups…</p>
+                )}
+
+                {!carregandoBackups && erroBackups && (
+                  <div className="rounded-xl border border-red-200 bg-red-50/60 p-3 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-red-800">{erroBackups}</p>
+                      <button
+                        onClick={carregarBackups}
+                        className="text-xs font-bold text-red-700 hover:text-red-800 underline mt-1"
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!carregandoBackups && !erroBackups && backups.length === 0 && (
+                  <p className="text-xs text-slate-500 py-2">
+                    Nenhum backup encontrado no servidor.
+                  </p>
+                )}
+
+                {!carregandoBackups && !erroBackups && backups.length > 0 && (
+                  <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                    {backups.map((bk) => (
+                      <li
+                        key={bk.arquivo}
+                        className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50/60"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-slate-800 truncate">
+                            {dataDoNomeBackup(bk.arquivo)}
+                            {bk.modificado ? (
+                              <span className="font-normal text-slate-400">
+                                {' '}
+                                · {dataLegivelBackup(bk.modificado)}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate" title={bk.arquivo}>
+                            {bk.arquivo} · {formatarTamanho(bk.tamanho_bytes)}
+                          </p>
+                        </div>
+                        <Button
+                          onClick={() => handleBaixarBackup(bk.arquivo)}
+                          disabled={baixandoArquivo === bk.arquivo}
+                          className="h-8 px-3 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-lg disabled:opacity-50 shrink-0"
+                        >
+                          {baixandoArquivo === bk.arquivo ? 'Baixando…' : 'Baixar'}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
 
-              {backupResultado && (
-                <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 space-y-1">
-                  <p className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
-                    <CheckCircle className="w-3.5 h-3.5 text-teal-600" />
-                    Backup pronto: {backupResultado.arquivo}
-                  </p>
-                  <p className="text-xs text-teal-800">
-                    Tamanho: {formatarTamanho(backupResultado.tamanho_bytes)} · Link válido por 24h
-                  </p>
-                  <a
-                    href={backupResultado.url_download}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 hover:text-teal-800 underline"
+              {/* GERAR backup novo — ação secundária, discretamente no fim */}
+              <div className="mt-3 pt-3 border-t border-slate-100">
+                <div className="flex items-center gap-3">
+                  <Button
+                    onClick={handleGerarBackup}
+                    disabled={gerandoBackup}
+                    variant="outline"
+                    className="h-8 px-3 text-xs font-semibold text-slate-600 hover:text-slate-800 rounded-lg disabled:opacity-50"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Baixar backup (.zip)
-                  </a>
+                    {gerandoBackup ? 'Gerando backup…' : 'Gerar novo backup'}
+                  </Button>
+                  {gerandoBackup && (
+                    <span className="text-xs text-slate-500">Pode levar alguns segundos…</span>
+                  )}
                 </div>
-              )}
+                {backupResultado && (
+                  <p className="mt-2 text-xs font-semibold text-teal-800 flex items-center gap-1.5">
+                    <CheckCircle className="w-3.5 h-3.5 text-teal-600" />
+                    Backup pronto: {backupResultado.arquivo} (
+                    {formatarTamanho(backupResultado.tamanho_bytes)}) — baixe pela lista acima
+                  </p>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>
