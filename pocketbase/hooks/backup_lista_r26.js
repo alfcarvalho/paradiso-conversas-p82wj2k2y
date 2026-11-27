@@ -47,11 +47,82 @@ routerAdd(
     if (!isAdmin) return e.forbiddenError('Somente a direção da escola vê os backups')
 
     // ------- listagem real do diretório de backups ------------------------
+    // DIAGNÓSTICO (temporário, Parte 1): despeja o formato real de UMA
+    // entrada do diretório, para confirmar se os metadados são MÉTODO
+    // (it.name()) ou PROPRIEDADE (it.Name) na JSVM desta versão.
+    let dump = { total_entradas: 0, primeira_entrada: null, chaves: [], tipos: {}, testes: {} }
     let saida = []
     try {
       const fsys = $app.newBackupsFilesystem()
       try {
         const itens = fsys.list()
+        dump.total_entradas = itens.length
+        if (itens.length > 0) {
+          const it0 = itens[0]
+          try {
+            dump.chaves = Object.keys(it0)
+          } catch (eK) {
+            dump.chaves = ['(Object.keys falhou: ' + eK.message + ')']
+          }
+          const props = [
+            'Name',
+            'name',
+            'Size',
+            'size',
+            'ModTime',
+            'modTime',
+            'Modified',
+            'modified',
+          ]
+          for (let p = 0; p < props.length; p++) {
+            const k = props[p]
+            try {
+              const v = it0[k]
+              dump.tipos[k] = typeof v
+            } catch (eP) {
+              dump.tipos[k] = 'ERRO: ' + eP.message
+            }
+          }
+          // tenta as duas formas e registra o que acontece
+          const testes = [
+            [
+              'metodo_lower',
+              function () {
+                return String(it0.name())
+              },
+            ],
+            [
+              'metodo_upper',
+              function () {
+                return String(it0.Name())
+              },
+            ],
+            [
+              'prop_lower',
+              function () {
+                return String(it0.name)
+              },
+            ],
+            [
+              'prop_upper',
+              function () {
+                return String(it0.Name)
+              },
+            ],
+          ]
+          for (let t = 0; t < testes.length; t++) {
+            try {
+              dump.testes[testes[t][0]] = String(testes[t][1]())
+            } catch (eT) {
+              dump.testes[testes[t][0]] = 'ERRO: ' + eT.message
+            }
+          }
+          try {
+            dump.primeira_entrada = JSON.stringify(it0)
+          } catch (eJ) {
+            dump.primeira_entrada = '(JSON.stringify falhou: ' + eJ.message + ')'
+          }
+        }
         for (let i = 0; i < itens.length; i++) {
           const it = itens[i]
           let nm = ''
@@ -92,9 +163,10 @@ routerAdd(
       saida.sort((a, b) => (a.arquivo < b.arquivo ? 1 : a.arquivo > b.arquivo ? -1 : 0))
     } catch (err) {
       console.log('backup/lista erro:', err.message)
-      return e.json(500, { success: false, error: 'Falha ao listar os backups' })
+      return e.json(500, { success: false, error: 'Falha ao listar os backups', dump: dump })
     }
-    return e.json(200, { success: true, backups: saida })
+    // DIAGNÓSTICO: devolve o despejo junto com a lista (remover depois)
+    return e.json(200, { success: true, backups: saida, diagnostico: dump })
   },
   $apis.requireAuth(),
 )
