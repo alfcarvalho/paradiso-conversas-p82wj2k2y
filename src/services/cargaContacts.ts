@@ -2,13 +2,18 @@
 // CARGA R4 — IMPORTADOR DE CONTACTS (aba COL_contacts do arquivo de carga)
 // ============================================================================
 // Fluxo em duas etapas, decidido com a escola:
-//   1. ANALISAR  — o arquivo é lido no navegador, as linhas vão ao backend
-//      (/backend/v1/r4/contacts/analisar) e voltam como RELATÓRIO: quem casou,
-//      quem será criado, quem do banco fica sem par e as divergências de
-//      domínio. NADA é escrito.
+//   1. ANALISAR  — o arquivo é lido no navegador, as linhas vão ao backend e
+//      voltam como RELATÓRIO: quem casou, quem será criado, quem do banco fica
+//      sem par e as divergências de domínio. NADA é escrito.
 //   2. EXECUTAR  — com o resumo na tela, o usuário confirma e o mesmo payload
-//      vai a /backend/v1/r4/contacts/executar, que atualiza/cria com historico
-//      campo a campo (origem "R4 carga v7").
+//      vai de novo ao backend com modo "executar", que atualiza/cria com
+//      historico campo a campo (origem "R4 carga v7").
+//
+// ROTA ÚNICA (R4b): o hook pocketbase/hooks/r4_carga_contacts.js registra UM
+// endpoint, POST /backend/v1/r4/contacts/reconciliar, e decide analisar vs.
+// executar pelo campo "modo" do corpo. As rotas /analisar e /executar NUNCA
+// existiram no servidor (fonte do 404 "The requested resource wasn't found."
+// visto na R4) — o frontend agora chama o caminho real, trocando só o modo.
 //
 // NENHUMA linha do arquivo vive neste serviço: o XLSX é lido aqui com SheetJS
 // e convertido em JSON na hora do upload. O backend só entende a ESTRUTURA
@@ -86,14 +91,14 @@ const corpo = (linhas: LinhaContacts[], modo: 'analisar' | 'executar') => ({
 export const cargaContactsService = {
   /** Etapa 1 — só o relatório, nada é escrito. */
   analisar: (linhas: LinhaContacts[]): Promise<RelatorioCarga> =>
-    pb.send('/backend/v1/r4/contacts/analisar', {
+    pb.send('/backend/v1/r4/contacts/reconciliar', {
       method: 'POST',
       body: corpo(linhas, 'analisar'),
     }),
 
   /** Etapa 2 — executa a carga com o MESMO payload da análise. */
   executar: (linhas: LinhaContacts[]): Promise<RelatorioCarga> =>
-    pb.send('/backend/v1/r4/contacts/executar', {
+    pb.send('/backend/v1/r4/contacts/reconciliar', {
       method: 'POST',
       body: corpo(linhas, 'executar'),
     }),

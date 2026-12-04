@@ -296,14 +296,16 @@ export const CardBackups: React.FC = () => {
                             {bk.arquivo} · {tamanhoLegivel(bk.tamanho_bytes)}
                           </p>
                         </div>
-                        <Button
-                          onClick={() => pedirExclusao([bk.arquivo])}
-                          variant="outline"
-                          aria-label={`Excluir ${bk.arquivo}`}
-                          className="h-8 px-2.5 text-xs font-semibold text-red-700 border-red-200 hover:bg-red-50 rounded-lg shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        {!protegido && (
+                          <Button
+                            onClick={() => pedirExclusao([bk.arquivo])}
+                            variant="outline"
+                            aria-label={`Excluir ${bk.arquivo}`}
+                            className="h-8 px-2.5 text-xs font-semibold text-red-700 border-red-200 hover:bg-red-50 rounded-lg shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
                         <Button
                           onClick={() => handleBaixarBackup(bk.arquivo)}
                           disabled={baixando === bk.arquivo}
