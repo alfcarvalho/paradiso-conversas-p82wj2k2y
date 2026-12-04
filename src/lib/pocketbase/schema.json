@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T17:04:53.830Z",
+  "generatedAt": "2026-12-04T17:23:20.099Z",
   "collections": [
     {
       "name": "users",
@@ -1072,7 +1072,8 @@
           "selectValues": [
             "educacao_infantil",
             "fundamental_anos_iniciais",
-            "fundamental_anos_finais"
+            "fundamental_anos_finais",
+            "fundamental_1"
           ]
         },
         {
@@ -1101,7 +1102,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["estendido", "semi_integral", "integral"]
+          "selectValues": ["estendido", "semi_integral", "integral", "regular"]
         },
         {
           "name": "dias_regime_1",
@@ -1114,7 +1115,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["estendido", "semi_integral", "integral"]
+          "selectValues": ["estendido", "semi_integral", "integral", "regular"]
         },
         {
           "name": "dias_regime_2",
@@ -1128,11 +1129,11 @@
           "required": false,
           "system": false,
           "selectValues": [
-            "Padrao",
-            "Desconto_Padrao",
-            "Desconto_Extra",
+            "Padrão",
+            "Desconto Padrão",
+            "Desconto Extra",
             "Bolsa",
-            "Desconto_Permuta"
+            "Desconto Permuta"
           ]
         },
         {
@@ -1140,7 +1141,17 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["ok", "percentual_a_confirmar", "negociado_abaixo_da_politica"]
+          "selectValues": [
+            "ok",
+            "percentual_a_confirmar",
+            "negociado_abaixo_da_politica",
+            "negociado_acima_da_politica",
+            "confere_com_politica",
+            "bolsa",
+            "nao_informado_na_origem",
+            "nao_informado_na_origem_bolsa",
+            "nao_informado_na_origem_permuta"
+          ]
         },
         {
           "name": "desconto_fundador",
