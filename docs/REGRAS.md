@@ -1,5 +1,7 @@
 # REGRAS — CRM de Matrículas (regras de ouro)
 
+Versão 1.1 — 04/12/2026.
+
 Regras vigentes do projeto. Qualquer run nova começa lendo este arquivo.
 
 ## 1. Bases canônicas
@@ -66,3 +68,19 @@ Não mexer sem aprovação explícita do usuário:
   conversas não mescladas; nome do CRM prevalece no merge do frontend.
 - Emails: family_email no student (canônico), contato nunca é apagado por dedup
   sem revisão (tela /contatos/revisao).
+
+## 9. Ajustes manuais
+
+- Inserção manual de aluno, responsável ou matrícula é **ajuste de migração**
+  decidido pela escola, **não via operacional**.
+- Enquanto não existir tela de matrícula, **toda matrícula nova passa pelo
+  desenvolvedor**.
+
+## 10. Tela de matrícula
+
+- O sistema ainda **não tem tela** para a secretaria registrar matrícula;
+  escopo futuro, fora desta migração.
+
+## 11. Rodadas
+
+- **Toda rodada começa lendo docs/REGRAS.md** e o relatório declara a leitura.
