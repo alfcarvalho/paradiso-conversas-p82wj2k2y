@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T17:45:46.788Z",
+  "generatedAt": "2026-12-04T19:44:57.310Z",
   "collections": [
     {
       "name": "users",
@@ -2432,7 +2432,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["matutino", "vespertino", "integral"]
+          "selectValues": ["matutino", "vespertino"]
         },
         {
           "name": "capacity",
@@ -2453,11 +2453,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "ano_letivo",
+          "type": "number",
+          "required": true,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_school_classes_team ON school_classes (team)",
-        "CREATE INDEX idx_school_classes_grade ON school_classes (grade)"
+        "CREATE INDEX idx_school_classes_grade ON school_classes (grade)",
+        "CREATE UNIQUE INDEX idx_school_classes_ano_unica ON school_classes (team, ano_letivo, grade, name)"
       ]
     },
     {

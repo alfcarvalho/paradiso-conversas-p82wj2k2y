@@ -1,6 +1,6 @@
 # REGRAS — CRM de Matrículas (regras de ouro)
 
-Versão 1.1 — 04/12/2026.
+Versão 1.2 — 04/12/2026 (R3f: turmas por ano letivo, regras 13 a 15).
 
 Regras vigentes do projeto. Qualquer run nova começa lendo este arquivo.
 
@@ -84,3 +84,15 @@ Não mexer sem aprovação explícita do usuário:
 ## 11. Rodadas
 
 - **Toda rodada começa lendo docs/REGRAS.md** e o relatório declara a leitura.
+
+## 13. Turma é oferta do ano letivo
+
+- Turma é oferta do ano letivo. Cada ano tem seu próprio conjunto de turmas e nenhuma turma é compartilhada entre anos. A letra é sequencial por série dentro do ano, na ordem de criação daquele ano, sem continuidade entre anos. Série é permanente. Turno é sempre matutino ou vespertino.
+
+## 14. Matrícula aponta para turma do próprio ano
+
+- Toda matrícula aponta para a turma do próprio ano letivo. Matrícula de 2027 nunca aponta para turma de 2026.
+
+## 15. Nome da turma e exibição
+
+- O campo name da turma guarda apenas a letra. A exibição é por extenso, no formato Série Letra - Turno. Abreviações, se necessárias, são decisão de tela, não do dado.
