@@ -1,0 +1,122 @@
+// ============================================================================
+// CARGA R4 — IMPORTADOR DE CONTACTS (aba COL_contacts do arquivo de carga)
+// ============================================================================
+// Fluxo em duas etapas, decidido com a escola:
+//   1. ANALISAR  — o arquivo é lido no navegador, as linhas vão ao backend
+//      (/backend/v1/r4/contacts/analisar) e voltam como RELATÓRIO: quem casou,
+//      quem será criado, quem do banco fica sem par e as divergências de
+//      domínio. NADA é escrito.
+//   2. EXECUTAR  — com o resumo na tela, o usuário confirma e o mesmo payload
+//      vai a /backend/v1/r4/contacts/executar, que atualiza/cria com historico
+//      campo a campo (origem "R4 carga v7").
+//
+// NENHUMA linha do arquivo vive neste serviço: o XLSX é lido aqui com SheetJS
+// e convertido em JSON na hora do upload. O backend só entende a ESTRUTURA
+// (nomes de coluna), nunca dados.
+// ============================================================================
+
+import pb from '@/lib/pocketbase/client'
+import * as XLSX from 'xlsx'
+
+export interface LinhaContacts {
+  id_provisorio?: string
+  nome?: string
+  categorias?: string
+  vinculo_familiar?: string
+  sexo?: string
+  cpf?: string
+  telefone_1?: string
+  telefone_2?: string
+  email?: string
+  email_2?: string
+  email_principal?: string
+  familia_fundadora?: string
+  faixa_fundadora?: string
+  nivel_cadastro?: string
+  observacoes?: string
+}
+
+export interface Divergencia {
+  id_provisorio: string
+  nome: string
+  campo: string
+  valor_origem: string
+  valores_vigentes: string
+}
+
+export interface RelatorioCarga {
+  success: boolean
+  modo: 'analisar' | 'executar'
+  total_linhas: number
+  atualizados: number
+  criados: number
+  sem_par: number
+  divergencias: Divergencia[]
+  criados_lista: { id_provisorio: string; nome: string }[]
+  sem_par_lista: { id: string; nome: string; criado_em: string }[]
+  sem_par_nomes: string[]
+  erros: string[]
+  error?: string
+}
+
+/** Lê o XLSX no navegador e devolve as linhas da aba COL_contacts como JSON. */
+export async function lerXlsxContacts(file: File): Promise<LinhaContacts[]> {
+  const buf = await file.arrayBuffer()
+  const wb = XLSX.read(buf, { type: 'array' })
+  const nomeAba = wb.SheetNames.find((n) => n.trim().toUpperCase() === 'COL_CONTACTS')
+  if (!nomeAba) {
+    throw new Error(
+      `Aba "COL_contacts" não encontrada no arquivo. Abas presentes: ${wb.SheetNames.join(', ')}`,
+    )
+  }
+  const ws = wb.Sheets[nomeAba]
+  const linhas = XLSX.utils.sheet_to_json<LinhaContacts>(ws, { defval: '', raw: false })
+  if (!linhas.length) {
+    throw new Error('A aba COL_contacts está vazia.')
+  }
+  return linhas
+}
+
+const corpo = (linhas: LinhaContacts[], modo: 'analisar' | 'executar') => ({
+  linhas,
+  modo,
+  usuario: pb.authStore.record?.name || pb.authStore.record?.email || '',
+})
+
+export const cargaContactsService = {
+  /** Etapa 1 — só o relatório, nada é escrito. */
+  analisar: (linhas: LinhaContacts[]): Promise<RelatorioCarga> =>
+    pb.send('/backend/v1/r4/contacts/analisar', {
+      method: 'POST',
+      body: corpo(linhas, 'analisar'),
+    }),
+
+  /** Etapa 2 — executa a carga com o MESMO payload da análise. */
+  executar: (linhas: LinhaContacts[]): Promise<RelatorioCarga> =>
+    pb.send('/backend/v1/r4/contacts/executar', {
+      method: 'POST',
+      body: corpo(linhas, 'executar'),
+    }),
+}
+
+/** Exclusão de backup com trava dos 5 mais recentes (o servidor recusa). */
+export const excluirBackup = async (
+  arquivo: string,
+): Promise<{ success: boolean; posicao?: number; protegido?: boolean }> => {
+  const resp = await fetch(`${pb.baseUrl}/backend/v1/backup/excluir`, {
+    method: 'POST',
+    headers: {
+      Authorization: pb.authStore.token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      arquivo,
+      usuario: pb.authStore.record?.name || pb.authStore.record?.email || '',
+    }),
+  })
+  const json = await resp.json().catch(() => ({}))
+  if (!resp.ok) {
+    throw new Error(json?.error || json?.message || 'Falha ao excluir o backup')
+  }
+  return json
+}

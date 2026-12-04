@@ -71,6 +71,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
+import { CardBackups } from '@/components/CardBackups'
+import { CardCargaContacts } from '@/components/CardCargaContacts'
 import { useToast } from '@/hooks/use-toast'
 import type { SchoolGrade, SchoolClass, SchoolSegment, SchoolShift } from '@/types/crm'
 
@@ -701,119 +703,12 @@ export const Settings: React.FC = () => {
             <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
           </Link>
 
-          {/* BACKUPS (r26) — entrega prioritária: BAIXAR o zip que já está no
-              servidor. Gerar backup novo ficou discretamente no fim do card. */}
-          <Card className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shrink-0">
-                  <Save className="w-5 h-5 text-white" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900">Backups do banco</p>
-                  <p className="text-xs text-slate-500">
-                    Arquivos .zip guardados no servidor — clique em Baixar para salvar no seu
-                    computador
-                  </p>
-                </div>
-                <Button
-                  onClick={carregarBackups}
-                  disabled={carregandoBackups}
-                  variant="outline"
-                  aria-label="Atualizar lista de backups"
-                  className="h-8 px-2.5 text-xs font-semibold rounded-lg disabled:opacity-50 shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${carregandoBackups ? 'animate-spin' : ''}`} />
-                  <span className="ml-1.5 hidden sm:inline">Atualizar</span>
-                </Button>
-              </div>
+          {/* CARGA R4 — importador de contacts, ao lado do card de backups */}
+          <CardCargaContacts />
 
-              {/* LISTA de backups existentes */}
-              <div className="mt-3">
-                {carregandoBackups && (
-                  <p className="text-xs text-slate-500 py-2">Carregando backups…</p>
-                )}
-
-                {!carregandoBackups && erroBackups && (
-                  <div className="rounded-xl border border-red-200 bg-red-50/60 p-3 flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-red-800">{erroBackups}</p>
-                      <button
-                        onClick={carregarBackups}
-                        className="text-xs font-bold text-red-700 hover:text-red-800 underline mt-1"
-                      >
-                        Tentar novamente
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {!carregandoBackups && !erroBackups && backups.length === 0 && (
-                  <p className="text-xs text-slate-500 py-2">
-                    Nenhum backup encontrado no servidor.
-                  </p>
-                )}
-
-                {!carregandoBackups && !erroBackups && backups.length > 0 && (
-                  <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
-                    {backups.map((bk) => (
-                      <li
-                        key={bk.arquivo}
-                        className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50/60"
-                      >
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-slate-800 truncate">
-                            {dataDoNomeBackup(bk.arquivo)}
-                            {bk.modificado ? (
-                              <span className="font-normal text-slate-400">
-                                {' '}
-                                · {dataLegivelBackup(bk.modificado)}
-                              </span>
-                            ) : null}
-                          </p>
-                          <p className="text-[11px] text-slate-500 truncate" title={bk.arquivo}>
-                            {bk.arquivo} · {formatarTamanho(bk.tamanho_bytes)}
-                          </p>
-                        </div>
-                        <Button
-                          onClick={() => handleBaixarBackup(bk.arquivo)}
-                          disabled={baixandoArquivo === bk.arquivo}
-                          className="h-8 px-3 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-lg disabled:opacity-50 shrink-0"
-                        >
-                          {baixandoArquivo === bk.arquivo ? 'Baixando…' : 'Baixar'}
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* GERAR backup novo — ação secundária, discretamente no fim */}
-              <div className="mt-3 pt-3 border-t border-slate-100">
-                <div className="flex items-center gap-3">
-                  <Button
-                    onClick={handleGerarBackup}
-                    disabled={gerandoBackup}
-                    variant="outline"
-                    className="h-8 px-3 text-xs font-semibold text-slate-600 hover:text-slate-800 rounded-lg disabled:opacity-50"
-                  >
-                    {gerandoBackup ? 'Gerando backup…' : 'Gerar novo backup'}
-                  </Button>
-                  {gerandoBackup && (
-                    <span className="text-xs text-slate-500">Pode levar alguns segundos…</span>
-                  )}
-                </div>
-                {backupResultado && (
-                  <p className="mt-2 text-xs font-semibold text-teal-800 flex items-center gap-1.5">
-                    <CheckCircle className="w-3.5 h-3.5 text-teal-600" />
-                    Backup pronto: {backupResultado.arquivo} (
-                    {formatarTamanho(backupResultado.tamanho_bytes)}) — baixe pela lista acima
-                  </p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+          {/* BACKUPS (r26 + R4) — download, exclusão com trava dos 5 mais
+              recentes e seleção múltipla. Gerar ficou no fim do card. */}
+          <CardBackups />
         </div>
       )}
 
