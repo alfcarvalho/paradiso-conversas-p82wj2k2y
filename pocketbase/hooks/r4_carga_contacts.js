@@ -29,6 +29,217 @@
 //   bloqueio impede gravação, não impede o casamento.
 // ============================================================================
 
+// ============================================================================
+// R4Q — ESTADO EM TEMPO DE EXECUÇÃO + VERSÃO (GET /backend/v1/r4/contacts/estado)
+// ============================================================================
+// Em 05/12 (16:33–16:40) a escola rodou o card contra um hook ANTIGO em
+// produção e o telefone do banco saiu como lixo ASCII ("91 34 54 49 57…") —
+// a correção da leitura de phones (R4o) não tinha chegado ao ar e não havia
+// como saber qual versão o servidor estava servindo. Este endpoint devolve:
+//   • versao_hook / build_hash — a versão REALMENTE em execução (prova da
+//     tarefa 1 da R4Q: lida em tempo de execução, não no repositório);
+//   • contagens de estado: total de contacts, criados hoje (origem import) e
+//     registros de historico de hoje — o autodate da coleção chama-se "data"
+//     e NÃO existe campo created (consultas com sort=-created davam 400);
+//   • prova_phones — o primeiro contato com telefone, lido do banco e
+//     parseado pela rotina corrigida (ex.: 61999186091, nunca ASCII).
+// O card só habilita o botão Confirmar com a versão correta em execução.
+// ----------------------------------------------------------------------------
+// R4Q — versão do hook em execução, reportada em tempo de execução na rota
+// /estado e no resumo da análise/execução. Em linha de propósito: NÃO declarar
+// esta constante no escopo top-level — a JSVM do PocketBase executa callbacks
+// num pool separado e const top-level vira ReferenceError dentro do callback
+// (erro de deploy "hook scoping"). Cada rota declara a sua cópia local.
+
+routerAdd(
+  'GET',
+  '/backend/v1/r4/contacts/estado',
+  (e) => {
+    const VERSAO_HOOK = 'R4Q 0.0.620'
+    const BUILD_HASH = '0.0.620'
+    const info = e.requestInfo()
+    const auth = info.auth
+    if (!auth || !auth.id) {
+      return e.json(401, { success: false, error: 'Sessão ausente' })
+    }
+    let papel = ''
+    let teamId = ''
+    try {
+      papel = auth.get('role') || ''
+    } catch (_) {}
+    try {
+      teamId = auth.get('team') || ''
+    } catch (_) {}
+    if (papel !== 'admin' && papel !== 'superadmin') {
+      return e.json(403, { success: false, error: 'Somente administrador.' })
+    }
+
+    const agora = new Date()
+    const diaHoje = agora.toISOString().substring(0, 10)
+    const amanha = new Date(agora.getTime() + 86400000).toISOString().substring(0, 10)
+
+    // Parser compacto de phones — MESMA regra da R4o. Copiado DENTRO do
+    // callback (helpers top-level não sobrevivem ao deploy da JSVM) e sem
+    // registro de falhas: aqui é só a prova de leitura do card.
+    const parseFone = (valor) => {
+      let texto = ''
+      if (valor === null || valor === undefined) texto = ''
+      else if (typeof valor === 'string') texto = valor
+      else if (typeof valor === 'number' || typeof valor === 'boolean') texto = String(valor)
+      else if (Array.isArray(valor)) {
+        const partes = []
+        for (let i = 0; i < valor.length; i++) partes.push(String(valor[i] || ''))
+        texto = partes.join(' ')
+      } else if (typeof valor === 'object') {
+        const partes = []
+        for (const k in valor) {
+          if (Object.prototype.hasOwnProperty.call(valor, k)) partes.push(String(valor[k] || ''))
+        }
+        texto = partes.join(' ')
+      } else {
+        // bytes/array-like: juntar os códigos como caracteres e tentar parse
+        try {
+          const len = valor.length
+          let s = ''
+          if (typeof len === 'number' && len > 0) {
+            for (let i = 0; i < len; i++) {
+              const b = valor[i]
+              if (typeof b !== 'number' || b < 0 || b > 255) {
+                s = ''
+                break
+              }
+              s += String.fromCharCode(b)
+            }
+          }
+          texto = s || String(valor)
+        } catch (_) {
+          texto = String(valor)
+        }
+      }
+      const aparado = String(texto).trim()
+      if (
+        aparado.length > 1 &&
+        ((aparado.charAt(0) === '[' && aparado.charAt(aparado.length - 1) === ']') ||
+          (aparado.charAt(0) === '"' && aparado.charAt(aparado.length - 1) === '"'))
+      ) {
+        try {
+          const parsed = JSON.parse(aparado)
+          if (Array.isArray(parsed)) {
+            const partes = []
+            for (let i = 0; i < parsed.length; i++) partes.push(String(parsed[i] || ''))
+            return partes.join(' ')
+          }
+          if (parsed !== null && typeof parsed === 'object') {
+            const partes = []
+            for (const k in parsed) {
+              if (Object.prototype.hasOwnProperty.call(parsed, k))
+                partes.push(String(parsed[k] || ''))
+            }
+            return partes.join(' ')
+          }
+          return String(parsed)
+        } catch (_) {}
+      }
+      return aparado
+    }
+
+    const bancos = $app.findRecordsByFilter(
+      'contacts',
+      'team = {:team} && deleted != true',
+      '',
+      5000,
+      0,
+      { team: teamId },
+    )
+    let criadosHoje = 0
+    let criadosImportHoje = 0
+    let prova = null
+    for (let i = 0; i < bancos.length; i++) {
+      const rec = bancos[i]
+      let cr = ''
+      try {
+        cr = rec.get('created') || ''
+      } catch (_) {}
+      if (String(cr).substring(0, 10) === diaHoje) {
+        criadosHoje++
+        let origem = ''
+        try {
+          origem = rec.get('origin') || ''
+        } catch (_) {}
+        if (origem === 'import') criadosImportHoje++
+      }
+      if (!prova) {
+        let phonesVal = null
+        try {
+          phonesVal = rec.get('phones')
+        } catch (_) {}
+        const textoBruto = parseFone(phonesVal)
+        if (/[0-9]/.test(textoBruto)) {
+          let nome = ''
+          try {
+            nome = rec.get('canonical_name') || ''
+          } catch (_) {}
+          prova = {
+            id: rec.id,
+            nome: String(nome),
+            bruto: textoBruto,
+            digitos: textoBruto.replace(/[^0-9]/g, ''),
+          }
+        }
+      }
+    }
+
+    // historico: o campo de data chama-se "data" (NÃO existe "created")
+    const histHoje = $app.findRecordsByFilter(
+      'historico',
+      'data >= {:dia} && data < {:amanha}',
+      '-data',
+      5000,
+      0,
+      {
+        dia: diaHoje + ' 00:00:00.000Z',
+        amanha: amanha + ' 00:00:00.000Z',
+      },
+    )
+    let histImportHoje = 0
+    for (let i = 0; i < histHoje.length; i++) {
+      let origem = ''
+      let colecao = ''
+      try {
+        origem = histHoje[i].get('origem') || ''
+      } catch (_) {}
+      try {
+        colecao = histHoje[i].get('colecao') || ''
+      } catch (_) {}
+      if (origem === 'importacao' && colecao === 'contacts') histImportHoje++
+    }
+
+    console.log(
+      '[R4Q] estado consultado — versao ' +
+        VERSAO_HOOK +
+        ' (build ' +
+        BUILD_HASH +
+        '), contacts ' +
+        bancos.length +
+        ', historico hoje ' +
+        histHoje.length,
+    )
+    return e.json(200, {
+      success: true,
+      versao_hook: VERSAO_HOOK,
+      build_hash: BUILD_HASH,
+      total_contatos: bancos.length,
+      criados_hoje: criadosHoje,
+      criados_importacao_hoje: criadosImportHoje,
+      historico_hoje: histHoje.length,
+      historico_importacao_hoje: histImportHoje,
+      data_servidor: agora.toISOString(),
+      prova_phones: prova,
+    })
+  },
+  $apis.requireAuth(),
+)
+
 routerAdd(
   'POST',
   '/backend/v1/r4/contacts/reconciliar',
@@ -55,9 +266,21 @@ routerAdd(
     }
 
     const corpo = info.body || {}
+    const VERSAO_HOOK = 'R4Q 0.0.620'
+    const BUILD_HASH = '0.0.620'
     const modo = corpo.modo === 'executar' ? 'executar' : 'analisar'
     const linhasEntrada = Array.isArray(corpo.linhas) ? corpo.linhas : []
     const usuario = String(corpo.usuario || 'admin')
+    // R4Q — LOTES: a execução não pode depender de uma única requisição
+    // longa (as duas execuções de 16:39/16:40 de 05/12 morreram com 500
+    // após ~56s). Cada requisição grava UM lote de linhas do arquivo;
+    // o card chama lote por lote, mostra o progresso e retoma do lote
+    // que falhou. Na análise os campos são ignorados.
+    let lote = parseInt(String(corpo.lote || ''), 10)
+    if (!lote || lote < 1) lote = 1
+    let tamanhoLote = parseInt(String(corpo.tamanho_lote || ''), 10)
+    if (!tamanhoLote || tamanhoLote < 1) tamanhoLote = 40
+    console.log('[R4Q] reconciliar modo=' + modo + ' lote=' + lote + ' tamanho_lote=' + tamanhoLote)
 
     // ======================================================================
     // FUNÇÃO ÚNICA DE TELEFONE — aplicada simetricamente ao banco e ao
@@ -467,6 +690,7 @@ routerAdd(
       if (!motivosCriacao.length) motivosCriacao.push('não casou por CPF, telefone nem nome')
       criacoes.push({
         linha: lk,
+        indice: i,
         nome_arquivo: nomeDaLinha(l),
         telefone_arquivo: nf.digitos,
         motivos: motivosCriacao.join(', '),
@@ -683,6 +907,8 @@ routerAdd(
     resumo.conferencia_previsao = conferenciaPrevisao
     resumo.previsao_escola = previsao
     resumo.criacao_esperada_nomes = nomesCriacaoEsperados
+    resumo.versao_hook = VERSAO_HOOK
+    resumo.build_hash = BUILD_HASH
     resumo.phones_parse_falhas = parseFalhas.length
     resumo.casos_escola_trava = casosEscolaBloqueiam
     resumo.casos_escola_trava_motivos = motivosTrava
@@ -691,6 +917,8 @@ routerAdd(
       return e.json(200, {
         success: true,
         modo: modo,
+        versao_hook: VERSAO_HOOK,
+        build_hash: BUILD_HASH,
         resumo: resumo,
         total_linhas: linhasEntrada.length,
         total_contatos_banco: totalBanco,
@@ -754,7 +982,30 @@ routerAdd(
           'Execução NÃO realizada — NADA foi gravado. Resolva os casos marcados antes de executar.',
       })
     }
+    // R4Q — janela do lote: só as linhas [inicioLote, fimLote) do arquivo
+    // gravam NESTA requisição. total_lotes é calculado também aqui para o
+    // log e para a resposta (o card recalcula do tamanho do arquivo).
+    const totalLotes = Math.max(1, Math.ceil(linhasEntrada.length / tamanhoLote))
+    const inicioLote = (lote - 1) * tamanhoLote
+    const fimLote = Math.min(linhasEntrada.length, lote * tamanhoLote)
+    const tempoLote0 = new Date().getTime()
+    console.log(
+      '[R4Q] executar: lote ' +
+        lote +
+        '/' +
+        totalLotes +
+        ' — linhas ' +
+        inicioLote +
+        '..' +
+        (fimLote - 1) +
+        ' de ' +
+        linhasEntrada.length +
+        ' — INÍCIO',
+    )
     let atualizados = 0
+    let atualizadosLote = 0
+    let criadosLote = 0
+    let errosLote = 0
     const erros = []
     const camposLinha = (l) => ({
       categorias: String(l.categorias || ''),
@@ -795,8 +1046,11 @@ routerAdd(
 
     // CRIAÇÕES — linhas sem par no banco viram contato novo (nunca mescla).
     let criados = 0
+    const nomesCriadosNesteLote = {}
     for (let c = 0; c < criacoes.length; c++) {
       const cr = criacoes[c]
+      // R4Q — lote: criação só na janela deste lote
+      if (cr.indice < inicioLote || cr.indice >= fimLote) continue
       let linhaOriginal = null
       for (let i = 0; i < linhasEntrada.length; i++) {
         if (codigoDaLinha(linhasEntrada[i], i) === cr.linha) {
@@ -805,9 +1059,26 @@ routerAdd(
         }
       }
       if (!linhaOriginal) continue
+      // R4Q — IDEMPOTÊNCIA: lote reexecutado não duplica contato. Se já
+      // existe contato com o mesmo nome normalizado no banco (casamento por
+      // nome passa a pegá-lo) ou se o nome já foi criado nesta requisição,
+      // a criação é PULADA.
+      const nomeCriacao = nomeChave(nomeDaLinha(linhaOriginal))
+      if (
+        (nomeCriacao && porNome[nomeCriacao] && porNome[nomeCriacao].length > 0) ||
+        nomesCriadosNesteLote[nomeCriacao]
+      ) {
+        console.log('[R4Q] criação pulada (já existe): ' + cr.linha + ' ' + nomeCriacao)
+        continue
+      }
+      nomesCriadosNesteLote[nomeCriacao] = true
       try {
+        console.log('[R4Q] criando ' + cr.linha + ' (' + nomeCriacao + ')…')
         const rec = new Record('contacts')
         rec.set('team', teamId)
+        try {
+          rec.set('origin', 'import')
+        } catch (_) {}
         try {
           rec.set('canonical_name', nomeDaLinha(linhaOriginal))
         } catch (_) {}
@@ -825,8 +1096,12 @@ routerAdd(
         }
         $app.save(rec)
         criados++
+        criadosLote++
+        console.log('[R4Q] criado ' + cr.linha + ' (' + nomeCriacao + ')')
       } catch (errCri) {
         erros.push(cr.linha + ' (' + cr.nome_arquivo + '): ' + errCri.message)
+        errosLote++
+        console.error('[R4Q] ERRO criação ' + cr.linha + ': ' + errCri.message)
       }
     }
 
@@ -835,6 +1110,21 @@ routerAdd(
       const lk = codigoDaLinha(l, i)
       const par = porLinha[lk]
       if (!par) continue // bloqueada ou criação: não grava nesta passada
+      // R4Q — lote: só as linhas da janela deste lote gravam
+      if (i < inicioLote || i >= fimLote) continue
+      // R4Q — instrumentação: a última linha de log antes de uma falha
+      // nomeia o contato e a etapa em curso (os 500 de 05/12 não tinham stack).
+      console.log(
+        '[R4Q] linha ' +
+          lk +
+          ' (' +
+          i +
+          '/' +
+          linhasEntrada.length +
+          ') contato ' +
+          par.contato_id +
+          ' — gravando…',
+      )
       try {
         const rec = $app.findRecordById('contacts', par.contato_id)
         const dados = camposLinha(l)
@@ -901,14 +1191,42 @@ routerAdd(
         }
         $app.save(rec)
         atualizados++
+        atualizadosLote++
       } catch (errEsc) {
         erros.push(lk + ' (' + par.nome_arquivo + '): ' + errEsc.message)
+        errosLote++
+        console.error(
+          '[R4Q] ERRO gravação ' + lk + ' (' + par.nome_arquivo + '): ' + errEsc.message,
+        )
       }
     }
+    const tempoLoteMs = new Date().getTime() - tempoLote0
+    console.log(
+      '[R4Q] executar: lote ' +
+        lote +
+        '/' +
+        totalLotes +
+        ' — FIM em ' +
+        tempoLoteMs +
+        'ms — atualizados ' +
+        atualizadosLote +
+        ', criados ' +
+        criadosLote +
+        ', erros ' +
+        errosLote,
+    )
 
     return e.json(200, {
       success: erros.length === 0,
       modo: modo,
+      versao_hook: VERSAO_HOOK,
+      build_hash: BUILD_HASH,
+      lote: lote,
+      tamanho_lote: tamanhoLote,
+      total_lotes: totalLotes,
+      contatos_no_lote: atualizadosLote + criadosLote,
+      tempo_lote_ms: tempoLoteMs,
+      lote_concluido: true,
       resumo: resumo,
       total_linhas: linhasEntrada.length,
       total_contatos_banco: totalBanco,

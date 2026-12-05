@@ -5,9 +5,17 @@
 // na tela). O XLSX é lido no navegador com SheetJS — nenhuma linha do arquivo
 // vive no projeto. familia_fundadora e faixa_fundadora não são importados
 // nesta rodada (ficam para a R6) e o card avisa isso ao usuário.
+//
+// R4Q — PAINEL DE ESTADO, TRAVA DE VERSÃO E LOTES:
+//   • Painel antes do Confirmar: versão do hook em execução (lida em tempo de
+//     execução na rota /backend/v1/r4/contacts/estado), total de contacts,
+//     criados hoje com origem "importacao" e registros de historico de hoje.
+//   • O botão Confirmar SÓ habilita se a versão em execução for a correta.
+//   • A execução vai em LOTES de 40 linhas (uma requisição por lote), com
+//     contagem por lote, tempo e botão de retomada do lote que falhou.
 // ============================================================================
 
-import React, { useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Upload,
   CheckCircle,
@@ -20,6 +28,8 @@ import {
   ShieldCheck,
   Repeat,
   Phone,
+  Activity,
+  RotateCcw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -29,7 +39,11 @@ import {
   lerXlsxContacts,
   type LinhaContacts,
   type RelatorioCarga,
+  type EstadoR4,
 } from '@/services/cargaContacts'
+
+const VERSAO_ESPERADA = '0.0.620'
+const TAMANHO_LOTE = 40
 
 export const CardCargaContacts: React.FC = () => {
   const { toast } = useToast()
@@ -40,6 +54,42 @@ export const CardCargaContacts: React.FC = () => {
   const [etapa, setEtapa] = useState<'escolher' | 'analisando' | 'pronto' | 'executando' | 'feito'>(
     'escolher',
   )
+  // R4Q — estado do hook em produção
+  const [estado, setEstado] = useState<EstadoR4 | null>(null)
+  const [estadoErro, setEstadoErro] = useState('')
+  // R4Q — progresso da execução em lotes
+  const [progresso, setProgresso] = useState<{
+    lote: number
+    totalLotes: number
+    atualizados: number
+    criados: number
+    tempoMs: number
+  } | null>(null)
+  const [loteFalhou, setLoteFalhou] = useState<{ lote: number; erro: string } | null>(null)
+  const cancelarRef = useRef(false)
+
+  const carregarEstado = useCallback(async () => {
+    setEstadoErro('')
+    try {
+      const est = await cargaContactsService.estado()
+      setEstado(est)
+    } catch (err: any) {
+      setEstado(null)
+      setEstadoErro(err?.message || 'Falha ao ler o estado do hook.')
+    }
+  }, [])
+
+  // Painel de estado: carrega na montagem e a cada 30s enquanto o card existe.
+  useEffect(() => {
+    carregarEstado()
+    const id = setInterval(carregarEstado, 30000)
+    return () => clearInterval(id)
+  }, [carregarEstado])
+
+  // R4Q — trava de versão calculada no cliente: o hook devolve a versão em
+  // execução lida em tempo de execução; o card compara com a esperada.
+  const VERSAO_ESPERADA = 'R4Q 0.0.620'
+  const versaoOk = estado?.versao_hook === VERSAO_ESPERADA
 
   const escolherArquivo = async (f: File | null) => {
     setRelatorio(null)
@@ -65,34 +115,67 @@ export const CardCargaContacts: React.FC = () => {
     }
   }
 
-  const executar = async () => {
+  // R4Q — execução em LOTES: uma requisição por lote de 40 linhas; se um lote
+  // falhar, a execução para, o erro aparece e o botão de retomada refaz APENAS
+  // o lote que falhou (idempotente no servidor: rodar duas vezes não duplica).
+  const executar = async (aPartirDoLote = 1) => {
     if (!linhas) return
     setEtapa('executando')
-    try {
-      const rel = await cargaContactsService.executar(linhas)
-      setRelatorio(rel)
-      setEtapa('feito')
-      toast({
-        title: 'Carga executada',
-        description: `${rel.atualizados} atualizados, ${rel.criados} criados.`,
-      })
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Falha ao executar a carga',
-        description: err?.message || 'Tente novamente.',
-      })
-      setEtapa('pronto')
+    setLoteFalhou(null)
+    cancelarRef.current = false
+    const totalLotes = Math.max(1, Math.ceil(linhas.length / TAMANHO_LOTE))
+    let atualizados = 0
+    let criados = 0
+    let ultimoRel: RelatorioCarga | null = null
+    for (let lote = aPartirDoLote; lote <= totalLotes; lote++) {
+      if (cancelarRef.current) break
+      try {
+        const rel = await cargaContactsService.executarLote(linhas, lote, TAMANHO_LOTE)
+        atualizados += rel.atualizados || 0
+        criados += rel.criados || 0
+        ultimoRel = rel
+        setProgresso({
+          lote,
+          totalLotes,
+          atualizados,
+          criados,
+          tempoMs: rel.tempo_lote_ms ?? 0,
+        })
+      } catch (err: any) {
+        setLoteFalhou({ lote, erro: err?.message || 'Falha no lote.' })
+        toast({
+          variant: 'destructive',
+          title: `Falha no lote ${lote} de ${totalLotes}`,
+          description:
+            (err?.message || 'Erro no lote') +
+            ' — a execução parou. Use "Retomar do lote ' +
+            lote +
+            '" para refazer só este lote.',
+        })
+        setEtapa('pronto')
+        return
+      }
     }
+    if (ultimoRel) setRelatorio({ ...ultimoRel, atualizados, criados })
+    setEtapa('feito')
+    toast({
+      title: 'Carga executada em lotes',
+      description: `${atualizados} atualizados, ${criados} criados (${totalLotes} lotes de ${TAMANHO_LOTE}).`,
+    })
   }
 
   const recomecar = () => {
     setArquivo(null)
     setLinhas(null)
     setRelatorio(null)
+    setProgresso(null)
+    setLoteFalhou(null)
     setEtapa('escolher')
     if (inputRef.current) inputRef.current.value = ''
   }
+
+  const execucaoTravada = relatorio?.casos_escola_trava === true
+  const podeConfirmar = versaoOk && !execucaoTravada && etapa === 'pronto' && !!linhas
 
   return (
     <Card className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
@@ -110,6 +193,68 @@ export const CardCargaContacts: React.FC = () => {
               diferente bloqueia a linha.
             </p>
           </div>
+        </div>
+
+        {/* R4Q — PAINEL DE ESTADO (antes do Confirmar) */}
+        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          <p className="text-xs font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-slate-500" />
+            Estado do servidor (lido em tempo de execução):
+          </p>
+          {estadoErro ? (
+            <p className="text-xs text-red-700">
+              {estadoErro}{' '}
+              <button onClick={carregarEstado} className="underline font-semibold text-teal-700">
+                tentar de novo
+              </button>
+            </p>
+          ) : !estado ? (
+            <p className="text-xs text-slate-500 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Lendo o estado do hook…
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                <div className="rounded-lg bg-white border border-slate-200 p-2">
+                  <p
+                    className={
+                      versaoOk
+                        ? 'text-sm font-bold text-teal-700 font-mono'
+                        : 'text-sm font-bold text-red-700 font-mono'
+                    }
+                  >
+                    {estado.versao_hook}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    versão do hook em execução (esperada {VERSAO_ESPERADA})
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white border border-slate-200 p-2">
+                  <p className="text-lg font-bold text-slate-800">{estado.total_contatos}</p>
+                  <p className="text-[11px] text-slate-500">contacts no banco</p>
+                </div>
+                <div className="rounded-lg bg-white border border-slate-200 p-2">
+                  <p className="text-lg font-bold text-slate-800">
+                    {estado.criados_importacao_hoje}
+                  </p>
+                  <p className="text-[11px] text-slate-500">criados hoje (origem importacao)</p>
+                </div>
+                <div className="rounded-lg bg-white border border-slate-200 p-2">
+                  <p className="text-lg font-bold text-slate-800">{estado.historico_hoje}</p>
+                  <p className="text-[11px] text-slate-500">historico de hoje</p>
+                </div>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                build <span className="font-mono">{estado.build_hash}</span> · lido às{' '}
+                {estado.data_servidor}
+                {!versaoOk && (
+                  <span className="ml-2 font-semibold text-red-700">
+                    Versão ANTIGA em execução — publique o hook novo antes de executar.
+                  </span>
+                )}
+              </p>
+            </>
+          )}
         </div>
 
         <div className="mt-3">
@@ -136,7 +281,7 @@ export const CardCargaContacts: React.FC = () => {
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               {etapa === 'analisando'
                 ? 'Lendo o arquivo e reconciliando com o banco…'
-                : 'Executando a carga — gravando alterações e historico…'}
+                : 'Executando a carga em lotes — gravando alterações e historico…'}
             </p>
           )}
           {arquivo && (etapa === 'pronto' || etapa === 'feito') && (
@@ -280,6 +425,64 @@ export const CardCargaContacts: React.FC = () => {
                   </div>
                 )}
             </div>
+
+            {/* R4Q — PROGRESSO DA EXECUÇÃO EM LOTES */}
+            {(etapa === 'executando' || etapa === 'feito' || progresso) && (
+              <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-3">
+                <p className="text-xs font-bold text-teal-900 mb-1.5 flex items-center gap-1.5">
+                  <Loader2
+                    className={etapa === 'executando' ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
+                  />
+                  Execução em lotes de {TAMANHO_LOTE}:
+                </p>
+                {progresso ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className="rounded-lg bg-white border border-teal-200 p-2">
+                      <p className="text-lg font-bold text-teal-800">
+                        {progresso.lote}/{progresso.totalLotes}
+                      </p>
+                      <p className="text-[11px] text-slate-500">lote atual / total</p>
+                    </div>
+                    <div className="rounded-lg bg-white border border-teal-200 p-2">
+                      <p className="text-lg font-bold text-slate-800">{progresso.atualizados}</p>
+                      <p className="text-[11px] text-slate-500">atualizados no total</p>
+                    </div>
+                    <div className="rounded-lg bg-white border border-teal-200 p-2">
+                      <p className="text-lg font-bold text-slate-800">{progresso.criados}</p>
+                      <p className="text-[11px] text-slate-500">criados no total</p>
+                    </div>
+                    <div className="rounded-lg bg-white border border-teal-200 p-2">
+                      <p className="text-lg font-bold text-slate-800">
+                        {(progresso.tempoMs / 1000).toFixed(1)}s
+                      </p>
+                      <p className="text-[11px] text-slate-500">tempo do último lote</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-teal-800">
+                    Nenhum lote gravado ainda — o progresso aparece aqui lote a lote.
+                  </p>
+                )}
+                {loteFalhou && (
+                  <div className="mt-2 rounded-lg border border-red-200 bg-red-50/60 p-2">
+                    <p className="text-xs font-semibold text-red-800">
+                      Lote {loteFalhou.lote} falhou: {loteFalhou.erro}
+                    </p>
+                    <p className="text-[11px] text-red-700">
+                      Nada além deste lote foi gravado; o lote é idempotente (rodar duas vezes não
+                      duplica contato nem historico).
+                    </p>
+                    <Button
+                      onClick={() => executar(loteFalhou.lote)}
+                      className="mt-2 h-8 px-3 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                      Retomar do lote {loteFalhou.lote}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* CRIADOS — R4o: SEMPRE impresso, mesmo com zero ("0 a criar") */}
             <div>
@@ -493,7 +696,7 @@ export const CardCargaContacts: React.FC = () => {
             {(relatorio.colisoes?.length ?? 0) > 0 && (
               <div>
                 <p className="text-xs font-bold text-red-800 mb-1 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
+                  <AlertTriangle className="w-4 h-4 text-red-500" />
                   COLISÕES — duas linhas no mesmo contato do banco, BLOQUEANTE (
                   {relatorio.colisoes!.length}):
                 </p>
@@ -552,7 +755,7 @@ export const CardCargaContacts: React.FC = () => {
             {relatorio.divergencias.length > 0 && (
               <div>
                 <p className="text-xs font-bold text-red-800 mb-1 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
+                  <AlertTriangle className="w-4 h-4 text-red-500" />
                   Divergências de domínio — valor de origem fora da lista vigente, NÃO acomodado (
                   {relatorio.divergencias.length}):
                 </p>
@@ -582,10 +785,11 @@ export const CardCargaContacts: React.FC = () => {
             )}
 
             {/* AÇÃO FINAL — só executar com o resumo na tela; R4o: trava quando
-                um caso da escola caiu na criação ou em bloqueio */}
+                um caso da escola caiu na criação ou em bloqueio; R4Q: trava
+                também se a versão do hook em execução não for a correta */}
             {etapa === 'pronto' && (
               <div className="pt-1">
-                {relatorio.casos_escola_trava && (
+                {execucaoTravada && (
                   <p className="mb-2 rounded-lg border border-red-200 bg-red-50/60 px-3 py-2 text-xs font-semibold text-red-800">
                     Execução BLOQUEADA — caso da escola caiu na criação ou em bloqueio:
                     <br />
@@ -596,19 +800,27 @@ export const CardCargaContacts: React.FC = () => {
                     ))}
                   </p>
                 )}
+                {!versaoOk && (
+                  <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs font-semibold text-amber-800">
+                    Versão do hook em execução ({estado?.versao_hook || 'desconhecida'}) não é a
+                    esperada ({VERSAO_ESPERADA}) — o botão fica travado até o hook novo estar no ar.
+                  </p>
+                )}
                 <Button
-                  onClick={executar}
-                  disabled={relatorio.casos_escola_trava === true}
-                  aria-disabled={relatorio.casos_escola_trava === true}
+                  onClick={() => executar(1)}
+                  disabled={!podeConfirmar}
+                  aria-disabled={!podeConfirmar}
                   className="h-9 px-4 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <CheckCircle className="w-4 h-4 mr-2" />
                   Confirmar e executar a carga
                 </Button>
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  {relatorio.casos_escola_trava
+                  {execucaoTravada
                     ? 'Botão travado — o servidor também recusa (409). NADA será gravado neste estado.'
-                    : 'A execução grava as alterações com historico campo a campo. Nada é excluído ou arquivado.'}
+                    : !versaoOk
+                      ? 'Botão travado pela versão do hook — publique o hook novo antes de executar.'
+                      : 'A execução vai em lotes de 40 linhas, com historico campo a campo. Nada é excluído ou arquivado; um lote que falhe pode ser retomado sozinho.'}
                 </p>
               </div>
             )}

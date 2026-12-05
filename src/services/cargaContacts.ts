@@ -167,6 +167,8 @@ export interface RelatorioCarga {
   casos_escola_trava?: boolean
   casos_escola_trava_motivos?: string[]
   vazios_pos_limpeza?: number
+  /** R4Q: tempo de gravação do lote em ms (resposta do modo executar). */
+  tempo_lote_ms?: number
   aviso?: string
   bloqueante?: boolean
   sem_par_nomes: string[]
@@ -192,6 +194,26 @@ export async function lerXlsxContacts(file: File): Promise<LinhaContacts[]> {
   return linhas
 }
 
+/** R4Q — estado do hook, lido em tempo de execução (painel do card). */
+export interface EstadoR4 {
+  success: boolean
+  versao_hook: string
+  build_hash: string
+  total_contatos: number
+  criados_hoje: number
+  criados_importacao_hoje: number
+  historico_hoje: number
+  historico_importacao_hoje: number
+  data_servidor: string
+  prova_phones?: {
+    id: string
+    nome: string
+    bruto: string
+    digitos: string
+  } | null
+  erro?: string
+}
+
 const corpo = (linhas: LinhaContacts[], modo: 'analisar' | 'executar') => ({
   linhas,
   modo,
@@ -211,6 +233,25 @@ export const cargaContactsService = {
     pb.send('/backend/v1/r4/contacts/reconciliar', {
       method: 'POST',
       body: corpo(linhas, 'executar'),
+    }),
+
+  /** R4Q — estado do hook (versão em execução, totais, historico de hoje). */
+  estado: (): Promise<EstadoR4> => pb.send('/backend/v1/r4/contacts/estado', { method: 'POST' }),
+
+  /**
+   * R4Q — executa UM lote da carga. Cada requisição grava a janela
+   * [lote] do arquivo (tamanhoLote linhas); o card chama lote por lote,
+   * mostra o progresso e retoma do lote que falhou. Idempotente: rodar o
+   * mesmo lote duas vezes não duplica contato nem registro de historico.
+   */
+  executarLote: (
+    linhas: LinhaContacts[],
+    lote: number,
+    tamanhoLote: number,
+  ): Promise<RelatorioCarga> =>
+    pb.send('/backend/v1/r4/contacts/reconciliar', {
+      method: 'POST',
+      body: { ...corpo(linhas, 'executar'), lote, tamanho_lote: tamanhoLote },
     }),
 }
 
