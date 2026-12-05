@@ -112,12 +112,17 @@ export const CardSaudePublicacao: React.FC = () => {
         modo: 'analisar',
       }),
     )
-    // 4-7. Coleções críticas — leitura de 1 registro por coleção.
+    // 4-7. Coleções críticas — leitura de 1 registro por coleção, com a MESMA
+    //      consulta de listagem do painel Estado (sort=-created). Foi essa
+    //      ordenação que devolveu 400 quando o campo "created" da coleção
+    //      historico não existia (corrigido pela migration 0160) — uma
+    //      listagem vazia mas com sort inválido quebra igual, então o teste
+    //      precisa ordenar para reproduzir o caso. Somente leitura.
     for (const colecao of ['historico', 'contacts', 'students', 'enrollments']) {
       const r = await pedir(
         `Coleção ${colecao}`,
         'GET',
-        `/api/collections/${colecao}/records?perPage=1`,
+        `/api/collections/${colecao}/records?perPage=1&sort=-created`,
       )
       finais.push(r)
     }
