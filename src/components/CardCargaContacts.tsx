@@ -196,6 +196,24 @@ export const CardCargaContacts: React.FC = () => {
                 </p>
               )}
 
+              {/* R4o — CONTAGENS SEPARADAS POR CRITÉRIO DE CASAMENTO */}
+              {relatorio.pares_por_criterio && (
+                <p className="mt-2 text-[11px] text-slate-600">
+                  <span className="font-semibold">Casamentos por critério:</span> CPF{' '}
+                  {relatorio.pares_por_criterio.cpf} · telefone{' '}
+                  <span className="font-semibold text-teal-700">
+                    {relatorio.pares_por_criterio.telefone}
+                  </span>{' '}
+                  · nome {relatorio.pares_por_criterio.nome}
+                  <span className="text-slate-400">
+                    {' '}
+                    — com a leitura de phones corrigida (R4o), linhas antes "sem par" passam a casar
+                    por telefone; a divisão atualizados/sem par pode mudar, mas a lista de criação
+                    deve continuar sendo exatamente os 5 nomes esperados.
+                  </span>
+                </p>
+              )}
+
               {/* CONFERÊNCIA DA ESCOLA (R4h) — números de controle pedidos */}
               {relatorio.resumo &&
                 ((relatorio.resumo.conferencia_previsao as string[] | undefined)?.length ?? 0) ===
@@ -263,12 +281,19 @@ export const CardCargaContacts: React.FC = () => {
                 )}
             </div>
 
-            {/* CRIADOS */}
-            {relatorio.criados_lista.length > 0 && (
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-1">
-                  Serão criados ({relatorio.criados_lista.length}):
-                </p>
+            {/* CRIADOS — R4o: SEMPRE impresso, mesmo com zero ("0 a criar") */}
+            <div>
+              <p className="text-xs font-bold text-slate-700 mb-1">
+                Lista de criação ({relatorio.criados_lista.length} a criar):
+              </p>
+              {relatorio.criados_lista.length === 0 ? (
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-1.5">
+                  <p className="text-xs text-slate-600">
+                    0 a criar — nenhuma linha caiu na criação; todo contato do arquivo casou com um
+                    contato do banco.
+                  </p>
+                </div>
+              ) : (
                 <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200/80 divide-y divide-slate-100">
                   {relatorio.criados_lista.map((c, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-slate-700">
@@ -276,11 +301,12 @@ export const CardCargaContacts: React.FC = () => {
                         {c.id_provisorio || (c as { linha?: string }).linha || '—'}
                       </span>
                       {c.nome || (c as { nome_arquivo?: string }).nome_arquivo || '(sem nome)'}
+                      {c.motivos ? <span className="text-amber-700"> — {c.motivos}</span> : null}
                     </p>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* PARES QUE PASSAM A CASAR COM A REGRA NOVA (R4d) */}
             {(relatorio.regra_nova?.length ?? 0) > 0 && (
@@ -369,36 +395,56 @@ export const CardCargaContacts: React.FC = () => {
               </div>
             )}
 
-            {/* CASOS CONFIRMADOS PELA ESCOLA (CON100 / CON231) */}
+            {/* CASOS CONFIRMADOS PELA ESCOLA (CON100 / CON231 / CON256) */}
             {(relatorio.casos_escola?.length ?? 0) > 0 && (
               <div>
                 <p className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
-                  Casos confirmados pela escola (CON100 · CON231):
+                  Casos confirmados pela escola (CON100 · CON231 · CON256):
                 </p>
                 <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
                   {relatorio.casos_escola!.map((c, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-slate-800">
                       <span className="font-mono text-slate-400 mr-2">{c.id_provisorio}</span>
-                      <span className="font-semibold">{c.nome}</span> → {c.rotulo_banco}
-                      <span className="font-mono text-slate-500"> ({c.contato_banco})</span> —{' '}
+                      <span className="font-semibold">{c.nome || '(sem nome)'}</span>
+                      {c.rotulo_banco ? (
+                        <>
+                          {' '}
+                          → {c.rotulo_banco}
+                          <span className="font-mono text-slate-500"> ({c.contato_banco})</span>
+                        </>
+                      ) : null}{' '}
+                      —{' '}
                       <span
                         className={
                           c.status === 'bloqueado'
                             ? 'font-semibold text-red-700'
-                            : 'font-semibold text-teal-700'
+                            : c.status === 'a_criar'
+                              ? 'font-semibold text-red-700'
+                              : 'font-semibold text-teal-700'
                         }
                       >
                         {c.status === 'a_atualizar'
                           ? 'a atualizar (nunca criar)'
                           : c.status === 'atualizado'
                             ? 'atualizado'
-                            : 'BLOQUEADO'}
+                            : c.status === 'a_criar'
+                              ? 'caiu na criação — não executar'
+                              : 'BLOQUEADO'}
                       </span>
                       {c.detalhe ? <span className="text-slate-600"> — {c.detalhe}</span> : null}
                     </p>
                   ))}
                 </div>
+                {(relatorio.casos_escola ?? []).some(
+                  (c) => c.status === 'a_criar' || c.status === 'bloqueado',
+                ) && (
+                  <p className="mt-1.5 text-xs font-semibold text-red-700 flex items-center gap-1.5">
+                    <Ban className="w-3.5 h-3.5 text-red-500" />
+                    Execução BLOQUEADA — um caso da escola caiu na criação ou em bloqueio (nunca é
+                    para criar CON100/CON231/CON256). Corrija antes de executar.
+                  </p>
+                )}
               </div>
             )}
 
@@ -463,12 +509,12 @@ export const CardCargaContacts: React.FC = () => {
               </div>
             )}
 
-            {/* CONFERÊNCIA COM A PREVISÃO DA ESCOLA (R4e) */}
+            {/* CONFERÊNCIA COM A PREVISÃO DA ESCOLA (R4e/R4o) */}
             {relatorio.resumo?.conferencia_previsao &&
               (relatorio.resumo.conferencia_previsao as string[]).length > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
                   <p className="text-xs font-bold text-amber-900 mb-1 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                    <AlertTriangle className="w-4 h-4 text-amber-500" />
                     Fora da previsão da escola (406 no banco · 316 linhas · 189 com CPF · 0
                     bloqueios de telefone repetido · 5 a criar):
                   </p>
@@ -535,19 +581,34 @@ export const CardCargaContacts: React.FC = () => {
               </div>
             )}
 
-            {/* AÇÃO FINAL — só executar com o resumo na tela */}
+            {/* AÇÃO FINAL — só executar com o resumo na tela; R4o: trava quando
+                um caso da escola caiu na criação ou em bloqueio */}
             {etapa === 'pronto' && (
               <div className="pt-1">
+                {relatorio.casos_escola_trava && (
+                  <p className="mb-2 rounded-lg border border-red-200 bg-red-50/60 px-3 py-2 text-xs font-semibold text-red-800">
+                    Execução BLOQUEADA — caso da escola caiu na criação ou em bloqueio:
+                    <br />
+                    {(relatorio.casos_escola_trava_motivos || []).map((m, i) => (
+                      <span key={i} className="block font-normal">
+                        {m}
+                      </span>
+                    ))}
+                  </p>
+                )}
                 <Button
                   onClick={executar}
-                  className="h-9 px-4 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-lg"
+                  disabled={relatorio.casos_escola_trava === true}
+                  aria-disabled={relatorio.casos_escola_trava === true}
+                  className="h-9 px-4 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <CheckCircle className="w-4 h-4 mr-2" />
                   Confirmar e executar a carga
                 </Button>
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  A execução grava as alterações com historico campo a campo. Nada é excluído ou
-                  arquivado.
+                  {relatorio.casos_escola_trava
+                    ? 'Botão travado — o servidor também recusa (409). NADA será gravado neste estado.'
+                    : 'A execução grava as alterações com historico campo a campo. Nada é excluído ou arquivado.'}
                 </p>
               </div>
             )}

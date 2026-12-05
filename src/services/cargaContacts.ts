@@ -114,9 +114,17 @@ export interface CasoEscola {
   nome: string
   contato_banco: string
   rotulo_banco: string
-  status: 'a_atualizar' | 'atualizado' | 'bloqueado'
+  /** R4o: 'a_criar' = caiu na criação — NÃO EXECUTAR (trava automática). */
+  status: 'a_atualizar' | 'atualizado' | 'bloqueado' | 'a_criar'
   criterio?: string
   detalhe?: string
+}
+
+/** R4o: contagem separada de casamentos por critério (CPF / telefone / nome). */
+export interface ParesPorCriterio {
+  cpf: number
+  telefone: number
+  nome: number
 }
 
 export interface RelatorioCarga {
@@ -128,8 +136,15 @@ export interface RelatorioCarga {
   criados: number
   sem_par: number
   divergencias: Divergencia[]
-  /** R4h: o hook manda { linha, nome_arquivo, telefone_arquivo } para criações. */
-  criados_lista: { id_provisorio?: string; linha?: string; nome?: string; nome_arquivo?: string }[]
+  /** R4o: criações, com linha (CON), nome e motivo do casamento falhar. */
+  criados_lista: {
+    id_provisorio?: string
+    linha?: string
+    nome?: string
+    nome_arquivo?: string
+    telefone_arquivo?: string
+    motivos?: string
+  }[]
   sem_par_lista: {
     id: string
     nome: string
@@ -145,6 +160,12 @@ export interface RelatorioCarga {
   resumo?: Record<string, unknown>
   pares_repetidos?: ParRepetido[]
   formatos_telefone_banco?: FormatosTelefoneBanco
+  pares_por_criterio?: ParesPorCriterio
+  /** R4o: leitura de phones que falhou no parse (nunca vira chave ASCII). */
+  phones_parse_falhas?: number | string[]
+  /** R4o: casos CON100/CON231/CON256 em criação/bloqueio — execução travada. */
+  casos_escola_trava?: boolean
+  casos_escola_trava_motivos?: string[]
   vazios_pos_limpeza?: number
   aviso?: string
   bloqueante?: boolean

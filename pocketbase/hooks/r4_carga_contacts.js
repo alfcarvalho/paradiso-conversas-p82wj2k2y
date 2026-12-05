@@ -61,30 +61,105 @@ routerAdd(
 
     // ======================================================================
     // FUNÇÃO ÚNICA DE TELEFONE — aplicada simetricamente ao banco e ao
-    // arquivo. (a) array → string; (b) só dígitos; (c) tira DDI 55;
-    // (d) tira o nono dígito; (e) chave = últimos 8 dígitos.
+    // arquivo. (0) JSON cru → parse; (a) array → elementos de verdade;
+    // (b) só dígitos; (c) tira DDI 55; (d) tira o nono dígito; (e) chave =
+    // últimos 8 dígitos.
+    //
+    // R4o — CAUSA RAIZ PROVADA NA R4N: rec.get('phones') devolve os BYTES
+    // CRUS do campo json (ou a string serializada), não o array de strings.
+    // O código antigo fazia String(byte) = código ASCII ("91 34 54 49 57…"),
+    // o teste de separador via o espaço e marcava TUDO como "formatado"
+    // (406 formatado · 0 só dígitos) e a chave saía lixo tipo "57493493" —
+    // a comparação por telefone NUNCA funcionou (os ~309 casamentos até hoje
+    // vieram de CPF ou nome). Tratamento dos TRÊS formatos que a Goja pode
+    // devolver:
+    //   1. array real        → cada elemento é um valor de verdade;
+    //   2. bytes/serializada → JSON.parse ANTES de qualquer coisa;
+    //   3. string simples    → direto (é o caso do arquivo).
+    // Parse falhou → valor usado como string e caso REGISTRADO em
+    // parseFalhas — nunca produzir chave a partir de códigos ASCII.
     // ======================================================================
-    const normalizarTelefone = (valor) => {
-      let bruto = ''
-      if (valor === null || valor === undefined) {
-        bruto = ''
-      } else if (Array.isArray(valor)) {
-        // (a) array de strings → juntar os elementos
-        const partes = []
-        for (let i = 0; i < valor.length; i++) {
-          if (valor[i] !== null && valor[i] !== undefined) partes.push(String(valor[i]))
-        }
-        bruto = partes.join(' ')
-      } else if (typeof valor === 'object') {
+    const parseFalhas = []
+    const lerPhonesJson = (valor) => {
+      if (valor === null || valor === undefined) return []
+      // 1. array real (ou objeto json já interpretado pela Goja)
+      if (Array.isArray(valor)) return valor
+      if (typeof valor === 'object') {
         const partes = []
         for (const k in valor) {
-          if (Object.prototype.hasOwnProperty.call(valor, k)) partes.push(String(valor[k]))
+          if (Object.prototype.hasOwnProperty.call(valor, k)) partes.push(valor[k])
         }
-        bruto = partes.join(' ')
-      } else {
-        bruto = String(valor)
+        return partes
       }
-      const antes = bruto.trim()
+      // 2. bytes (array-like de inteiros) ou 3. string
+      let texto = ''
+      if (typeof valor === 'string') {
+        texto = valor
+      } else if (typeof valor === 'number' || typeof valor === 'boolean') {
+        return [String(valor)]
+      } else {
+        const codigos = []
+        let okBytes = false
+        try {
+          const len = valor.length
+          if (typeof len === 'number' && len > 0) {
+            okBytes = true
+            for (let i = 0; i < len; i++) {
+              const b = valor[i]
+              if (typeof b !== 'number' || b < 0 || b > 255) {
+                okBytes = false
+                break
+              }
+              codigos.push(b)
+            }
+          }
+        } catch (_) {
+          okBytes = false
+        }
+        if (okBytes && codigos.length > 0) {
+          let s = ''
+          for (let i = 0; i < codigos.length; i++) s += String.fromCharCode(codigos[i])
+          texto = s
+        } else {
+          texto = String(valor)
+        }
+      }
+      const aparado = String(texto).trim()
+      const primeiro = aparado.charAt(0)
+      const ultimo = aparado.charAt(aparado.length - 1)
+      const pareceJson =
+        (primeiro === '[' && ultimo === ']') || (primeiro === '"' && ultimo === '"')
+      if (pareceJson) {
+        try {
+          const parsed = JSON.parse(aparado)
+          if (Array.isArray(parsed)) return parsed
+          if (parsed !== null && typeof parsed === 'object') {
+            const partes = []
+            for (const k in parsed) {
+              if (Object.prototype.hasOwnProperty.call(parsed, k)) partes.push(parsed[k])
+            }
+            return partes
+          }
+          return [String(parsed)]
+        } catch (_) {
+          // (e) parse falhou: valor como string e caso registrado — NUNCA
+          // produzir chave a partir de códigos ASCII.
+          parseFalhas.push(
+            'phones não é JSON válido: "' + aparado.substring(0, 80) + '" — usado como texto puro',
+          )
+        }
+      }
+      return [aparado]
+    }
+
+    const normalizarTelefone = (valor) => {
+      const elementosBrutos = lerPhonesJson(valor)
+      const partes = []
+      for (let i = 0; i < elementosBrutos.length; i++) {
+        const v = elementosBrutos[i]
+        if (v !== null && v !== undefined) partes.push(String(v))
+      }
+      const antes = partes.join(' ').trim()
       // (b) só dígitos
       let digitos = antes.replace(/[^0-9]/g, '')
       // (c) DDI 55 no começo (DDD2+fone8/9 → mínimo 12 dígitos)
@@ -97,13 +172,22 @@ routerAdd(
       }
       // (e) chave = últimos 8 dígitos (número assinante)
       const chave = digitos.length >= 8 ? digitos.substring(digitos.length - 8) : digitos
-      // classe de formato do valor ORIGINAL (para a telemetria da análise)
+      // classe de formato do valor ORIGINAL (para a telemetria da análise) —
+      // R4o: por ELEMENTO do array, não sobre a junção (o espaço entre dois
+      // números do array não é "formatado").
       let formato = 'vazio'
       if (antes !== '') {
-        const temDigito = /[0-9]/.test(antes)
-        const temSeparador = /[()\-.\s+]/.test(antes)
-        if (!temDigito) formato = 'vazio'
-        else if (temSeparador) formato = 'formatado'
+        const elementos = partes.length > 0 ? partes : [antes]
+        let algumDigito = false
+        let algumSeparador = false
+        for (let i = 0; i < elementos.length; i++) {
+          const el = String(elementos[i] || '').trim()
+          if (!el) continue
+          if (/[0-9]/.test(el)) algumDigito = true
+          if (/[()\-.\s+]/.test(el)) algumSeparador = true
+        }
+        if (!algumDigito) formato = 'vazio'
+        else if (algumSeparador) formato = 'formatado'
         else formato = 'so_digitos'
       }
       return { digitos: digitos, chave: chave, formato: formato, bruto: antes }
@@ -140,6 +224,14 @@ routerAdd(
     // número tem mais de 11 dígitos e começa com 55. DIFERENTE da chave de
     // casamento (últimos 8 dígitos): o que vai para o banco é o telefone
     // completo, legível, sem inventar dígito.
+    // R4o — CAMINHO DE ESCRITA LIMPO, conferido linha a linha: digitosGravacao
+    // é chamada SOMENTE com o valor da linha do ARQUIVO (telefoneDaLinha →
+    // string simples da célula, ex. "(61) 99918-6091"), na criação
+    // (linha 651) e na atualização (linha 713). NUNCA é chamada com
+    // rec.get('phones') do banco — a leitura do banco na escrita serve só
+    // para o historico (valor_anterior). Por isso a escrita NUNCA gravou
+    // lixo ASCII: o bug dos bytes existia só na leitura (casamento e
+    // telemetria), corrigida acima.
     const digitosGravacao = (valor) => {
       let d = ''
       if (Array.isArray(valor)) {
@@ -367,7 +459,18 @@ routerAdd(
         })
         continue
       }
-      criacoes.push({ linha: lk, nome_arquivo: nomeDaLinha(l), telefone_arquivo: nf.digitos })
+      // R4o — motivo nominal da criação (por qual critério falhou o casamento)
+      const motivosCriacao = []
+      if (!cpfF) motivosCriacao.push('sem CPF')
+      if (!nf.chave) motivosCriacao.push('sem telefone')
+      if (!nomeF) motivosCriacao.push('sem nome')
+      if (!motivosCriacao.length) motivosCriacao.push('não casou por CPF, telefone nem nome')
+      criacoes.push({
+        linha: lk,
+        nome_arquivo: nomeDaLinha(l),
+        telefone_arquivo: nf.digitos,
+        motivos: motivosCriacao.join(', '),
+      })
     }
 
     // ------------------------- sem par no banco (nominal) ----------------
@@ -428,6 +531,61 @@ routerAdd(
           criterio: '',
           detalhe: bloqueio.detalhe,
         })
+        continue
+      }
+      // R4o — TERCEIRO RAMO: criação. Antes o caso que caía na criação sumia
+      // do bloco em silêncio (não havia ramo para criacoes); agora aparece
+      // com o motivo (sem CPF / sem telefone / sem nome) e TRAVA a execução
+      // automaticamente — regra da escola: CON100/CON231 nunca são criação.
+      let criacao = null
+      for (let c = 0; c < criacoes.length; c++) {
+        if (String(criacoes[c].linha).toUpperCase() === cod) {
+          criacao = criacoes[c]
+          break
+        }
+      }
+      if (criacao) {
+        casosEscola.push({
+          id_provisorio: cod,
+          nome: criacao.nome_arquivo,
+          contato_banco: '',
+          rotulo_banco: '',
+          status: 'a_criar',
+          criterio: '',
+          detalhe:
+            'caiu na criação — NÃO EXECUTAR (motivo: ' +
+            (criacao.motivos || 'não casou por CPF, telefone nem nome') +
+            ')',
+        })
+        continue
+      }
+      // R4o — código não encontrado em NENHUM grupo (pares/bloqueios/criações):
+      // divergência de arquivo (o código mudou no v9?) — nunca silêncio;
+      // trata como criação indevida e trava a execução por segurança.
+      casosEscola.push({
+        id_provisorio: cod,
+        nome: '',
+        contato_banco: '',
+        rotulo_banco: '',
+        status: 'a_criar',
+        criterio: '',
+        detalhe:
+          'código não encontrado em pares, bloqueios nem criações — verificar o arquivo; execução travada por segurança.',
+      })
+    }
+
+    // R4o — TRAVA AUTOMÁTICA de execução (mesma trava da divergência de
+    // números): caso da escola com status 'a_criar' ou 'bloqueado' impede a
+    // escrita inteira. Motivo nominal de cada caso que trava.
+    let casosEscolaBloqueiam = false
+    const motivosTrava = []
+    for (let c = 0; c < casosEscola.length; c++) {
+      const caso = casosEscola[c]
+      if (caso.status === 'a_criar' || caso.status === 'bloqueado') {
+        casosEscolaBloqueiam = true
+        motivosTrava.push(
+          caso.id_provisorio + ' (' + (caso.nome || 'sem nome') + '): ' + caso.detalhe,
+        )
       }
     }
 
@@ -525,6 +683,9 @@ routerAdd(
     resumo.conferencia_previsao = conferenciaPrevisao
     resumo.previsao_escola = previsao
     resumo.criacao_esperada_nomes = nomesCriacaoEsperados
+    resumo.phones_parse_falhas = parseFalhas.length
+    resumo.casos_escola_trava = casosEscolaBloqueiam
+    resumo.casos_escola_trava_motivos = motivosTrava
 
     if (modo === 'analisar') {
       return e.json(200, {
@@ -559,6 +720,9 @@ routerAdd(
         pares_repetidos: paresRepetidos,
         formatos_telefone_banco: formatosBanco,
         vazios_pos_limpeza: vaziosPosLimpeza,
+        phones_parse_falhas: parseFalhas,
+        casos_escola_trava: casosEscolaBloqueiam,
+        casos_escola_trava_motivos: motivosTrava,
         sem_par_nomes: [],
         erros: [],
         aviso: 'Modo analisar — NADA foi gravado no banco.',
@@ -572,7 +736,24 @@ routerAdd(
     // sexo, nivel_cadastro, notes. telefone_2 NUNCA é escrito (vazio no
     // arquivo, não existe na origem). Linhas bloqueadas NÃO gravam. Nunca
     // mescla nem exclui contato.
+    // R4o — TRAVA AUTOMÁTICA: caso da escola caindo na criação (a_criar) ou
+    // em bloqueio impede a escrita inteira — a escola definiu CON100/CON231
+    // como "atualizar por telefone, nunca criar". Igual à divergência de
+    // números: se entrar aqui, NADA é gravado e o relatório explica.
     // ======================================================================
+    if (casosEscolaBloqueiam) {
+      return e.json(409, {
+        success: false,
+        modo: modo,
+        bloqueante: true,
+        casos_escola_bloqueiam_execucao: true,
+        casos_escola_trava: motivosTrava,
+        casos_escola: casosEscola,
+        erros: ['Execução bloqueada: caso da escola caiu na criação ou em bloqueio.'],
+        aviso:
+          'Execução NÃO realizada — NADA foi gravado. Resolva os casos marcados antes de executar.',
+      })
+    }
     let atualizados = 0
     const erros = []
     const camposLinha = (l) => ({
@@ -616,7 +797,7 @@ routerAdd(
     let criados = 0
     for (let c = 0; c < criacoes.length; c++) {
       const cr = criacoes[c]
-      const linhaOriginal = null
+      let linhaOriginal = null
       for (let i = 0; i < linhasEntrada.length; i++) {
         if (codigoDaLinha(linhasEntrada[i], i) === cr.linha) {
           linhaOriginal = linhasEntrada[i]
@@ -687,38 +868,26 @@ routerAdd(
             $app.save(h)
           }
         }
-        // R4h — TELEFONE na escrita: contacts.phones é json ARRAY de strings.
-        // Grava telefone_1 como dígitos completos (com DDD e nono dígito, sem
-        // DDI 55). Se o contato já tinha o mesmo número (últimos 8 dígitos),
-        // substitui o valor; número diferente é ADICIONADO (contato 1 pessoa,
-        // 1+ telefones). Arquivo sem telefone NÃO toca em phones. historico
-        // campo a campo com o array em JSON.
+        // R4h/R4o — TELEFONE na escrita: contacts.phones é json ARRAY de
+        // strings. O valor GRAVADO vem SEMPRE do ARQUIVO (digitosGravacao ←
+        // telefoneDaLinha(l), célula simples tipo "(61) 99918-6091") — o
+        // caminho de escrita NÃO usa a leitura do banco para decidir o valor.
+        // R4o (decisão da escola): a gravação SUBSTITUI O ARRAY INTEIRO pelo
+        // número completo do arquivo — os contatos com 2 telefones ficam com
+        // 1. A leitura do banco (lerPhonesJson) serve SÓ para o historico
+        // (valor_anterior) — e, se vier bytes/string crua, o parse evita lixo
+        // ASCII no historico. Arquivo sem telefone NÃO toca em phones.
         const foneNovo = digitosGravacao(telefoneDaLinha(l))
         if (foneNovo) {
-          let atual = []
+          let phonesBruto = null
           try {
-            const pa = rec.get('phones')
-            if (Array.isArray(pa)) atual = pa
+            phonesBruto = rec.get('phones')
           } catch (_) {}
-          const ult8 = (s) => {
-            const d = String(s || '').replace(/[^0-9]/g, '')
-            return d.length >= 8 ? d.substring(d.length - 8) : d
-          }
-          const novoArr = []
-          let substituiu = false
-          for (let a = 0; a < atual.length; a++) {
-            if (ult8(atual[a]) === ult8(foneNovo)) {
-              novoArr.push(foneNovo)
-              substituiu = true
-            } else {
-              novoArr.push(atual[a])
-            }
-          }
-          if (!substituiu) novoArr.push(foneNovo)
+          const atual = lerPhonesJson(phonesBruto)
           const antesJson = JSON.stringify(atual)
-          const novoJson = JSON.stringify(novoArr)
+          const novoJson = JSON.stringify([foneNovo])
           if (antesJson !== novoJson) {
-            rec.set('phones', novoArr)
+            rec.set('phones', [foneNovo])
             const h = new Record('historico')
             h.set('colecao', 'contacts')
             h.set('registro_id', rec.id)
