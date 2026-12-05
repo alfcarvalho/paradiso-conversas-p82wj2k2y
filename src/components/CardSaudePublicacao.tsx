@@ -61,6 +61,12 @@ const pedir = async (
         detalhe = ''
       }
     }
+    // R4R — 403 numa COLEÇÃO do fumaça é regra de acesso (null = só
+    // superuser no PocketBase), distinto de 400 (schema) e de rota ausente.
+    // Só muda o TEXTO: qualquer status ≠ 200 segue marcando falha.
+    if (resp.status === 403 && rota.startsWith('/api/collections/')) {
+      detalhe = 'bloqueado por regra de acesso (403)'
+    }
     return { nome, metodo, rota, status: resp.status, ok: resp.ok, detalhe, ms }
   } catch (err: any) {
     const ms = Math.round(performance.now() - t0)
@@ -118,6 +124,9 @@ export const CardSaudePublicacao: React.FC = () => {
     //      historico não existia (corrigido pela migration 0160) — uma
     //      listagem vazia mas com sort inválido quebra igual, então o teste
     //      precisa ordenar para reproduzir o caso. Somente leitura.
+    //      (R4R) 403 numa coleção aparece como "bloqueado por regra de acesso
+    //      (403)" — a migration 0161 liberou a leitura do historico para
+    //      autenticados; 400 continua indicando problema de schema/campo.
     for (const colecao of ['historico', 'contacts', 'students', 'enrollments']) {
       const r = await pedir(
         `Coleção ${colecao}`,

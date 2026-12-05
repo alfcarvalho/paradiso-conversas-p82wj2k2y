@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:42:19.638Z",
+  "generatedAt": "2026-12-05T19:21:31.054Z",
   "collections": [
     {
       "name": "users",
@@ -5022,8 +5022,8 @@
       "name": "historico",
       "type": "base",
       "apiRules": {
-        "list": null,
-        "view": null,
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
         "create": null,
         "update": null,
         "delete": null
