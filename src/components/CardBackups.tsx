@@ -22,6 +22,7 @@ import {
   CheckCircle,
   Loader2,
   ShieldCheck,
+  DatabaseBackup,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -57,6 +58,10 @@ export const CardBackups: React.FC = () => {
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
   const [baixando, setBaixando] = useState('')
+  // R5A — botão de criar backup restaurado: some NUNCA mais. Erro de rede/404
+  // vira mensagem visível, não desaparecimento silencioso do controle.
+  const [criando, setCriando] = useState(false)
+  const [erroCriacao, setErroCriacao] = useState('')
   const [selecao, setSelecao] = useState<Set<string>>(new Set())
   const [alvo, setAlvo] = useState<AlvoExclusao | null>(null)
   const [confirmacao, setConfirmacao] = useState('')
@@ -130,6 +135,33 @@ export const CardBackups: React.FC = () => {
     }
   }
 
+  // R5A — criar backup: botão sempre visível; falha vira mensagem clara
+  // (nunca some por erro de rede/404). Não grava em dados: só o zip de backup.
+  const criarBackup = async () => {
+    setCriando(true)
+    setErroCriacao('')
+    try {
+      const r = await backupService.gerar()
+      toast({
+        title: 'Backup criado',
+        description: `${r.arquivo} (${tamanhoLegivel(r.tamanho_bytes)}) — disponível na lista.`,
+      })
+      await carregar()
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        'A rota de criação de backup não respondeu. Tente novamente ou gere o backup pelo painel do servidor.'
+      setErroCriacao(msg)
+      toast({
+        variant: 'destructive',
+        title: 'Falha ao criar backup',
+        description: msg,
+      })
+    } finally {
+      setCriando(false)
+    }
+  }
+
   const confirmarExclusao = async () => {
     if (!alvo) return
     setExcluindo(true)
@@ -177,6 +209,19 @@ export const CardBackups: React.FC = () => {
             </p>
           </div>
           <Button
+            onClick={criarBackup}
+            disabled={criando}
+            aria-label="Criar backup do banco agora"
+            className="h-8 px-3 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-lg disabled:opacity-50 shrink-0"
+          >
+            {criando ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <DatabaseBackup className="w-3.5 h-3.5" />
+            )}
+            <span className="ml-1.5 hidden sm:inline">{criando ? 'Criando…' : 'Criar backup'}</span>
+          </Button>
+          <Button
             onClick={carregar}
             disabled={carregando}
             variant="outline"
@@ -187,6 +232,15 @@ export const CardBackups: React.FC = () => {
             <span className="ml-1.5 hidden sm:inline">Atualizar</span>
           </Button>
         </div>
+
+        {erroCriacao && (
+          <div
+            role="alert"
+            className="mt-2 rounded-xl border border-red-200 bg-red-50/60 p-3 text-xs font-semibold text-red-800"
+          >
+            {erroCriacao}
+          </div>
+        )}
 
         <div className="mt-3">
           {carregando && (

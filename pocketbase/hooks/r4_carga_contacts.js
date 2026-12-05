@@ -55,8 +55,8 @@ routerAdd(
   'GET',
   '/backend/v1/r4/contacts/estado',
   (e) => {
-    const VERSAO_HOOK = 'R4Q 0.0.620'
-    const BUILD_HASH = '0.0.620'
+    const VERSAO_HOOK = 'R5A 0.0.621'
+    const BUILD_HASH = '0.0.621'
     const info = e.requestInfo()
     const auth = info.auth
     if (!auth || !auth.id) {
@@ -266,8 +266,8 @@ routerAdd(
     }
 
     const corpo = info.body || {}
-    const VERSAO_HOOK = 'R4Q 0.0.620'
-    const BUILD_HASH = '0.0.620'
+    const VERSAO_HOOK = 'R5A 0.0.621'
+    const BUILD_HASH = '0.0.621'
     const modo = corpo.modo === 'executar' ? 'executar' : 'analisar'
     const linhasEntrada = Array.isArray(corpo.linhas) ? corpo.linhas : []
     const usuario = String(corpo.usuario || 'admin')

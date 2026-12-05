@@ -73,6 +73,7 @@ import {
 } from '@/components/ui/dialog'
 import { CardBackups } from '@/components/CardBackups'
 import { CardCargaContacts } from '@/components/CardCargaContacts'
+import { CardSaudePublicacao } from '@/components/CardSaudePublicacao'
 import { useToast } from '@/hooks/use-toast'
 import type { SchoolGrade, SchoolClass, SchoolSegment, SchoolShift } from '@/types/crm'
 
@@ -709,6 +710,9 @@ export const Settings: React.FC = () => {
           {/* BACKUPS (r26 + R4) — download, exclusão com trava dos 5 mais
               recentes e seleção múltipla. Gerar ficou no fim do card. */}
           <CardBackups />
+
+          {/* R5A — saúde da publicação: teste de fumaça das rotas críticas */}
+          <CardSaudePublicacao />
         </div>
       )}
 

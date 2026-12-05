@@ -214,10 +214,16 @@ export interface EstadoR4 {
   erro?: string
 }
 
-const corpo = (linhas: LinhaContacts[], modo: 'analisar' | 'executar') => ({
+const corpo = (
+  linhas: LinhaContacts[],
+  modo: 'analisar' | 'executar',
+  lote?: number,
+  tamanhoLote?: number,
+) => ({
   linhas,
   modo,
   usuario: pb.authStore.record?.name || pb.authStore.record?.email || '',
+  ...(lote ? { lote, tamanho_lote: tamanhoLote } : {}),
 })
 
 export const cargaContactsService = {
@@ -235,8 +241,12 @@ export const cargaContactsService = {
       body: corpo(linhas, 'executar'),
     }),
 
-  /** R4Q — estado do hook (versão em execução, totais, historico de hoje). */
-  estado: (): Promise<EstadoR4> => pb.send('/backend/v1/r4/contacts/estado', { method: 'POST' }),
+  /**
+   * R4Q — estado do hook (versão em execução, totais, historico de hoje).
+   * R5A — método GET: o hook registra a rota como GET e o POST devolvia
+   * 404 "The requested resource wasn't found" (sintoma do print da escola).
+   */
+  estado: (): Promise<EstadoR4> => pb.send('/backend/v1/r4/contacts/estado', { method: 'GET' }),
 
   /**
    * R4Q — executa UM lote da carga. Cada requisição grava a janela

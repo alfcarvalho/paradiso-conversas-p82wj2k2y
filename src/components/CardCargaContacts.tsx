@@ -42,7 +42,7 @@ import {
   type EstadoR4,
 } from '@/services/cargaContacts'
 
-const VERSAO_ESPERADA = '0.0.620'
+const VERSAO_ESPERADA = 'R5A 0.0.621'
 const TAMANHO_LOTE = 40
 
 export const CardCargaContacts: React.FC = () => {
@@ -88,7 +88,6 @@ export const CardCargaContacts: React.FC = () => {
 
   // R4Q — trava de versão calculada no cliente: o hook devolve a versão em
   // execução lida em tempo de execução; o card compara com a esperada.
-  const VERSAO_ESPERADA = 'R4Q 0.0.620'
   const versaoOk = estado?.versao_hook === VERSAO_ESPERADA
 
   const escolherArquivo = async (f: File | null) => {
