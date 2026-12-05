@@ -55,8 +55,8 @@ routerAdd(
   'GET',
   '/backend/v1/r4/contacts/estado',
   (e) => {
-    const VERSAO_HOOK = 'R5A 0.0.621'
-    const BUILD_HASH = '0.0.621'
+    const VERSAO_HOOK = 'R5B 0.0.622'
+    const BUILD_HASH = '0.0.622'
     const info = e.requestInfo()
     const auth = info.auth
     if (!auth || !auth.id) {
@@ -266,8 +266,8 @@ routerAdd(
     }
 
     const corpo = info.body || {}
-    const VERSAO_HOOK = 'R5A 0.0.621'
-    const BUILD_HASH = '0.0.621'
+    const VERSAO_HOOK = 'R5B 0.0.622'
+    const BUILD_HASH = '0.0.622'
     const modo = corpo.modo === 'executar' ? 'executar' : 'analisar'
     const linhasEntrada = Array.isArray(corpo.linhas) ? corpo.linhas : []
     const usuario = String(corpo.usuario || 'admin')
@@ -276,11 +276,18 @@ routerAdd(
     // após ~56s). Cada requisição grava UM lote de linhas do arquivo;
     // o card chama lote por lote, mostra o progresso e retoma do lote
     // que falhou. Na análise os campos são ignorados.
+    // R5B — TAMANHO PADRÃO DO LOTE = 10 LINHAS: a métrica real de 05/12
+    // (19:26, lote 1 de 40) provou ~140ms POR OPERAÇÃO DE GRAVAÇÃO, não por
+    // contato — 9 campos/contato + historico campo a campo ≈ 10 gravações
+    // por contato ⇒ lote 40 ≈ 400 operações ≈ 56s (teto do gateway). Lote
+    // 10 ≈ ~56 operações ≈ 8s por requisição, longe do teto de 60s
+    // (316 linhas ⇒ ~32 lotes). O card envia tamanho_lote=10 explícito;
+    // o padrão abaixo só cobre payload sem o campo.
     let lote = parseInt(String(corpo.lote || ''), 10)
     if (!lote || lote < 1) lote = 1
     let tamanhoLote = parseInt(String(corpo.tamanho_lote || ''), 10)
-    if (!tamanhoLote || tamanhoLote < 1) tamanhoLote = 40
-    console.log('[R4Q] reconciliar modo=' + modo + ' lote=' + lote + ' tamanho_lote=' + tamanhoLote)
+    if (!tamanhoLote || tamanhoLote < 1 || tamanhoLote > 10) tamanhoLote = 10
+    console.log('[R5B] reconciliar modo=' + modo + ' lote=' + lote + ' tamanho_lote=' + tamanhoLote)
 
     // ======================================================================
     // FUNÇÃO ÚNICA DE TELEFONE — aplicada simetricamente ao banco e ao
@@ -989,22 +996,24 @@ routerAdd(
     const inicioLote = (lote - 1) * tamanhoLote
     const fimLote = Math.min(linhasEntrada.length, lote * tamanhoLote)
     const tempoLote0 = new Date().getTime()
+    // R5B — INÍCIO do lote com a janela de linhas (prova do dimensionamento:
+    // 10 linhas ≈ ~10 saves de contato + ~80 de historico ≈ 8s << 60s).
     console.log(
-      '[R4Q] executar: lote ' +
+      '[R5B] lote ' +
         lote +
         '/' +
         totalLotes +
-        ' — linhas ' +
+        ' INÍCIO — linhas ' +
         inicioLote +
         '..' +
         (fimLote - 1) +
         ' de ' +
-        linhasEntrada.length +
-        ' — INÍCIO',
+        linhasEntrada.length,
     )
     let atualizados = 0
     let atualizadosLote = 0
     let criadosLote = 0
+    let histLote = 0
     let errosLote = 0
     const erros = []
     const camposLinha = (l) => ({
@@ -1068,12 +1077,20 @@ routerAdd(
         (nomeCriacao && porNome[nomeCriacao] && porNome[nomeCriacao].length > 0) ||
         nomesCriadosNesteLote[nomeCriacao]
       ) {
-        console.log('[R4Q] criação pulada (já existe): ' + cr.linha + ' ' + nomeCriacao)
+        console.log('[R5B] linha ' + cr.linha + ' — criação pulada (idempotência: já existe)')
         continue
       }
       nomesCriadosNesteLote[nomeCriacao] = true
       try {
-        console.log('[R4Q] criando ' + cr.linha + ' (' + nomeCriacao + ')…')
+        console.log(
+          '[R5B] linha ' +
+            cr.linha +
+            ' índice ' +
+            cr.indice +
+            ' — CRIANDO contato (nome-chave sem LGPD: ' +
+            nomeCriacao +
+            ')',
+        )
         const rec = new Record('contacts')
         rec.set('team', teamId)
         try {
@@ -1097,11 +1114,11 @@ routerAdd(
         $app.save(rec)
         criados++
         criadosLote++
-        console.log('[R4Q] criado ' + cr.linha + ' (' + nomeCriacao + ')')
+        console.log('[R5B] linha ' + cr.linha + ' — contato CRIADO')
       } catch (errCri) {
         erros.push(cr.linha + ' (' + cr.nome_arquivo + '): ' + errCri.message)
         errosLote++
-        console.error('[R4Q] ERRO criação ' + cr.linha + ': ' + errCri.message)
+        console.error('[R5B] ERRO criação ' + cr.linha + ': ' + errCri.message)
       }
     }
 
@@ -1112,22 +1129,28 @@ routerAdd(
       if (!par) continue // bloqueada ou criação: não grava nesta passada
       // R4Q — lote: só as linhas da janela deste lote gravam
       if (i < inicioLote || i >= fimLote) continue
-      // R4Q — instrumentação: a última linha de log antes de uma falha
-      // nomeia o contato e a etapa em curso (os 500 de 05/12 não tinham stack).
+      // R5B — INSTRUMENTAÇÃO DA EXECUÇÃO: uma linha por evento, prefixo
+      // [R5B]. LGPD: SEM conteúdo de CPF/telefone — só o código da linha
+      // (CONnnn), o índice e o ID do contato. A última linha antes de uma
+      // falha nomeia o contato e a etapa em curso (os 500 de 05/12 não
+      // tinham stack). A rota de análise NÃO passa por aqui (só execução).
       console.log(
-        '[R4Q] linha ' +
-          lk +
-          ' (' +
-          i +
+        '[R5B] contato ' +
+          (i + 1) +
           '/' +
           linhasEntrada.length +
-          ') contato ' +
+          ' linha ' +
+          lk +
+          ' id ' +
           par.contato_id +
-          ' — gravando…',
+          ' casou_por=' +
+          par.casou_por +
+          ' — gravando 9 campos',
       )
       try {
         const rec = $app.findRecordById('contacts', par.contato_id)
         const dados = camposLinha(l)
+        let histLinha = 0
         for (const campo in dados) {
           const novo = dados[campo]
           const vigentes = valoresVigentes[campo]
@@ -1156,6 +1179,8 @@ routerAdd(
             h.set('origem', 'importacao')
             h.set('usuario', usuario)
             $app.save(h)
+            histLinha++
+            histLote++
           }
         }
         // R4h/R4o — TELEFONE na escrita: contacts.phones é json ARRAY de
@@ -1187,31 +1212,44 @@ routerAdd(
             h.set('origem', 'importacao')
             h.set('usuario', usuario)
             $app.save(h)
+            histLinha++
+            histLote++
           }
         }
         $app.save(rec)
         atualizados++
         atualizadosLote++
+        // R5B — após o save do contato: confirmado + quantos registros de
+        // historico este contato criou (LGPD: sem CPF/telefone no log).
+        console.log(
+          '[R5B] contato ' +
+            (i + 1) +
+            ' confirmado — historico criado: ' +
+            histLinha +
+            ' registro(s)',
+        )
       } catch (errEsc) {
         erros.push(lk + ' (' + par.nome_arquivo + '): ' + errEsc.message)
         errosLote++
         console.error(
-          '[R4Q] ERRO gravação ' + lk + ' (' + par.nome_arquivo + '): ' + errEsc.message,
+          '[R5B] ERRO gravação ' + lk + ' (' + par.nome_arquivo + '): ' + errEsc.message,
         )
       }
     }
     const tempoLoteMs = new Date().getTime() - tempoLote0
     console.log(
-      '[R4Q] executar: lote ' +
+      '[R5B] lote ' +
         lote +
         '/' +
         totalLotes +
-        ' — FIM em ' +
+        ' FIM em ' +
         tempoLoteMs +
         'ms — atualizados ' +
         atualizadosLote +
         ', criados ' +
         criadosLote +
+        ', historico ' +
+        histLote +
         ', erros ' +
         errosLote,
     )

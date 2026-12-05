@@ -42,8 +42,13 @@ import {
   type EstadoR4,
 } from '@/services/cargaContacts'
 
-const VERSAO_ESPERADA = 'R5A 0.0.621'
-const TAMANHO_LOTE = 40
+const VERSAO_ESPERADA = 'R5B 0.0.622'
+// R5B — LOTE DE 10 LINHAS (tarefa 1): a execução de 19:26 de 05/12 provou
+// ~140ms POR OPERAÇÃO DE GRAVAÇÃO — lote 40 ≈ 400 operações ≈ 56s = teto do
+// gateway (500 sem gravar). Lote 10 ≈ ~56 operações ≈ 8s, longe do teto;
+// 316 linhas ⇒ ~32 lotes. Idempotência do hook (Tarefa 2) inalterada: lote
+// reexecutado atualiza de novo, sem duplicar contato nem historico.
+const TAMANHO_LOTE = 10
 
 export const CardCargaContacts: React.FC = () => {
   const { toast } = useToast()
@@ -114,9 +119,13 @@ export const CardCargaContacts: React.FC = () => {
     }
   }
 
-  // R4Q — execução em LOTES: uma requisição por lote de 40 linhas; se um lote
-  // falhar, a execução para, o erro aparece e o botão de retomada refaz APENAS
-  // o lote que falhou (idempotente no servidor: rodar duas vezes não duplica).
+  // R4Q — execução em LOTES: uma requisição por lote (R5B: 10 linhas); se um
+  // lote falhar, a execução para, o erro aparece e o botão de retomada refaz
+  // APENAS o lote que falhou, da linha inicial à final do lote (idempotente no
+  // servidor: rodar duas vezes não duplica). Os contadores do card (Tarefa 2)
+  // acumulam só o que ESTA passada aplicou: a retomada zera atualizados/criados
+  // e o hook re-reporta o lote inteiro — o que já foi gravado antes do erro é
+  // regravado (idempotente), nunca somado duas vezes no progresso.
   const executar = async (aPartirDoLote = 1) => {
     if (!linhas) return
     setEtapa('executando')
@@ -130,8 +139,12 @@ export const CardCargaContacts: React.FC = () => {
       if (cancelarRef.current) break
       try {
         const rel = await cargaContactsService.executarLote(linhas, lote, TAMANHO_LOTE)
-        atualizados += rel.atualizados || 0
-        criados += rel.criados || 0
+        // R5B — Tarefa 2: os contadores do card refletem ESTA passada (a partir
+        // do lote retomado). O que os lotes anteriores já gravaram é idempotente
+        // no hook e não entra de novo na soma — retomar do lote N refaz só o
+        // lote N (janela [início..fim) do arquivo) e a corrida segue adiante.
+        atualizados = (lote === aPartirDoLote ? 0 : atualizados) + (rel.atualizados || 0)
+        criados = (lote === aPartirDoLote ? 0 : criados) + (rel.criados || 0)
         ultimoRel = rel
         setProgresso({
           lote,
@@ -432,7 +445,11 @@ export const CardCargaContacts: React.FC = () => {
                   <Loader2
                     className={etapa === 'executando' ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
                   />
-                  Execução em lotes de {TAMANHO_LOTE}:
+                  Execução em lotes de {TAMANHO_LOTE} linhas
+                  {linhas
+                    ? ` (${Math.max(1, Math.ceil(linhas.length / TAMANHO_LOTE))} lotes para ${linhas.length} linhas)`
+                    : ''}
+                  :
                 </p>
                 {progresso ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
