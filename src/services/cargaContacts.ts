@@ -57,14 +57,34 @@ export interface ColisaoCarga {
 }
 
 export interface BloqueioCarga {
-  tipo: 'telefone_repetido_no_arquivo' | 'telefone_ja_existe_em_outro_contato'
+  tipo:
+    | 'telefone_repetido_no_arquivo'
+    | 'telefone_ja_existe_em_outro_contato'
+    | 'telefone_casa_com_varios_banco'
   id_provisorio?: string
   nome?: string
   telefone?: string
   outra_linha?: string
   contato_banco?: string
   nome_contato_banco?: string
+  nomes_conflitantes?: string[]
+  classificacao?: string
   detalhe: string
+}
+
+/** Par de linhas do arquivo com o mesmo telefone — classificação R4e. */
+export interface ParRepetido {
+  chave: string
+  linhas: { linha: string; nome: string }[]
+  nomes: string[]
+  classificacao: 'mesma_pessoa_duas_linhas' | 'duas_pessoas_mesmo_numero' | 'indeterminado'
+}
+
+/** Contagem de formatos de telefone encontrados no banco (telemetria R4e). */
+export interface FormatosTelefoneBanco {
+  so_digitos: number
+  formatado: number
+  vazio: number
 }
 
 export interface ParRegraNova {
@@ -73,6 +93,19 @@ export interface ParRegraNova {
   contato_id: string
   nome_banco: string
   criterio: string
+}
+
+/** Par casado com telemetria de telefone (R4e) — normalizado dos dois lados. */
+export interface ParCasado {
+  linha: string
+  contato_id: string
+  nome_arquivo: string
+  nome_banco: string
+  casou_por: 'cpf' | 'telefone' | 'nome'
+  telefone_arquivo: string
+  telefone_banco: string
+  telefone_banco_bruto: string
+  formato_banco: string
 }
 
 export interface CasoEscola {
@@ -106,6 +139,12 @@ export interface RelatorioCarga {
   bloqueios?: BloqueioCarga[]
   regra_nova?: ParRegraNova[]
   casos_escola?: CasoEscola[]
+  pares?: ParCasado[]
+  resumo?: Record<string, unknown>
+  pares_repetidos?: ParRepetido[]
+  formatos_telefone_banco?: FormatosTelefoneBanco
+  vazios_pos_limpeza?: number
+  aviso?: string
   bloqueante?: boolean
   sem_par_nomes: string[]
   erros: string[]

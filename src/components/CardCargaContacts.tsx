@@ -18,6 +18,8 @@ import {
   Ban,
   GitCompareArrows,
   ShieldCheck,
+  Repeat,
+  Phone,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -237,6 +239,70 @@ export const CardCargaContacts: React.FC = () => {
               </div>
             )}
 
+            {/* TELEMETRIA DE TELEFONE DO BANCO (R4e) */}
+            {relatorio.formatos_telefone_banco && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <p className="text-xs font-bold text-slate-800 mb-1.5">
+                  Telefones do banco — formato como estavam gravados (R4e):
+                </p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-white border border-slate-200 p-2">
+                    <p className="text-lg font-bold text-slate-800">
+                      {relatorio.formatos_telefone_banco.so_digitos}
+                    </p>
+                    <p className="text-[11px] text-slate-500">só dígitos (ex.: 99186091)</p>
+                  </div>
+                  <div className="rounded-lg bg-white border border-slate-200 p-2">
+                    <p className="text-lg font-bold text-slate-800">
+                      {relatorio.formatos_telefone_banco.formatado}
+                    </p>
+                    <p className="text-[11px] text-slate-500">formatado (ex.: (61) 98163-7062)</p>
+                  </div>
+                  <div className="rounded-lg bg-white border border-slate-200 p-2">
+                    <p className="text-lg font-bold text-slate-800">
+                      {relatorio.formatos_telefone_banco.vazio}
+                    </p>
+                    <p className="text-[11px] text-slate-500">vazio</p>
+                  </div>
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Ficaram vazios depois da limpeza (tinha algo gravado, mas sem dígito):{' '}
+                  <span className="font-semibold">{relatorio.vazios_pos_limpeza ?? 0}</span>.
+                  Comparação sempre pelos últimos 8 dígitos, ignorando DDI 55 e nono dígito.
+                </p>
+              </div>
+            )}
+
+            {/* PARES REPETIDOS — classificação, sem alterar a trava (R4e) */}
+            {(relatorio.pares_repetidos?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-xs font-bold text-amber-800 mb-1 flex items-center gap-1.5">
+                  <Repeat className="w-3.5 h-3.5 text-amber-500" />
+                  Telefones repetidos no arquivo — classificação, trava mantida (
+                  {relatorio.pares_repetidos!.length}):
+                </p>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50/40 divide-y divide-amber-100">
+                  {relatorio.pares_repetidos!.map((pr, i) => (
+                    <p key={i} className="px-3 py-1.5 text-xs text-amber-900">
+                      <span className="font-mono text-amber-600 mr-2">{pr.chave}</span>
+                      {pr.nomes.join(' / ')} —{' '}
+                      <span className="font-semibold">
+                        {pr.classificacao === 'mesma_pessoa_duas_linhas'
+                          ? 'mesma pessoa em duas linhas (uma por filho)'
+                          : pr.classificacao === 'duas_pessoas_mesmo_numero'
+                            ? 'duas pessoas diferentes compartilhando o número'
+                            : 'indeterminado'}
+                      </span>
+                      <span className="text-amber-600">
+                        {' '}
+                        (linhas {pr.linhas.map((l) => l.linha).join(', ')})
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* CASOS CONFIRMADOS PELA ESCOLA (CON100 / CON231) */}
             {(relatorio.casos_escola?.length ?? 0) > 0 && (
               <div>
@@ -275,16 +341,37 @@ export const CardCargaContacts: React.FC = () => {
               <div>
                 <p className="text-xs font-bold text-red-800 mb-1 flex items-center gap-1.5">
                   <Ban className="w-3.5 h-3.5 text-red-500" />
-                  Bloqueios de telefone repetido — linha parada, NADA criado (
-                  {relatorio.bloqueios!.length}):
+                  Bloqueios — linha parada, NADA criado ({relatorio.bloqueios!.length}):
                 </p>
                 <div className="max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
                   {relatorio.bloqueios!.map((b, i) => (
-                    <p key={i} className="px-3 py-1.5 text-xs text-red-900">
-                      <span className="font-mono text-red-500 mr-2">{b.id_provisorio || '—'}</span>
-                      <span className="font-semibold">{b.nome || b.outra_linha || '—'}</span> —{' '}
-                      {b.detalhe}
-                    </p>
+                    <div key={i} className="px-3 py-1.5 text-xs text-red-900">
+                      <p>
+                        <span className="font-mono text-red-500 mr-2">
+                          {b.id_provisorio || b.outra_linha || '—'}
+                        </span>
+                        <span className="font-semibold">{b.nome || '—'}</span>
+                        {b.telefone ? <span className="font-mono"> · {b.telefone}</span> : null}
+                      </p>
+                      {b.nomes_conflitantes && b.nomes_conflitantes.length > 0 && (
+                        <p className="text-red-700">
+                          Conflito com: {b.nomes_conflitantes.join(' / ')}
+                        </p>
+                      )}
+                      {b.classificacao && (
+                        <p className="text-red-700">
+                          Classificação:{' '}
+                          {b.classificacao === 'mesma_pessoa_duas_linhas'
+                            ? 'mesma pessoa em duas linhas (uma por filho)'
+                            : b.classificacao === 'duas_pessoas_mesmo_numero'
+                              ? 'duas pessoas diferentes compartilhando o número'
+                              : b.classificacao === 'indeterminado'
+                                ? 'indeterminado'
+                                : b.classificacao}
+                        </p>
+                      )}
+                      <p className="text-red-800/90">{b.detalhe}</p>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -309,6 +396,26 @@ export const CardCargaContacts: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* CONFERÊNCIA COM A PREVISÃO DA ESCOLA (R4e) */}
+            {relatorio.resumo?.conferencia_previsao &&
+              (relatorio.resumo.conferencia_previsao as string[]).length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                  <p className="text-xs font-bold text-amber-900 mb-1 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                    Fora da previsão da escola (311 atualizar · 5 criar · 95 sem par · 406 no banco
+                    · 316 linhas):
+                  </p>
+                  {(relatorio.resumo.conferencia_previsao as string[]).map((c, i) => (
+                    <p key={i} className="text-xs text-amber-900">
+                      {c}
+                    </p>
+                  ))}
+                  <p className="mt-1 text-[11px] text-amber-800">
+                    Verifique acima onde a diferença está antes de executar.
+                  </p>
+                </div>
+              )}
 
             {/* SEM PAR */}
             {(relatorio.sem_par_lista?.length ?? 0) > 0 && (
