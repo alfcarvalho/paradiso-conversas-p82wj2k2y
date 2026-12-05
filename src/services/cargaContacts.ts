@@ -49,16 +49,64 @@ export interface Divergencia {
   valores_vigentes: string
 }
 
+export interface ColisaoCarga {
+  contato_id: string
+  contato_nome: string
+  linha_nova: string
+  detalhe: string
+}
+
+export interface BloqueioCarga {
+  tipo: 'telefone_repetido_no_arquivo' | 'telefone_ja_existe_em_outro_contato'
+  id_provisorio?: string
+  nome?: string
+  telefone?: string
+  outra_linha?: string
+  contato_banco?: string
+  nome_contato_banco?: string
+  detalhe: string
+}
+
+export interface ParRegraNova {
+  id_provisorio: string
+  nome_arquivo: string
+  contato_id: string
+  nome_banco: string
+  criterio: string
+}
+
+export interface CasoEscola {
+  id_provisorio: string
+  nome: string
+  contato_banco: string
+  rotulo_banco: string
+  status: 'a_atualizar' | 'atualizado' | 'bloqueado'
+  criterio?: string
+  detalhe?: string
+}
+
 export interface RelatorioCarga {
   success: boolean
   modo: 'analisar' | 'executar'
   total_linhas: number
+  total_contatos_banco?: number
   atualizados: number
   criados: number
   sem_par: number
   divergencias: Divergencia[]
   criados_lista: { id_provisorio: string; nome: string }[]
-  sem_par_lista: { id: string; nome: string; criado_em: string }[]
+  sem_par_lista: {
+    id: string
+    nome: string
+    nome_exibicao?: string
+    telefone?: string
+    criado_em: string
+  }[]
+  colisoes?: ColisaoCarga[]
+  bloqueios?: BloqueioCarga[]
+  regra_nova?: ParRegraNova[]
+  casos_escola?: CasoEscola[]
+  bloqueante?: boolean
   sem_par_nomes: string[]
   erros: string[]
   error?: string

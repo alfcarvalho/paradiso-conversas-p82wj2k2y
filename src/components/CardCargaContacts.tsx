@@ -8,7 +8,17 @@
 // ============================================================================
 
 import React, { useRef, useState } from 'react'
-import { Upload, CheckCircle, AlertTriangle, Users, FileSpreadsheet, Loader2 } from 'lucide-react'
+import {
+  Upload,
+  CheckCircle,
+  AlertTriangle,
+  Users,
+  FileSpreadsheet,
+  Loader2,
+  Ban,
+  GitCompareArrows,
+  ShieldCheck,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
@@ -92,8 +102,10 @@ export const CardCargaContacts: React.FC = () => {
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-slate-900">Carga de contatos (R4)</p>
             <p className="text-xs text-slate-500">
-              Importa a aba COL_contacts do arquivo de carga: casa por CPF, depois telefone, depois
-              nome. Casou atualiza; não casou cria; sem par fica listado, intocado.
+              Importa a aba COL_contacts do arquivo de carga: casa por CPF, depois telefone (pelo
+              número assinante — últimos 8 dígitos, ignora DDI 55 e nono dígito), depois nome. Casou
+              atualiza; não casou cria; sem par fica listado, intocado. Telefone repetido em pessoa
+              diferente bloqueia a linha.
             </p>
           </div>
         </div>
@@ -149,6 +161,14 @@ export const CardCargaContacts: React.FC = () => {
                   : 'Relatório da análise (nada foi gravado ainda)'}
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                {typeof relatorio.total_contatos_banco === 'number' && (
+                  <div className="rounded-lg bg-white border border-slate-200 p-2">
+                    <p className="text-lg font-bold text-slate-800">
+                      {relatorio.total_contatos_banco}
+                    </p>
+                    <p className="text-[11px] text-slate-500">contatos no banco</p>
+                  </div>
+                )}
                 <div className="rounded-lg bg-white border border-slate-200 p-2">
                   <p className="text-lg font-bold text-slate-800">{relatorio.total_linhas}</p>
                   <p className="text-[11px] text-slate-500">linhas no arquivo</p>
@@ -194,8 +214,104 @@ export const CardCargaContacts: React.FC = () => {
               </div>
             )}
 
+            {/* PARES QUE PASSAM A CASAR COM A REGRA NOVA (R4d) */}
+            {(relatorio.regra_nova?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-xs font-bold text-teal-800 mb-1 flex items-center gap-1.5">
+                  <GitCompareArrows className="w-3.5 h-3.5 text-teal-600" />
+                  Passam a casar com a regra nova do telefone — últimos 8 dígitos, ignora DDI 55 e
+                  nono dígito ({relatorio.regra_nova!.length}):
+                </p>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-teal-200 bg-teal-50/40 divide-y divide-teal-100">
+                  {relatorio.regra_nova!.map((p, i) => (
+                    <p key={i} className="px-3 py-1.5 text-xs text-teal-900">
+                      <span className="text-teal-500 font-mono mr-2">{p.id_provisorio || '—'}</span>
+                      <span className="font-semibold">{p.nome_arquivo}</span>
+                      <span className="text-teal-700"> → casa com </span>
+                      <span className="font-semibold">{p.nome_banco || '(sem nome)'}</span>
+                      <span className="font-mono text-teal-600"> ({p.contato_id})</span>
+                      <span className="text-teal-600"> — por {p.criterio}</span>
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* CASOS CONFIRMADOS PELA ESCOLA (CON100 / CON231) */}
+            {(relatorio.casos_escola?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
+                  Casos confirmados pela escola (CON100 · CON231):
+                </p>
+                <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
+                  {relatorio.casos_escola!.map((c, i) => (
+                    <p key={i} className="px-3 py-1.5 text-xs text-slate-800">
+                      <span className="font-mono text-slate-400 mr-2">{c.id_provisorio}</span>
+                      <span className="font-semibold">{c.nome}</span> → {c.rotulo_banco}
+                      <span className="font-mono text-slate-500"> ({c.contato_banco})</span> —{' '}
+                      <span
+                        className={
+                          c.status === 'bloqueado'
+                            ? 'font-semibold text-red-700'
+                            : 'font-semibold text-teal-700'
+                        }
+                      >
+                        {c.status === 'a_atualizar'
+                          ? 'a atualizar (nunca criar)'
+                          : c.status === 'atualizado'
+                            ? 'atualizado'
+                            : 'BLOQUEADO'}
+                      </span>
+                      {c.detalhe ? <span className="text-slate-600"> — {c.detalhe}</span> : null}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* BLOQUEIOS DE TELEFONE REPETIDO */}
+            {(relatorio.bloqueios?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-xs font-bold text-red-800 mb-1 flex items-center gap-1.5">
+                  <Ban className="w-3.5 h-3.5 text-red-500" />
+                  Bloqueios de telefone repetido — linha parada, NADA criado (
+                  {relatorio.bloqueios!.length}):
+                </p>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
+                  {relatorio.bloqueios!.map((b, i) => (
+                    <p key={i} className="px-3 py-1.5 text-xs text-red-900">
+                      <span className="font-mono text-red-500 mr-2">{b.id_provisorio || '—'}</span>
+                      <span className="font-semibold">{b.nome || b.outra_linha || '—'}</span> —{' '}
+                      {b.detalhe}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* COLISÕES — BLOQUEANTE */}
+            {(relatorio.colisoes?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-xs font-bold text-red-800 mb-1 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
+                  COLISÕES — duas linhas no mesmo contato do banco, BLOQUEANTE (
+                  {relatorio.colisoes!.length}):
+                </p>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
+                  {relatorio.colisoes!.map((c, i) => (
+                    <p key={i} className="px-3 py-1.5 text-xs text-red-900">
+                      <span className="font-mono text-red-500 mr-2">{c.contato_id}</span>
+                      <span className="font-semibold">{c.contato_nome || '(sem nome)'}</span> —{' '}
+                      {c.detalhe}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* SEM PAR */}
-            {relatorio.sem_par_lista.length > 0 && (
+            {(relatorio.sem_par_lista?.length ?? 0) > 0 && (
               <div>
                 <p className="text-xs font-bold text-slate-700 mb-1">
                   Contatos do banco sem par no arquivo — listados, intocado ({relatorio.sem_par}):
@@ -203,7 +319,10 @@ export const CardCargaContacts: React.FC = () => {
                 <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200/80 divide-y divide-slate-100">
                   {relatorio.sem_par_lista.map((s) => (
                     <p key={s.id} className="px-3 py-1.5 text-xs text-slate-700 truncate">
-                      {s.nome}
+                      {s.nome_exibicao || s.nome || '(sem nome)'}
+                      {s.telefone ? (
+                        <span className="text-slate-400 font-mono"> · {s.telefone}</span>
+                      ) : null}
                     </p>
                   ))}
                 </div>
