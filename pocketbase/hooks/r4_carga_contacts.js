@@ -135,6 +135,25 @@ routerAdd(
       return ''
     }
 
+    // R4h — DÍGITOS PARA GRAVAR: mantém DDD e nono dígito como estão na célula
+    // (ex.: "(61) 98472-1448" → "61984721448"); só remove DDI 55 quando o
+    // número tem mais de 11 dígitos e começa com 55. DIFERENTE da chave de
+    // casamento (últimos 8 dígitos): o que vai para o banco é o telefone
+    // completo, legível, sem inventar dígito.
+    const digitosGravacao = (valor) => {
+      let d = ''
+      if (Array.isArray(valor)) {
+        const partes = []
+        for (let i = 0; i < valor.length; i++) partes.push(String(valor[i] || ''))
+        d = partes.join(' ')
+      } else {
+        d = String(valor || '')
+      }
+      d = d.replace(/[^0-9]/g, '')
+      if (d.length > 11 && d.substring(0, 2) === '55') d = d.substring(2)
+      return d
+    }
+
     // ------------------------- leitura do banco (SÓ LEITURA na análise) --
     const bancos = $app.findRecordsByFilter('contacts', 'team = {:team}', '-created', 5000, 0, {
       team: teamId,
@@ -413,6 +432,22 @@ routerAdd(
     }
 
     // ------------------------- resumo ------------------------------------
+    // R4h — conferências extras pedidas pela escola: linhas com CPF (11
+    // dígitos), células de e-mail com mais de um @ e bloqueios de telefone
+    // repetido (devem ser zero).
+    let linhasComCpf = 0
+    let emailsMultiArroba = 0
+    for (let i = 0; i < linhasEntrada.length; i++) {
+      const l = linhasEntrada[i]
+      if (cpfChave(String(l.cpf || '')).length === 11) linhasComCpf++
+      const arrobas = (v) => String(v || '').split('@').length - 1
+      if (arrobas(l.email) > 1 || arrobas(l.email_2) > 1) emailsMultiArroba++
+    }
+    let bloqueiosFone = 0
+    for (let b = 0; b < bloqueios.length; b++) {
+      if (bloqueios[b].tipo === 'telefone_repetido_no_arquivo') bloqueiosFone++
+    }
+
     const resumo = {
       linhas_arquivo: linhasEntrada.length,
       total_contatos_banco: totalBanco,
@@ -420,17 +455,21 @@ routerAdd(
       criar: criacoes.length,
       sem_par_banco: semParBanco.length,
       bloqueios: bloqueios.length,
+      bloqueios_telefone_repetido: bloqueiosFone,
+      linhas_com_cpf: linhasComCpf,
+      emails_multi_arroba: emailsMultiArroba,
       pares_repetidos: paresRepetidos.length,
       formatos_telefone_banco: formatosBanco,
       vazios_pos_limpeza: vaziosPosLimpeza,
     }
 
     // ------------------------- conferência com a previsão da escola ------
-    // Previsão informada pela escola para esta carga (números de resumo da
-    // rodada, NÃO linhas da planilha): 311 a atualizar, 5 a criar, 95 sem
-    // par, 406 contatos no banco, 316 linhas no arquivo. Se a análise sair
-    // fora, o campo explica onde a diferença está.
-    const previsao = { atualizar: 311, criar: 5, sem_par: 95, banco: 406, linhas: 316 }
+    // R4h — previsão da escola (números de resumo da rodada, NÃO linhas da
+    // planilha): 316 linhas, 406 contatos no banco, 0 bloqueios de telefone
+    // repetido, 189 linhas com CPF, 5 nomes na lista de criação, e-mail com
+    // no máximo um @ por célula. Se a análise sair fora, o campo explica
+    // onde a diferença está.
+    const previsao = { banco: 406, linhas: 316, com_cpf: 189, bloqueios_fone: 0, criar: 5 }
     const conferenciaPrevisao = []
     const cmp = (rotulo, obtido, esperado) => {
       if (obtido !== esperado) {
@@ -448,11 +487,44 @@ routerAdd(
     }
     cmp('Linhas do arquivo', resumo.linhas_arquivo, previsao.linhas)
     cmp('Contatos no banco', resumo.total_contatos_banco, previsao.banco)
-    cmp('A atualizar', resumo.atualizar, previsao.atualizar)
-    cmp('A criar', resumo.criar, previsao.criar)
-    cmp('Sem par no banco', resumo.sem_par_banco, previsao.sem_par)
+    cmp('Linhas com CPF (11 dígitos)', linhasComCpf, previsao.com_cpf)
+    if (emailsMultiArroba !== 0) {
+      conferenciaPrevisao.push(
+        'E-mails com mais de um @ na célula: ' + emailsMultiArroba + ' (esperado 0)',
+      )
+    }
+    if (bloqueiosFone !== previsao.bloqueios_fone) {
+      conferenciaPrevisao.push(
+        'Bloqueios de telefone repetido: ' +
+          bloqueiosFone +
+          ' (esperado ' +
+          previsao.bloqueios_fone +
+          ')',
+      )
+    }
+    // R4h — os 5 nomes de criação esperados pela escola NESTA rodada (nomes de
+    // CONFERÊNCIA informados no pedido, não linhas da planilha): a lista de
+    // criação da análise precisa ser exatamente estes 5.
+    const nomesCriacaoEsperados = [
+      'Andreia Miranda Chepalich',
+      'Daniel Marcus Ribeiro',
+      'Guilherme Ribeiro Jeziorny',
+      'Osmar Bernardes Junior',
+      'Rhandyson Clynt Dantas Matos',
+    ]
+    const nomesCriadosOrdenados = criacoes.map((c) => nomeChave(c.nome_arquivo)).sort()
+    const esperadosOrdenados = nomesCriacaoEsperados.map(nomeChave).sort()
+    if (JSON.stringify(nomesCriadosOrdenados) !== JSON.stringify(esperadosOrdenados)) {
+      conferenciaPrevisao.push(
+        'Lista de criação diverge dos 5 nomes esperados pela escola: análise=' +
+          nomesCriadosOrdenados.join(' | ') +
+          ' — esperado=' +
+          esperadosOrdenados.join(' | '),
+      )
+    }
     resumo.conferencia_previsao = conferenciaPrevisao
     resumo.previsao_escola = previsao
+    resumo.criacao_esperada_nomes = nomesCriacaoEsperados
 
     if (modo === 'analisar') {
       return e.json(200, {
@@ -496,8 +568,10 @@ routerAdd(
     // ======================================================================
     // MODO EXECUTAR — escrita (só após confirmação do usuário e backup
     // pré-escrita gerado pela escola). Campos escritos: categorias,
-    // vinculo_familiar, cpf, email, email_2, sexo, nivel_cadastro, notes.
-    // Linhas bloqueadas NÃO gravam. Nunca mescla nem exclui contato.
+    // vinculo_familiar, cpf, telefone (phones, json array), email, email_2,
+    // sexo, nivel_cadastro, notes. telefone_2 NUNCA é escrito (vazio no
+    // arquivo, não existe na origem). Linhas bloqueadas NÃO gravam. Nunca
+    // mescla nem exclui contato.
     // ======================================================================
     let atualizados = 0
     const erros = []
@@ -556,7 +630,8 @@ routerAdd(
         try {
           rec.set('canonical_name', nomeDaLinha(linhaOriginal))
         } catch (_) {}
-        const fone = String(cr.telefone_arquivo || '')
+        // R4h — criação já nasce com o telefone do arquivo (dígitos completos)
+        const fone = digitosGravacao(telefoneDaLinha(linhaOriginal))
         if (fone) {
           try {
             rec.set('phones', [fone])
@@ -607,6 +682,49 @@ routerAdd(
             h.set('campo', campo)
             h.set('valor_anterior', String(anterior))
             h.set('valor_novo', novo)
+            h.set('origem', 'importacao')
+            h.set('usuario', usuario)
+            $app.save(h)
+          }
+        }
+        // R4h — TELEFONE na escrita: contacts.phones é json ARRAY de strings.
+        // Grava telefone_1 como dígitos completos (com DDD e nono dígito, sem
+        // DDI 55). Se o contato já tinha o mesmo número (últimos 8 dígitos),
+        // substitui o valor; número diferente é ADICIONADO (contato 1 pessoa,
+        // 1+ telefones). Arquivo sem telefone NÃO toca em phones. historico
+        // campo a campo com o array em JSON.
+        const foneNovo = digitosGravacao(telefoneDaLinha(l))
+        if (foneNovo) {
+          let atual = []
+          try {
+            const pa = rec.get('phones')
+            if (Array.isArray(pa)) atual = pa
+          } catch (_) {}
+          const ult8 = (s) => {
+            const d = String(s || '').replace(/[^0-9]/g, '')
+            return d.length >= 8 ? d.substring(d.length - 8) : d
+          }
+          const novoArr = []
+          let substituiu = false
+          for (let a = 0; a < atual.length; a++) {
+            if (ult8(atual[a]) === ult8(foneNovo)) {
+              novoArr.push(foneNovo)
+              substituiu = true
+            } else {
+              novoArr.push(atual[a])
+            }
+          }
+          if (!substituiu) novoArr.push(foneNovo)
+          const antesJson = JSON.stringify(atual)
+          const novoJson = JSON.stringify(novoArr)
+          if (antesJson !== novoJson) {
+            rec.set('phones', novoArr)
+            const h = new Record('historico')
+            h.set('colecao', 'contacts')
+            h.set('registro_id', rec.id)
+            h.set('campo', 'phones')
+            h.set('valor_anterior', antesJson)
+            h.set('valor_novo', novoJson)
             h.set('origem', 'importacao')
             h.set('usuario', usuario)
             $app.save(h)

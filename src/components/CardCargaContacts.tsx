@@ -191,10 +191,76 @@ export const CardCargaContacts: React.FC = () => {
               {etapa === 'feito' && (
                 <p className="mt-2 text-[11px] text-slate-500">
                   {relatorio.modo === 'executar'
-                    ? 'Campos escritos: categorias, vinculo_familiar, cpf, email, email_2, sexo, nivel_cadastro e notes — com historico campo a campo (origem "R4 carga v7"). familia_fundadora e faixa_fundadora ficam para a R6.'
+                    ? 'Campos escritos: categorias, vinculo_familiar, cpf, telefone (phones — dígitos completos), email, email_2, sexo, nivel_cadastro e notes — com historico campo a campo (origem "importacao"). familia_fundadora e faixa_fundadora ficam para a R6.'
                     : ''}
                 </p>
               )}
+
+              {/* CONFERÊNCIA DA ESCOLA (R4h) — números de controle pedidos */}
+              {relatorio.resumo &&
+                ((relatorio.resumo.conferencia_previsao as string[] | undefined)?.length ?? 0) ===
+                  0 && (
+                  <div className="mt-3 rounded-lg border border-slate-200 bg-white p-2.5">
+                    <p className="text-xs font-bold text-slate-800 mb-1.5">
+                      Conferência da escola (R4h) — 316 linhas · 406 no banco · 189 com CPF · 0
+                      bloqueios de telefone repetido · 5 a criar
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2">
+                        <p className="text-base font-bold text-slate-800">
+                          {Number(relatorio.resumo.linhas_com_cpf ?? 0)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">linhas com CPF (esperado 189)</p>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2">
+                        <p
+                          className={
+                            Number(relatorio.resumo.bloqueios_telefone_repetido ?? 0) === 0
+                              ? 'text-base font-bold text-teal-700'
+                              : 'text-base font-bold text-red-700'
+                          }
+                        >
+                          {Number(relatorio.resumo.bloqueios_telefone_repetido ?? 0)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          bloqueios telefone repetido (esperado 0)
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2">
+                        <p
+                          className={
+                            Number(relatorio.resumo.emails_multi_arroba ?? 0) === 0
+                              ? 'text-base font-bold text-teal-700'
+                              : 'text-base font-bold text-red-700'
+                          }
+                        >
+                          {Number(relatorio.resumo.emails_multi_arroba ?? 0)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          e-mails com &gt;1 @ na célula (esperado 0)
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2">
+                        <p
+                          className={
+                            relatorio.criados_lista.length === 5
+                              ? 'text-base font-bold text-teal-700'
+                              : 'text-base font-bold text-red-700'
+                          }
+                        >
+                          {relatorio.criados_lista.length}
+                        </p>
+                        <p className="text-[11px] text-slate-500">a criar (esperado 5)</p>
+                      </div>
+                    </div>
+                    {((relatorio.resumo.conferencia_previsao as string[] | undefined)?.length ??
+                      0) === 0 && (
+                      <p className="mt-1.5 text-[11px] text-teal-700 font-semibold">
+                        Todos os números de conferência bateram com a previsão da escola.
+                      </p>
+                    )}
+                  </div>
+                )}
             </div>
 
             {/* CRIADOS */}
@@ -207,9 +273,9 @@ export const CardCargaContacts: React.FC = () => {
                   {relatorio.criados_lista.map((c, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-slate-700">
                       <span className="text-slate-400 font-mono mr-2">
-                        {c.id_provisorio || '—'}
+                        {c.id_provisorio || (c as { linha?: string }).linha || '—'}
                       </span>
-                      {c.nome}
+                      {c.nome || (c as { nome_arquivo?: string }).nome_arquivo || '(sem nome)'}
                     </p>
                   ))}
                 </div>
@@ -403,8 +469,8 @@ export const CardCargaContacts: React.FC = () => {
                 <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
                   <p className="text-xs font-bold text-amber-900 mb-1 flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-                    Fora da previsão da escola (311 atualizar · 5 criar · 95 sem par · 406 no banco
-                    · 316 linhas):
+                    Fora da previsão da escola (406 no banco · 316 linhas · 189 com CPF · 0
+                    bloqueios de telefone repetido · 5 a criar):
                   </p>
                   {(relatorio.resumo.conferencia_previsao as string[]).map((c, i) => (
                     <p key={i} className="text-xs text-amber-900">

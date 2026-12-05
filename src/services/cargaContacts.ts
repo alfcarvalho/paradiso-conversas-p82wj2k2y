@@ -7,7 +7,8 @@
 //      sem par e as divergências de domínio. NADA é escrito.
 //   2. EXECUTAR  — com o resumo na tela, o usuário confirma e o mesmo payload
 //      vai de novo ao backend com modo "executar", que atualiza/cria com
-//      historico campo a campo (origem "R4 carga v7").
+//      historico campo a campo (origem "importacao"), incluindo telefone em
+//      contacts.phones (json array de dígitos completos, R4h).
 //
 // ROTA ÚNICA (R4b): o hook pocketbase/hooks/r4_carga_contacts.js registra UM
 // endpoint, POST /backend/v1/r4/contacts/reconciliar, e decide analisar vs.
@@ -127,7 +128,8 @@ export interface RelatorioCarga {
   criados: number
   sem_par: number
   divergencias: Divergencia[]
-  criados_lista: { id_provisorio: string; nome: string }[]
+  /** R4h: o hook manda { linha, nome_arquivo, telefone_arquivo } para criações. */
+  criados_lista: { id_provisorio?: string; linha?: string; nome?: string; nome_arquivo?: string }[]
   sem_par_lista: {
     id: string
     nome: string
