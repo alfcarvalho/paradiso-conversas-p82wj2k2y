@@ -1091,7 +1091,10 @@ routerAdd(
             nomeCriacao +
             ')',
         )
-        const rec = new Record('contacts')
+        // R5C — new Record('nome') com STRING trava a requisição neste JSVM
+        // (500 em ~60ms, sem stack): o construtor exige o objeto Collection
+        // (padrão provado em r4_backup_excluir.js, que grava historico ok).
+        const rec = new Record($app.findCollectionByNameOrId('contacts'))
         rec.set('team', teamId)
         try {
           rec.set('origin', 'import')
@@ -1170,7 +1173,7 @@ routerAdd(
           } catch (_) {}
           if (String(anterior) !== novo) {
             rec.set(campo, novo)
-            const h = new Record('historico')
+            const h = new Record($app.findCollectionByNameOrId('historico'))
             h.set('colecao', 'contacts')
             h.set('registro_id', rec.id)
             h.set('campo', campo)
@@ -1203,7 +1206,7 @@ routerAdd(
           const novoJson = JSON.stringify([foneNovo])
           if (antesJson !== novoJson) {
             rec.set('phones', [foneNovo])
-            const h = new Record('historico')
+            const h = new Record($app.findCollectionByNameOrId('historico'))
             h.set('colecao', 'contacts')
             h.set('registro_id', rec.id)
             h.set('campo', 'phones')
