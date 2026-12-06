@@ -19,6 +19,12 @@
 //     (c) remover o DDI 55 quando existir;
 //     (d) remover o nono dígito depois do DDD, simetricamente nos dois lados;
 //     (e) comparar os ÚLTIMOS 8 dígitos (regra aprovada na R4d).
+// R5C — Tarefas 1/2: TODO catch loga a exceção REAL (mensagem completa +
+//   stack + etapa em curso, prefixo [R5C]) e devolve o detalhe ao cliente —
+//   proibido engolir. O construtor new Record() só aceita objeto Collection:
+//   com STRING trava a requisição na JSVM (500 sem stack, sem passar pelo
+//   try/catch) — causa provável da morte no 1º contato da execução de 06/12
+//   (a correção do 0.0.625 estava no repositório mas não publicada no ar).
 //   A análise informa os formatos de telefone do banco (só dígitos /
 //   formatado parênteses-hífen / vazio), quantos ficaram vazios após a
 //   limpeza, o veredito dos bloqueios com telefone normalizado dos dois
@@ -55,8 +61,8 @@ routerAdd(
   'GET',
   '/backend/v1/r4/contacts/estado',
   (e) => {
-    const VERSAO_HOOK = 'R5B 0.0.622'
-    const BUILD_HASH = '0.0.622'
+    const VERSAO_HOOK = 'R5C 0.0.626'
+    const BUILD_HASH = '0.0.626'
     const info = e.requestInfo()
     const auth = info.auth
     if (!auth || !auth.id) {
@@ -266,8 +272,11 @@ routerAdd(
     }
 
     const corpo = info.body || {}
-    const VERSAO_HOOK = 'R5B 0.0.622'
-    const BUILD_HASH = '0.0.622'
+    const VERSAO_HOOK = 'R5C 0.0.626'
+    const BUILD_HASH = '0.0.626'
+    // R5C — etapa em curso, visível no catch-all: a cada operação de gravação
+    // ela é atualizada; qualquer exceção sai com o contato/linha/campo exato.
+    let etapaAtual = 'leitura do banco e casamento'
     const modo = corpo.modo === 'executar' ? 'executar' : 'analisar'
     const linhasEntrada = Array.isArray(corpo.linhas) ? corpo.linhas : []
     const usuario = String(corpo.usuario || 'admin')
@@ -287,7 +296,7 @@ routerAdd(
     if (!lote || lote < 1) lote = 1
     let tamanhoLote = parseInt(String(corpo.tamanho_lote || ''), 10)
     if (!tamanhoLote || tamanhoLote < 1 || tamanhoLote > 10) tamanhoLote = 10
-    console.log('[R5B] reconciliar modo=' + modo + ' lote=' + lote + ' tamanho_lote=' + tamanhoLote)
+    console.log('[R5C] reconciliar modo=' + modo + ' lote=' + lote + ' tamanho_lote=' + tamanhoLote)
 
     // ======================================================================
     // FUNÇÃO ÚNICA DE TELEFONE — aplicada simetricamente ao banco e ao
@@ -726,22 +735,36 @@ routerAdd(
           break
         }
       }
+      // R5C — Tarefa 3: veredito SEMPRE do servidor, com o critério REAL do
+      // casamento (antes era 'telefone' hardcoded, mesmo casando por nome —
+      // rótulo falso com placar telefone 0) e valores legíveis — nunca o
+      // bruto cru do banco, que pode sair como lixo ASCII.
       if (achou) {
+        const crit = achou.casou_por || ''
+        let detalhe = 'casou por ' + (crit || 'critério indefinido') + ' (veredito do servidor)'
+        if (crit === 'telefone') {
+          detalhe =
+            'casou por telefone (veredito do servidor) — chave casada: últimos 8 dígitos; arquivo ' +
+            achou.telefone_arquivo +
+            ' = banco ' +
+            achou.telefone_banco
+        } else if (crit === 'cpf') {
+          detalhe = 'casou por CPF (veredito do servidor) — critério real do casamento.'
+        } else if (crit === 'nome') {
+          detalhe =
+            'casou por nome (veredito do servidor) — arquivo ' +
+            achou.telefone_arquivo +
+            ' / banco ' +
+            achou.telefone_banco
+        }
         casosEscola.push({
           id_provisorio: cod,
           nome: achou.nome_arquivo,
           contato_banco: achou.contato_id,
           rotulo_banco: achou.nome_banco,
           status: 'a_atualizar',
-          criterio: 'telefone',
-          detalhe:
-            'casou por telefone — arquivo ' +
-            achou.telefone_arquivo +
-            ' = banco ' +
-            achou.telefone_banco +
-            ' (últimos 8 dígitos; banco guardava "' +
-            achou.telefone_banco_bruto +
-            '")',
+          criterio: crit,
+          detalhe: detalhe,
         })
         continue
       }
@@ -976,322 +999,382 @@ routerAdd(
     // como "atualizar por telefone, nunca criar". Igual à divergência de
     // números: se entrar aqui, NADA é gravado e o relatório explica.
     // ======================================================================
-    if (casosEscolaBloqueiam) {
-      return e.json(409, {
-        success: false,
-        modo: modo,
-        bloqueante: true,
-        casos_escola_bloqueiam_execucao: true,
-        casos_escola_trava: motivosTrava,
-        casos_escola: casosEscola,
-        erros: ['Execução bloqueada: caso da escola caiu na criação ou em bloqueio.'],
-        aviso:
-          'Execução NÃO realizada — NADA foi gravado. Resolva os casos marcados antes de executar.',
-      })
-    }
-    // R4Q — janela do lote: só as linhas [inicioLote, fimLote) do arquivo
-    // gravam NESTA requisição. total_lotes é calculado também aqui para o
-    // log e para a resposta (o card recalcula do tamanho do arquivo).
-    const totalLotes = Math.max(1, Math.ceil(linhasEntrada.length / tamanhoLote))
-    const inicioLote = (lote - 1) * tamanhoLote
-    const fimLote = Math.min(linhasEntrada.length, lote * tamanhoLote)
-    const tempoLote0 = new Date().getTime()
-    // R5B — INÍCIO do lote com a janela de linhas (prova do dimensionamento:
-    // 10 linhas ≈ ~10 saves de contato + ~80 de historico ≈ 8s << 60s).
-    console.log(
-      '[R5B] lote ' +
-        lote +
-        '/' +
-        totalLotes +
-        ' INÍCIO — linhas ' +
-        inicioLote +
-        '..' +
-        (fimLote - 1) +
-        ' de ' +
-        linhasEntrada.length,
-    )
-    let atualizados = 0
-    let atualizadosLote = 0
-    let criadosLote = 0
-    let histLote = 0
-    let errosLote = 0
-    const erros = []
-    const camposLinha = (l) => ({
-      categorias: String(l.categorias || ''),
-      vinculo_familiar: String(l.vinculo_familiar || ''),
-      cpf: String(l.cpf || ''),
-      email: String(l.email || ''),
-      email_2: String(l.email_2 || ''),
-      sexo: String(l.sexo || ''),
-      nivel_cadastro: 'completo',
-      notes: String(l.observacoes || ''),
-    })
-    const valoresVigentes = {
-      categorias: [
-        'responsavel_familiar',
-        'colaborador',
-        'fornecedor',
-        'interessado',
-        'parceiro',
-        'ex_aluno',
-        'outro',
-      ],
-      vinculo_familiar: [
-        'mae',
-        'pai',
-        'avo',
-        'avo_materno',
-        'tio',
-        'tia',
-        'responsavel_legal',
-        'outro',
-      ],
-      sexo: ['M', 'F'],
-      nivel_cadastro: ['simples', 'completo'],
-    }
-
-    const porLinha = {}
-    for (let p = 0; p < pares.length; p++) porLinha[pares[p].linha] = pares[p]
-
-    // CRIAÇÕES — linhas sem par no banco viram contato novo (nunca mescla).
-    let criados = 0
-    const nomesCriadosNesteLote = {}
-    for (let c = 0; c < criacoes.length; c++) {
-      const cr = criacoes[c]
-      // R4Q — lote: criação só na janela deste lote
-      if (cr.indice < inicioLote || cr.indice >= fimLote) continue
-      let linhaOriginal = null
-      for (let i = 0; i < linhasEntrada.length; i++) {
-        if (codigoDaLinha(linhasEntrada[i], i) === cr.linha) {
-          linhaOriginal = linhasEntrada[i]
-          break
-        }
+    // R5C — Tarefa 1: catch-all da EXECUÇÃO. Qualquer exceção que escape aos
+    // try/catch internos (ex.: pânico do construtor/coleção na JSVM) volta ao
+    // cliente com a etapa em curso — nunca mais "Something went wrong" sem
+    // detalhe. LGPD: nada de CPF/telefone completo no log nem na resposta.
+    // ======================================================================
+    try {
+      if (casosEscolaBloqueiam) {
+        return e.json(409, {
+          success: false,
+          modo: modo,
+          bloqueante: true,
+          casos_escola_bloqueiam_execucao: true,
+          casos_escola_trava: motivosTrava,
+          casos_escola: casosEscola,
+          erros: ['Execução bloqueada: caso da escola caiu na criação ou em bloqueio.'],
+          aviso:
+            'Execução NÃO realizada — NADA foi gravado. Resolva os casos marcados antes de executar.',
+        })
       }
-      if (!linhaOriginal) continue
-      // R4Q — IDEMPOTÊNCIA: lote reexecutado não duplica contato. Se já
-      // existe contato com o mesmo nome normalizado no banco (casamento por
-      // nome passa a pegá-lo) ou se o nome já foi criado nesta requisição,
-      // a criação é PULADA.
-      const nomeCriacao = nomeChave(nomeDaLinha(linhaOriginal))
-      if (
-        (nomeCriacao && porNome[nomeCriacao] && porNome[nomeCriacao].length > 0) ||
-        nomesCriadosNesteLote[nomeCriacao]
-      ) {
-        console.log('[R5B] linha ' + cr.linha + ' — criação pulada (idempotência: já existe)')
-        continue
-      }
-      nomesCriadosNesteLote[nomeCriacao] = true
-      try {
-        console.log(
-          '[R5B] linha ' +
-            cr.linha +
-            ' índice ' +
-            cr.indice +
-            ' — CRIANDO contato (nome-chave sem LGPD: ' +
-            nomeCriacao +
-            ')',
-        )
-        // R5C — new Record('nome') com STRING trava a requisição neste JSVM
-        // (500 em ~60ms, sem stack): o construtor exige o objeto Collection
-        // (padrão provado em r4_backup_excluir.js, que grava historico ok).
-        const rec = new Record($app.findCollectionByNameOrId('contacts'))
-        rec.set('team', teamId)
-        try {
-          rec.set('origin', 'import')
-        } catch (_) {}
-        try {
-          rec.set('canonical_name', nomeDaLinha(linhaOriginal))
-        } catch (_) {}
-        // R4h — criação já nasce com o telefone do arquivo (dígitos completos)
-        const fone = digitosGravacao(telefoneDaLinha(linhaOriginal))
-        if (fone) {
-          try {
-            rec.set('phones', [fone])
-          } catch (_) {}
-        }
-        const dados = camposLinha(linhaOriginal)
-        for (const campo in dados) {
-          if (String(dados[campo] || '') === '') continue
-          rec.set(campo, dados[campo])
-        }
-        $app.save(rec)
-        criados++
-        criadosLote++
-        console.log('[R5B] linha ' + cr.linha + ' — contato CRIADO')
-      } catch (errCri) {
-        erros.push(cr.linha + ' (' + cr.nome_arquivo + '): ' + errCri.message)
-        errosLote++
-        console.error('[R5B] ERRO criação ' + cr.linha + ': ' + errCri.message)
-      }
-    }
-
-    for (let i = 0; i < linhasEntrada.length; i++) {
-      const l = linhasEntrada[i]
-      const lk = codigoDaLinha(l, i)
-      const par = porLinha[lk]
-      if (!par) continue // bloqueada ou criação: não grava nesta passada
-      // R4Q — lote: só as linhas da janela deste lote gravam
-      if (i < inicioLote || i >= fimLote) continue
-      // R5B — INSTRUMENTAÇÃO DA EXECUÇÃO: uma linha por evento, prefixo
-      // [R5B]. LGPD: SEM conteúdo de CPF/telefone — só o código da linha
-      // (CONnnn), o índice e o ID do contato. A última linha antes de uma
-      // falha nomeia o contato e a etapa em curso (os 500 de 05/12 não
-      // tinham stack). A rota de análise NÃO passa por aqui (só execução).
+      // R4Q — janela do lote: só as linhas [inicioLote, fimLote) do arquivo
+      // gravam NESTA requisição. total_lotes é calculado também aqui para o
+      // log e para a resposta (o card recalcula do tamanho do arquivo).
+      const totalLotes = Math.max(1, Math.ceil(linhasEntrada.length / tamanhoLote))
+      const inicioLote = (lote - 1) * tamanhoLote
+      const fimLote = Math.min(linhasEntrada.length, lote * tamanhoLote)
+      const tempoLote0 = new Date().getTime()
+      // R5B — INÍCIO do lote com a janela de linhas (prova do dimensionamento:
+      // 10 linhas ≈ ~10 saves de contato + ~80 de historico ≈ 8s << 60s).
       console.log(
-        '[R5B] contato ' +
-          (i + 1) +
+        '[R5C] lote ' +
+          lote +
           '/' +
-          linhasEntrada.length +
-          ' linha ' +
-          lk +
-          ' id ' +
-          par.contato_id +
-          ' casou_por=' +
-          par.casou_por +
-          ' — gravando 9 campos',
+          totalLotes +
+          ' INÍCIO — linhas ' +
+          inicioLote +
+          '..' +
+          (fimLote - 1) +
+          ' de ' +
+          linhasEntrada.length,
       )
-      try {
-        const rec = $app.findRecordById('contacts', par.contato_id)
-        const dados = camposLinha(l)
-        let histLinha = 0
-        for (const campo in dados) {
-          const novo = dados[campo]
-          const vigentes = valoresVigentes[campo]
-          if (vigentes && novo !== '' && vigentes.indexOf(novo) === -1) {
-            divergencias.push({
-              id_provisorio: lk,
-              nome: par.nome_arquivo,
-              campo: campo,
-              valor_origem: novo,
-              valores_vigentes: vigentes.join(', '),
-            })
-            continue // NÃO acomoda: campo fora da lista vigente não grava
-          }
-          let anterior = ''
-          try {
-            anterior = rec.get(campo) || ''
-          } catch (_) {}
-          if (String(anterior) !== novo) {
-            rec.set(campo, novo)
-            const h = new Record($app.findCollectionByNameOrId('historico'))
-            h.set('colecao', 'contacts')
-            h.set('registro_id', rec.id)
-            h.set('campo', campo)
-            h.set('valor_anterior', String(anterior))
-            h.set('valor_novo', novo)
-            h.set('origem', 'importacao')
-            h.set('usuario', usuario)
-            $app.save(h)
-            histLinha++
-            histLote++
-          }
-        }
-        // R4h/R4o — TELEFONE na escrita: contacts.phones é json ARRAY de
-        // strings. O valor GRAVADO vem SEMPRE do ARQUIVO (digitosGravacao ←
-        // telefoneDaLinha(l), célula simples tipo "(61) 99918-6091") — o
-        // caminho de escrita NÃO usa a leitura do banco para decidir o valor.
-        // R4o (decisão da escola): a gravação SUBSTITUI O ARRAY INTEIRO pelo
-        // número completo do arquivo — os contatos com 2 telefones ficam com
-        // 1. A leitura do banco (lerPhonesJson) serve SÓ para o historico
-        // (valor_anterior) — e, se vier bytes/string crua, o parse evita lixo
-        // ASCII no historico. Arquivo sem telefone NÃO toca em phones.
-        const foneNovo = digitosGravacao(telefoneDaLinha(l))
-        if (foneNovo) {
-          let phonesBruto = null
-          try {
-            phonesBruto = rec.get('phones')
-          } catch (_) {}
-          const atual = lerPhonesJson(phonesBruto)
-          const antesJson = JSON.stringify(atual)
-          const novoJson = JSON.stringify([foneNovo])
-          if (antesJson !== novoJson) {
-            rec.set('phones', [foneNovo])
-            const h = new Record($app.findCollectionByNameOrId('historico'))
-            h.set('colecao', 'contacts')
-            h.set('registro_id', rec.id)
-            h.set('campo', 'phones')
-            h.set('valor_anterior', antesJson)
-            h.set('valor_novo', novoJson)
-            h.set('origem', 'importacao')
-            h.set('usuario', usuario)
-            $app.save(h)
-            histLinha++
-            histLote++
+      let atualizados = 0
+      let atualizadosLote = 0
+      let criadosLote = 0
+      let histLote = 0
+      let errosLote = 0
+      const erros = []
+      const camposLinha = (l) => ({
+        categorias: String(l.categorias || ''),
+        vinculo_familiar: String(l.vinculo_familiar || ''),
+        cpf: String(l.cpf || ''),
+        email: String(l.email || ''),
+        email_2: String(l.email_2 || ''),
+        sexo: String(l.sexo || ''),
+        nivel_cadastro: 'completo',
+        notes: String(l.observacoes || ''),
+      })
+      const valoresVigentes = {
+        categorias: [
+          'responsavel_familiar',
+          'colaborador',
+          'fornecedor',
+          'interessado',
+          'parceiro',
+          'ex_aluno',
+          'outro',
+        ],
+        vinculo_familiar: [
+          'mae',
+          'pai',
+          'avo',
+          'avo_materno',
+          'tio',
+          'tia',
+          'responsavel_legal',
+          'outro',
+        ],
+        sexo: ['M', 'F'],
+        nivel_cadastro: ['simples', 'completo'],
+      }
+
+      const porLinha = {}
+      for (let p = 0; p < pares.length; p++) porLinha[pares[p].linha] = pares[p]
+
+      // CRIAÇÕES — linhas sem par no banco viram contato novo (nunca mescla).
+      let criados = 0
+      const nomesCriadosNesteLote = {}
+      for (let c = 0; c < criacoes.length; c++) {
+        const cr = criacoes[c]
+        // R4Q — lote: criação só na janela deste lote
+        if (cr.indice < inicioLote || cr.indice >= fimLote) continue
+        let linhaOriginal = null
+        for (let i = 0; i < linhasEntrada.length; i++) {
+          if (codigoDaLinha(linhasEntrada[i], i) === cr.linha) {
+            linhaOriginal = linhasEntrada[i]
+            break
           }
         }
-        $app.save(rec)
-        atualizados++
-        atualizadosLote++
-        // R5B — após o save do contato: confirmado + quantos registros de
-        // historico este contato criou (LGPD: sem CPF/telefone no log).
+        if (!linhaOriginal) continue
+        // R4Q — IDEMPOTÊNCIA: lote reexecutado não duplica contato. Se já
+        // existe contato com o mesmo nome normalizado no banco (casamento por
+        // nome passa a pegá-lo) ou se o nome já foi criado nesta requisição,
+        // a criação é PULADA.
+        const nomeCriacao = nomeChave(nomeDaLinha(linhaOriginal))
+        if (
+          (nomeCriacao && porNome[nomeCriacao] && porNome[nomeCriacao].length > 0) ||
+          nomesCriadosNesteLote[nomeCriacao]
+        ) {
+          console.log('[R5B] linha ' + cr.linha + ' — criação pulada (idempotência: já existe)')
+          continue
+        }
+        nomesCriadosNesteLote[nomeCriacao] = true
+        etapaAtual = 'criando contato ' + cr.linha
+        try {
+          console.log(
+            '[R5B] linha ' +
+              cr.linha +
+              ' índice ' +
+              cr.indice +
+              ' — CRIANDO contato (nome-chave sem LGPD: ' +
+              nomeCriacao +
+              ')',
+          )
+          // R5C — new Record('nome') com STRING trava a requisição neste JSVM
+          // (500 em ~60ms, sem stack): o construtor exige o objeto Collection
+          // (padrão provado em r4_backup_excluir.js, que grava historico ok).
+          const rec = new Record($app.findCollectionByNameOrId('contacts'))
+          rec.set('team', teamId)
+          try {
+            rec.set('origin', 'import')
+          } catch (_) {}
+          try {
+            rec.set('canonical_name', nomeDaLinha(linhaOriginal))
+          } catch (_) {}
+          // R4h — criação já nasce com o telefone do arquivo (dígitos completos)
+          const fone = digitosGravacao(telefoneDaLinha(linhaOriginal))
+          if (fone) {
+            try {
+              rec.set('phones', [fone])
+            } catch (_) {}
+          }
+          const dados = camposLinha(linhaOriginal)
+          for (const campo in dados) {
+            if (String(dados[campo] || '') === '') continue
+            rec.set(campo, dados[campo])
+          }
+          $app.save(rec)
+          criados++
+          criadosLote++
+          console.log('[R5B] linha ' + cr.linha + ' — contato CRIADO')
+        } catch (errCri) {
+          // R5C — Tarefa 1: exceção real com etapa, mensagem completa e stack.
+          const msgCri = (errCri && errCri.message) || String(errCri)
+          const stackCri = (errCri && errCri.stack) || ''
+          erros.push(cr.linha + ' (' + cr.nome_arquivo + ') — etapa ' + etapaAtual + ': ' + msgCri)
+          errosLote++
+          console.error(
+            '[R5C] ERRO criação ' +
+              cr.linha +
+              ' — etapa ' +
+              etapaAtual +
+              ': ' +
+              msgCri +
+              (stackCri ? ' | stack: ' + stackCri : ''),
+          )
+        }
+      }
+
+      for (let i = 0; i < linhasEntrada.length; i++) {
+        const l = linhasEntrada[i]
+        const lk = codigoDaLinha(l, i)
+        const par = porLinha[lk]
+        if (!par) continue // bloqueada ou criação: não grava nesta passada
+        // R4Q — lote: só as linhas da janela deste lote gravam
+        if (i < inicioLote || i >= fimLote) continue
+        // R5B — INSTRUMENTAÇÃO DA EXECUÇÃO: uma linha por evento, prefixo
+        // [R5B]. LGPD: SEM conteúdo de CPF/telefone — só o código da linha
+        // (CONnnn), o índice e o ID do contato. A última linha antes de uma
+        // falha nomeia o contato e a etapa em curso (os 500 de 05/12 não
+        // tinham stack). A rota de análise NÃO passa por aqui (só execução).
         console.log(
           '[R5B] contato ' +
             (i + 1) +
-            ' confirmado — historico criado: ' +
-            histLinha +
-            ' registro(s)',
+            '/' +
+            linhasEntrada.length +
+            ' linha ' +
+            lk +
+            ' id ' +
+            par.contato_id +
+            ' casou_por=' +
+            par.casou_por +
+            ' — gravando 9 campos',
         )
-      } catch (errEsc) {
-        erros.push(lk + ' (' + par.nome_arquivo + '): ' + errEsc.message)
-        errosLote++
-        console.error(
-          '[R5B] ERRO gravação ' + lk + ' (' + par.nome_arquivo + '): ' + errEsc.message,
-        )
+        etapaAtual = 'contato ' + lk + ' — lendo registro do banco'
+        try {
+          const rec = $app.findRecordById('contacts', par.contato_id)
+          const dados = camposLinha(l)
+          let histLinha = 0
+          for (const campo in dados) {
+            const novo = dados[campo]
+            const vigentes = valoresVigentes[campo]
+            if (vigentes && novo !== '' && vigentes.indexOf(novo) === -1) {
+              divergencias.push({
+                id_provisorio: lk,
+                nome: par.nome_arquivo,
+                campo: campo,
+                valor_origem: novo,
+                valores_vigentes: vigentes.join(', '),
+              })
+              continue // NÃO acomoda: campo fora da lista vigente não grava
+            }
+            let anterior = ''
+            try {
+              anterior = rec.get(campo) || ''
+            } catch (_) {}
+            if (String(anterior) !== novo) {
+              // R5C — rastro campo a campo: se a requisição morrer aqui (mesmo
+              // em pânico que escape ao try/catch da JSVM), o log nomeia o
+              // contato, a linha e o CAMPO exato em que morreu.
+              etapaAtual = 'contato ' + lk + ' campo ' + campo + ' — gravando'
+              console.log('[R5C] ' + etapaAtual)
+              rec.set(campo, novo)
+              const h = new Record($app.findCollectionByNameOrId('historico'))
+              h.set('colecao', 'contacts')
+              h.set('registro_id', rec.id)
+              h.set('campo', campo)
+              h.set('valor_anterior', String(anterior))
+              h.set('valor_novo', novo)
+              h.set('origem', 'importacao')
+              h.set('usuario', usuario)
+              $app.save(h)
+              histLinha++
+              histLote++
+            }
+          }
+          // R4h/R4o — TELEFONE na escrita: contacts.phones é json ARRAY de
+          // strings. O valor GRAVADO vem SEMPRE do ARQUIVO (digitosGravacao ←
+          // telefoneDaLinha(l), célula simples tipo "(61) 99918-6091") — o
+          // caminho de escrita NÃO usa a leitura do banco para decidir o valor.
+          // R4o (decisão da escola): a gravação SUBSTITUI O ARRAY INTEIRO pelo
+          // número completo do arquivo — os contatos com 2 telefones ficam com
+          // 1. A leitura do banco (lerPhonesJson) serve SÓ para o historico
+          // (valor_anterior) — e, se vier bytes/string crua, o parse evita lixo
+          // ASCII no historico. Arquivo sem telefone NÃO toca em phones.
+          const foneNovo = digitosGravacao(telefoneDaLinha(l))
+          if (foneNovo) {
+            let phonesBruto = null
+            try {
+              phonesBruto = rec.get('phones')
+            } catch (_) {}
+            const atual = lerPhonesJson(phonesBruto)
+            const antesJson = JSON.stringify(atual)
+            const novoJson = JSON.stringify([foneNovo])
+            if (antesJson !== novoJson) {
+              etapaAtual = 'contato ' + lk + ' campo phones — gravando'
+              console.log('[R5C] ' + etapaAtual)
+              rec.set('phones', [foneNovo])
+              const h = new Record($app.findCollectionByNameOrId('historico'))
+              h.set('colecao', 'contacts')
+              h.set('registro_id', rec.id)
+              h.set('campo', 'phones')
+              h.set('valor_anterior', antesJson)
+              h.set('valor_novo', novoJson)
+              h.set('origem', 'importacao')
+              h.set('usuario', usuario)
+              $app.save(h)
+              histLinha++
+              histLote++
+            }
+          }
+          $app.save(rec)
+          atualizados++
+          atualizadosLote++
+          // R5B — após o save do contato: confirmado + quantos registros de
+          // historico este contato criou (LGPD: sem CPF/telefone no log).
+          console.log(
+            '[R5B] contato ' +
+              (i + 1) +
+              ' confirmado — historico criado: ' +
+              histLinha +
+              ' registro(s)',
+          )
+        } catch (errEsc) {
+          // R5C — Tarefa 1: NUNCA engolir. Mensagem completa + stack + etapa em
+          // curso; o detalhe volta ao cliente dentro de erros[] da resposta.
+          const msgEsc = (errEsc && errEsc.message) || String(errEsc)
+          const stackEsc = (errEsc && errEsc.stack) || ''
+          erros.push(lk + ' (' + par.nome_arquivo + ') — etapa ' + etapaAtual + ': ' + msgEsc)
+          errosLote++
+          console.error(
+            '[R5C] ERRO gravação ' +
+              lk +
+              ' (' +
+              par.nome_arquivo +
+              ') — etapa ' +
+              etapaAtual +
+              ': ' +
+              msgEsc +
+              (stackEsc ? ' | stack: ' + stackEsc : ''),
+          )
+        }
       }
-    }
-    const tempoLoteMs = new Date().getTime() - tempoLote0
-    console.log(
-      '[R5B] lote ' +
-        lote +
-        '/' +
-        totalLotes +
-        ' FIM em ' +
-        tempoLoteMs +
-        'ms — atualizados ' +
-        atualizadosLote +
-        ', criados ' +
-        criadosLote +
-        ', historico ' +
-        histLote +
-        ', erros ' +
-        errosLote,
-    )
+      const tempoLoteMs = new Date().getTime() - tempoLote0
+      console.log(
+        '[R5C] lote ' +
+          lote +
+          '/' +
+          totalLotes +
+          ' FIM em ' +
+          tempoLoteMs +
+          'ms — atualizados ' +
+          atualizadosLote +
+          ', criados ' +
+          criadosLote +
+          ', historico ' +
+          histLote +
+          ', erros ' +
+          errosLote,
+      )
 
-    return e.json(200, {
-      success: erros.length === 0,
-      modo: modo,
-      versao_hook: VERSAO_HOOK,
-      build_hash: BUILD_HASH,
-      lote: lote,
-      tamanho_lote: tamanhoLote,
-      total_lotes: totalLotes,
-      contatos_no_lote: atualizadosLote + criadosLote,
-      tempo_lote_ms: tempoLoteMs,
-      lote_concluido: true,
-      resumo: resumo,
-      total_linhas: linhasEntrada.length,
-      total_contatos_banco: totalBanco,
-      atualizados: atualizados,
-      criados: criados,
-      sem_par: semParBanco.length,
-      bloqueante: bloqueios.length > 0,
-      bloqueios: bloqueios,
-      colisoes: [],
-      divergencias: divergencias,
-      criados_lista: [],
-      sem_par_lista: semParBanco.map((s) => ({
-        id: s.id,
-        nome: s.nome,
-        telefone: s.telefone,
-        criado_em: '',
-      })),
-      pares_repetidos: paresRepetidos,
-      casos_escola: casosEscola,
-      formatos_telefone_banco: formatosBanco,
-      vazios_pos_limpeza: vaziosPosLimpeza,
-      sem_par_nomes: [],
-      erros: erros,
-    })
+      return e.json(200, {
+        success: erros.length === 0,
+        modo: modo,
+        versao_hook: VERSAO_HOOK,
+        build_hash: BUILD_HASH,
+        lote: lote,
+        tamanho_lote: tamanhoLote,
+        total_lotes: totalLotes,
+        contatos_no_lote: atualizadosLote + criadosLote,
+        tempo_lote_ms: tempoLoteMs,
+        lote_concluido: true,
+        resumo: resumo,
+        total_linhas: linhasEntrada.length,
+        total_contatos_banco: totalBanco,
+        atualizados: atualizados,
+        criados: criados,
+        sem_par: semParBanco.length,
+        bloqueante: bloqueios.length > 0,
+        bloqueios: bloqueios,
+        colisoes: [],
+        divergencias: divergencias,
+        criados_lista: [],
+        sem_par_lista: semParBanco.map((s) => ({
+          id: s.id,
+          nome: s.nome,
+          telefone: s.telefone,
+          criado_em: '',
+        })),
+        pares_repetidos: paresRepetidos,
+        casos_escola: casosEscola,
+        formatos_telefone_banco: formatosBanco,
+        vazios_pos_limpeza: vaziosPosLimpeza,
+        sem_par_nomes: [],
+        erros: erros,
+        etapa_erro: etapaAtual,
+      })
+    } catch (errFatal) {
+      // R5C — Tarefa 1: exceção REAL com a etapa em curso, mensagem completa
+      // e stack — proibido engolir. LGPD: nada de CPF/telefone completo.
+      const msgFatal = (errFatal && errFatal.message) || String(errFatal)
+      const stackFatal = (errFatal && errFatal.stack) || ''
+      console.error(
+        '[R5C] ERRO FATAL execução — etapa ' +
+          etapaAtual +
+          ': ' +
+          msgFatal +
+          (stackFatal ? ' | stack: ' + stackFatal : ''),
+      )
+      return e.json(500, {
+        success: false,
+        modo: 'executar',
+        error: 'Erro na execução — etapa ' + etapaAtual + ': ' + msgFatal,
+        message: 'Erro na execução — etapa ' + etapaAtual + ': ' + msgFatal,
+        etapa: etapaAtual,
+        erros: ['etapa ' + etapaAtual + ': ' + msgFatal],
+      })
+    }
   },
   $apis.requireAuth(),
 )
