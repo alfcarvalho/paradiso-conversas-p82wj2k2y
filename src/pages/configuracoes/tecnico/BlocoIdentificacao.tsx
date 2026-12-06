@@ -51,9 +51,11 @@ export default function BlocoIdentificacao() {
   // comparação fica declarada como "não aplicável" (REGRAS §13).
   const linhas: { rotulo: string; valor: string; lidoEm: string; detalhe?: string }[] = [
     {
-      rotulo: 'Versão declarada no código (não é a versão publicada)',
+      rotulo: 'Versão do frontend (build)',
       valor: VERSAO_FRONTEND,
       lidoEm: formatarAgora(consultadoEm),
+      detalhe:
+        'Valor ainda vem de src/lib/versao.ts (digitação manual) — o define do Vite é arquivo gerenciado pela plataforma e não aceita __BUILD_VERSION__.',
     },
     {
       rotulo: 'Versão do hook de contacts',
