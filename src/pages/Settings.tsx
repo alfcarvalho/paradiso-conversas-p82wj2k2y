@@ -71,9 +71,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { CardBackups } from '@/components/CardBackups'
-import { CardCargaContacts } from '@/components/CardCargaContacts'
-import { CardSaudePublicacao } from '@/components/CardSaudePublicacao'
 import { useToast } from '@/hooks/use-toast'
 import type { SchoolGrade, SchoolClass, SchoolSegment, SchoolShift } from '@/types/crm'
 
@@ -680,7 +677,7 @@ export const Settings: React.FC = () => {
       <div>
         <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <SettingsIcon className="w-5 h-5 text-teal-600" />
-          <span>Configurações da Escola & Estrutura Pedagógica</span>
+          <span>Configurações</span>
         </h1>
       </div>
 
@@ -719,16 +716,6 @@ export const Settings: React.FC = () => {
             </div>
             <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
           </Link>
-
-          {/* CARGA R4 — importador de contacts, ao lado do card de backups */}
-          <CardCargaContacts />
-
-          {/* BACKUPS (r26 + R4) — download, exclusão com trava dos 5 mais
-              recentes e seleção múltipla. Gerar ficou no fim do card. */}
-          <CardBackups />
-
-          {/* R5A — saúde da publicação: teste de fumaça das rotas críticas */}
-          <CardSaudePublicacao />
         </div>
       )}
 

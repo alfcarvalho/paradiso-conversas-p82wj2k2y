@@ -2,6 +2,9 @@ import BlocoIdentificacao from '@/pages/configuracoes/tecnico/BlocoIdentificacao
 import BlocoColecoes from '@/pages/configuracoes/tecnico/BlocoColecoes'
 import BlocoReconciliacao from '@/pages/configuracoes/tecnico/BlocoReconciliacao'
 import BlocoInvisiveis from '@/pages/configuracoes/tecnico/BlocoInvisiveis'
+import BlocoCarga from '@/pages/configuracoes/tecnico/BlocoCarga'
+import BlocoBackup from '@/pages/configuracoes/tecnico/BlocoBackup'
+import BlocoPublicacao from '@/pages/configuracoes/tecnico/BlocoPublicacao'
 
 export default function Tecnico() {
   return (
@@ -31,6 +34,12 @@ export default function Tecnico() {
       <BlocoReconciliacao />
 
       <BlocoInvisiveis />
+
+      <BlocoCarga />
+
+      <BlocoBackup />
+
+      <BlocoPublicacao />
 
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
         O card de saúde compara uma constante digitada à mão com a versão do backend. Por isso ele

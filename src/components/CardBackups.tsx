@@ -203,7 +203,7 @@ export const CardBackups: React.FC = () => {
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-slate-900">Backups do banco</p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 max-w-prose leading-relaxed">
               Os 5 mais recentes são permanentemente protegidos — a exclusão só é permitida a partir
               do sexto. Toda exclusão exige confirmar o nome do arquivo.
             </p>
