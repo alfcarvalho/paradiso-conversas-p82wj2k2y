@@ -1,11 +1,29 @@
-# REGRAS — Paradiso Conversas v1.5
+# REGRAS — Paradiso Conversas v1.5.2
 
-Atualizado em 06/12/2026 (UTC-3). Substitui integralmente a v1.2 de
-04/12/2026.
+Atualizado em 06/12/2026 (UTC-3). v1.5.2: acrescenta economia de
+créditos (item 19). v1.5.1: vocabulário e marcação de meta. Substitui
+integralmente a v1.2 de 04/12/2026.
 
 Toda rodada começa declarando, na primeira linha da resposta:
-"REGRAS v1.5 — N linhas lidas". Sem essa linha, a rodada é inválida e
+"REGRAS v1.5.2 — N linhas lidas". Sem essa linha, a rodada é inválida e
 deve ser repetida.
+
+## 0. Vocabulário e tipos de regra
+
+Neste documento, "Skip" significa o agente que executa rodadas e produz
+código. Não significa o código de servidor que ele escreve. Quando a
+regra se referir ao código em execução, dirá "hook", "servidor" ou
+"tela do sistema".
+
+Este documento contém dois tipos de afirmação:
+
+[INVARIANTE] — vale hoje. Violação é defeito e deve ser corrigida.
+[META] — estado desejado, ainda não alcançado. A diferença entre a meta
+e o presente é dívida registrada no ESTADO, não divergência do
+documento. O Skip não deve propor mudar a regra para adequá-la ao
+projeto.
+
+Afirmação sem marcação é invariante.
 
 ## 1. O que é o sistema
 
@@ -62,19 +80,19 @@ casamento, nunca chave de identidade.
   children e pelo responsável.
 - deals é fila de triagem, não base de pessoas. Nada é apagado dela:
   cada registro recebe estado (pendente, importado, mesclado,
-  descartado) e, quando aplicável, o contato resultante.
+  descartado) e, quando aplicável, o contato resultante. [META]
 - categorias diz quem a pessoa é na relação com a escola. Vínculo
   escolar é campo próprio e independente. Não se cria categoria para
   resolver falta de campo.
 - Nenhuma lista de pessoas é montada a partir de deals. Um registro de
-  deals só aparece na tela de contatos depois de virar contato.
+  deals só aparece na tela de contatos depois de virar contato. [META]
 
 ## 6. Invariantes técnicos
 
 - Todo acesso a dados passa pela camada de dados. Nenhuma chamada
-  direta de coleção fora dela.
+  direta de coleção fora dela. [META]
 - Uma tela declara de qual coleção lê. Duas telas do mesmo assunto não
-  podem ler bases diferentes para o mesmo dado.
+  podem ler bases diferentes para o mesmo dado. [META]
 - Credenciais só em variáveis de ambiente.
 - Nenhuma dependência nova sem pedido explícito.
 - Manter nomes de tabelas, campos e funções existentes. Não traduzir,
@@ -122,7 +140,9 @@ sem arrastar os outros.
   medido agora é HERDADO ou NÃO VERIFICADO.
 - Contagem de registros só pelos contadores do próprio sistema. A
   ferramenta de leitura não agrega e trunca a saída: nunca pedir
-  contagem por ela.
+  contagem por ela. O agente não tenta contornar essa limitação com
+  paginação nem com consultas repetidas ao banco; se o contador não
+  existir, a contagem é declarada indisponível.
 
 ## 10. Fuso horário
 
@@ -145,9 +165,9 @@ Skip Cloud. Arquivos .md do projeto não são alcançáveis pela interface.
 
 ## 12. Cargas de dados
 
-O Skip não grava dados a partir de planilha. A carga é sempre uma tela
-do sistema operada por usuário logado. Nenhuma rodada pode pedir ao
-Skip que execute, agende ou grave carga.
+O Skip não executa carga de dados. A carga é sempre uma tela do sistema
+operada por usuário logado, acionando hook de servidor. Nenhuma rodada
+pode pedir ao agente que execute, agende ou grave carga.
 
 Planilha de carga não pode ser gerada por reconstrução. Toda coluna
 declara origem: arquivo, aba e coluna.
@@ -184,7 +204,7 @@ backend em execução. Enquanto for assim, o resultado dele não é
 evidência de publicação dessincronizada e não justifica republicar.
 
 A versão do frontend deve vir do build, não de constante editada por
-pessoa.
+pessoa. [META]
 
 ## 14. Operação e administração
 
@@ -210,7 +230,7 @@ dado.
 
 Toda ferramenta técnica vive em uma tela única, alcançada por um único
 caminho a partir de configurações. Essa tela nasce como pasta, com um
-arquivo por bloco, nunca como arquivo único.
+arquivo por bloco, nunca como arquivo único. [META]
 
 Ferramenta técnica nova entra nessa tela, nunca em tela de operação.
 
@@ -251,3 +271,21 @@ na secretaria); nada fora do escopo foi alterado; o LOG foi atualizado.
 
 Português do Brasil na interface e nas respostas. Código e comentários
 no padrão que já existe no projeto.
+
+## 19. Economia de créditos
+
+Cada rodada tem custo, e o custo cresce com número de escritas, de
+leituras de verificação e de reexecuções.
+
+- Uma escrita por arquivo. Nunca escrever, reverter e reescrever.
+- Não reler arquivo recém-gravado para conferir. A confirmação é o
+  retorno da operação de escrita, não uma segunda leitura.
+- Preferir sobrescrita integral a localizar/substituir sempre que o
+  conteúdo completo estiver disponível. Localizar/substituir custa uma
+  operação por trecho e falha quando o alvo está quebrado em linhas.
+- Operações simples e independentes, em arquivos distintos, vão na
+  mesma rodada e no mesmo commit.
+- Trecho não localizado: parar e reportar. Nunca tentar variantes em
+  sequência. Tentativa e erro automático é o maior consumidor.
+- Nenhuma varredura exploratória no fim. O critério de pronto é o
+  retorno das operações e o teste de fumaça.
