@@ -704,6 +704,22 @@ export const Settings: React.FC = () => {
             <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
           </Link>
 
+          <Link
+            to="/configuracoes/tecnico"
+            className="flex items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs transition-colors hover:bg-amber-100/60"
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center shrink-0">
+              <Info className="w-5 h-5 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-slate-900">Painel técnico</p>
+              <p className="text-xs text-slate-500">
+                Desenvolvimento, migração, carga, backup e diagnóstico
+              </p>
+            </div>
+            <ArrowUp className="w-4 h-4 text-amber-600 -rotate-45" />
+          </Link>
+
           {/* CARGA R4 — importador de contacts, ao lado do card de backups */}
           <CardCargaContacts />
 

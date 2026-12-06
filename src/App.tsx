@@ -20,6 +20,7 @@ import { ContatosRevisao } from '@/pages/ContatosRevisao'
 import MinhaEquipe from '@/pages/MinhaEquipe'
 import { Conversas } from '@/pages/conversas/Conversas'
 import { RegrasTags } from '@/pages/configuracoes/RegrasTags'
+import Tecnico from '@/pages/configuracoes/tecnico/Tecnico'
 import NotFound from '@/pages/NotFound'
 
 /** Run 20c-2 — destino único das rotas públicas e das páginas desligadas:
@@ -277,6 +278,14 @@ export function App() {
                 element={
                   <AreaGuard area="direcao">
                     <RegrasTags />
+                  </AreaGuard>
+                }
+              />
+              <Route
+                path="/configuracoes/tecnico"
+                element={
+                  <AreaGuard area="direcao">
+                    <Tecnico />
                   </AreaGuard>
                 }
               />
