@@ -1,11 +1,12 @@
-# REGRAS — Paradiso Conversas v1.5.2
+# REGRAS — Paradiso Conversas v1.5.3
 
-Atualizado em 06/12/2026 (UTC-3). v1.5.2: acrescenta economia de
-créditos (item 19). v1.5.1: vocabulário e marcação de meta. Substitui
-integralmente a v1.2 de 04/12/2026.
+Atualizado em 06/12/2026 (UTC-3). v1.5.3: declara as coleções
+identificadas, corrige o papel de deals e cria a regra de exclusão.
+v1.5.2: economia de créditos. v1.5.1: vocabulário e marcação de meta.
+Substitui integralmente a v1.2 de 04/12/2026.
 
 Toda rodada começa declarando, na primeira linha da resposta:
-"REGRAS v1.5.2 — N linhas lidas". Sem essa linha, a rodada é inválida e
+"REGRAS v1.5.3 — N linhas lidas". Sem essa linha, a rodada é inválida e
 deve ser repetida.
 
 ## 0. Vocabulário e tipos de regra
@@ -54,13 +55,24 @@ de leads, automações de marketing.
 
 ## 4. Bases legítimas
 
-Coleções confirmadas: contacts, students, enrollments,
-whatsapp_conversations, historico, tags, tags_regras, message_templates,
-template_categories, whatsapp_templates, users, teams, team_members,
-invitations, deals, activities, notifications, pipeline_stages.
+O ambiente tem 51 coleções. Trinta e duas estão identificadas e
+declaradas. As 19 restantes não estão identificadas e entram na triagem
+de estados do item 15. Parte delas pode ser interna do PocketBase
+(\_collections, \_migrations, \_superusers e afins), que não conta como
+coleção do sistema — a confirmar.
 
-O ambiente tem 51 coleções. As demais não estão declaradas e entram na
-triagem de estados do item 15.
+Em uso de operação (16): contacts, students, enrollments, school_grades,
+school_classes, whatsapp_conversations, historico, tags, tags_regras,
+teams, team_members, users, invitations, message_templates,
+template_categories, whatsapp_templates.
+
+Base histórica congelada (1): deals.
+
+Acessadas apenas por serviços sem chamador, preservadas (15):
+pipeline_stages, activities, notifications, referrals, interactions,
+occurrences, events, event_attendance, satisfaction_surveys,
+knowledge_base, knowledge_base_items, founding_families, birthdays,
+wallets, agent_audit_log.
 
 Criar coleção nova exige decisão explícita registrada no LOG. Campo novo
 vai em coleção existente; não justifica coleção nova.
@@ -78,14 +90,17 @@ casamento, nunca chave de identidade.
   invisível.
 - students é base separada porque aluno não tem celular. Ligada por
   children e pelo responsável.
-- deals é fila de triagem, não base de pessoas. Nada é apagado dela:
-  cada registro recebe estado (pendente, importado, mesclado,
-  descartado) e, quando aplicável, o contato resultante. [META]
+- deals é base congelada, importada do RD Station. Não recebe escrita de
+  dado de pessoa: a única escrita existente em deals (last_activity_at,
+  crm.ts:693) está dentro de createActivity, função sem chamador.
+  [META] O destino é que deals vire fila de triagem, com estado por
+  registro (pendente, importado, mesclado, descartado) e nada apagado.
 - categorias diz quem a pessoa é na relação com a escola. Vínculo
   escolar é campo próprio e independente. Não se cria categoria para
   resolver falta de campo.
-- Nenhuma lista de pessoas é montada a partir de deals. Um registro de
-  deals só aparece na tela de contatos depois de virar contato. [META]
+- [META] Nenhuma lista de pessoas é montada a partir de deals. Hoje
+  /contatos lê deals e exibe seus registros (Contacts.tsx:175), com
+  contacts entrando apenas como mapa de tags.
 
 ## 6. Invariantes técnicos
 
@@ -126,6 +141,9 @@ sem arrastar os outros.
 9. Se o pedido contrariar estas regras, parar e apontar o conflito.
 10. Não classificar registro como teste, demonstração ou lixo por
     semelhança de nome ou de padrão. Só com confirmação explícita.
+11. Não classificar serviço, tela ou coleção como morto com base em uma
+    única busca. Antes de declarar morto, procurar chamadores por nome
+    de serviço e por nome de método.
 
 ## 9. Protocolo de rodada
 
@@ -274,18 +292,44 @@ no padrão que já existe no projeto.
 
 ## 19. Economia de créditos
 
-Cada rodada tem custo, e o custo cresce com número de escritas, de
-leituras de verificação e de reexecuções.
+No modo agente, rodada com qualquer escrita custa 10 créditos; rodada
+apenas de leitura custa 1. No modo chat, 1 crédito por rodada e sem
+escrita. O custo é por tentativa, não por tamanho do texto.
 
+- Escritas se acumulam e entram numa rodada só. Leitura nunca carrega
+  escrita: um único item de escrita transforma uma rodada de 1 crédito
+  em 10.
+- Rodada apenas de leitura não escreve linha no LOG. As descobertas
+  ficam no ESTADO; o LOG registra mudança, não diagnóstico.
 - Uma escrita por arquivo. Nunca escrever, reverter e reescrever.
 - Não reler arquivo recém-gravado para conferir. A confirmação é o
-  retorno da operação de escrita, não uma segunda leitura.
+  retorno da operação de escrita.
 - Preferir sobrescrita integral a localizar/substituir sempre que o
-  conteúdo completo estiver disponível. Localizar/substituir custa uma
-  operação por trecho e falha quando o alvo está quebrado em linhas.
-- Operações simples e independentes, em arquivos distintos, vão na
-  mesma rodada e no mesmo commit.
+  conteúdo completo estiver disponível.
 - Trecho não localizado: parar e reportar. Nunca tentar variantes em
-  sequência. Tentativa e erro automático é o maior consumidor.
-- Nenhuma varredura exploratória no fim. O critério de pronto é o
-  retorno das operações e o teste de fumaça.
+  sequência.
+- Linha de LOG nunca contém valor que só existe depois da escrita.
+  Contagem de linhas e hash de commit entram na rodada seguinte, em
+  linha própria.
+- Erro em linha de LOG não se corrige editando. Acrescenta-se uma linha
+  de correção que referencia a anterior.
+
+## 20. Exclusão e visibilidade
+
+Exclusão pode ser lógica (campo deleted) ou física (registro apagado).
+Hoje convivem as duas sem regra comum, e isso produz dois defeitos:
+registro destruído sem volta e registro invisível.
+
+- Exclusão física exige confirmação explícita que nomeia o registro a
+  ser apagado. Nunca em ação de um clique.
+- Unificação de registros não apaga. O perdedor passa a estado mesclado,
+  preservando id, campos e vínculo com o vencedor.
+- Exclusão lógica exige caminho visível de restauração. Enquanto esse
+  caminho não existir, a tela que exclui avisa que a operação não tem
+  volta pela interface.
+- Registro excluído não é registro invisível. Toda lista que filtra
+  deleted=true declara na própria tela quantos registros excluídos
+  existem, com caminho para vê-los.
+- O mesmo vale para cadastro incompleto: existe, aparece, está marcado.
+- Nenhuma operação do sistema produz registro que exista no banco e não
+  apareça em lugar nenhum.
