@@ -42,7 +42,27 @@ import {
   type EstadoR4,
 } from '@/services/cargaContacts'
 
-const VERSAO_ESPERADA = 'R5B 0.0.622'
+// R5D — TRAVA DE VERSÃO: aceita a versão reportada pelo /estado quando ela é
+// R5C ou MAIS NOVA (nunca mais antiga que R5C). Comparação por pares
+// (rodada, build): 'R5C 0.0.626' → { r: 'R5C', b: 626 }; a trava abre com
+// { r === 'R5C' && b >= 626 } ou com rodada posterior (R5D, R6…).
+const VERSAO_MINIMA = { r: 'R5C', b: 626 }
+const ROTULO_ESPERADO = 'R5C 0.0.626'
+const parseVersaoHook = (v?: string | null) => {
+  const m = /([A-Z0-9]+)\s+0\.0\.(\d+)/.exec(String(v || ''))
+  return m ? { r: m[1], b: parseInt(m[2], 10) } : null
+}
+const versaoSuficiente = (v?: string | null) => {
+  const p = parseVersaoHook(v)
+  if (!p) return false
+  if (p.r === VERSAO_MINIMA.r) return p.b >= VERSAO_MINIMA.b
+  // R5D — rodada diferente da mínima: o critério é o BUILD (monotônico global,
+  // cresce a cada publicação), não uma lista de rodadas — 'R5D' não está na
+  // lista antiga e indexOf devolvia -1, travando o botão de novo. Regra:
+  // recusa qualquer build anterior ao da mínima (nunca versão mais antiga).
+  const buildMinimo = VERSAO_MINIMA.b // 626
+  return p.b >= buildMinimo
+}
 // R5B — LOTE DE 10 LINHAS (tarefa 1): a execução de 19:26 de 05/12 provou
 // ~140ms POR OPERAÇÃO DE GRAVAÇÃO — lote 40 ≈ 400 operações ≈ 56s = teto do
 // gateway (500 sem gravar). Lote 10 ≈ ~56 operações ≈ 8s, longe do teto;
@@ -93,7 +113,9 @@ export const CardCargaContacts: React.FC = () => {
 
   // R4Q — trava de versão calculada no cliente: o hook devolve a versão em
   // execução lida em tempo de execução; o card compara com a esperada.
-  const versaoOk = estado?.versao_hook === VERSAO_ESPERADA
+  // R5D — a comparação passa a ser "R5C 0.0.626 ou mais nova" (nunca mais
+  // antiga), porque o hook correto pode ser publicado com build posterior.
+  const versaoOk = versaoSuficiente(estado?.versao_hook)
 
   const escolherArquivo = async (f: File | null) => {
     setRelatorio(null)
@@ -238,7 +260,7 @@ export const CardCargaContacts: React.FC = () => {
                     {estado.versao_hook}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    versão do hook em execução (esperada {VERSAO_ESPERADA})
+                    versão do hook em execução (mínima {ROTULO_ESPERADO})
                   </p>
                 </div>
                 <div className="rounded-lg bg-white border border-slate-200 p-2">
@@ -818,8 +840,9 @@ export const CardCargaContacts: React.FC = () => {
                 )}
                 {!versaoOk && (
                   <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs font-semibold text-amber-800">
-                    Versão do hook em execução ({estado?.versao_hook || 'desconhecida'}) não é a
-                    esperada ({VERSAO_ESPERADA}) — o botão fica travado até o hook novo estar no ar.
+                    Versão do hook em execução ({estado?.versao_hook || 'desconhecida'}) é mais
+                    antiga que a mínima ({ROTULO_ESPERADO}) — o botão fica travado até o hook novo
+                    estar no ar.
                   </p>
                 )}
                 <Button
@@ -836,7 +859,7 @@ export const CardCargaContacts: React.FC = () => {
                     ? 'Botão travado — o servidor também recusa (409). NADA será gravado neste estado.'
                     : !versaoOk
                       ? 'Botão travado pela versão do hook — publique o hook novo antes de executar.'
-                      : 'A execução vai em lotes de 40 linhas, com historico campo a campo. Nada é excluído ou arquivado; um lote que falhe pode ser retomado sozinho.'}
+                      : 'A execução vai em lotes de 10 linhas, com historico campo a campo. Nada é excluído ou arquivado; um lote que falhe pode ser retomado sozinho.'}
                 </p>
               </div>
             )}

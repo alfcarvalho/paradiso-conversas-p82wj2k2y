@@ -61,8 +61,8 @@ routerAdd(
   'GET',
   '/backend/v1/r4/contacts/estado',
   (e) => {
-    const VERSAO_HOOK = 'R5C 0.0.626'
-    const BUILD_HASH = '0.0.626'
+    const VERSAO_HOOK = 'R5D 0.0.627'
+    const BUILD_HASH = '0.0.627'
     const info = e.requestInfo()
     const auth = info.auth
     if (!auth || !auth.id) {
@@ -84,9 +84,14 @@ routerAdd(
     const diaHoje = agora.toISOString().substring(0, 10)
     const amanha = new Date(agora.getTime() + 86400000).toISOString().substring(0, 10)
 
-    // Parser compacto de phones — MESMA regra da R4o. Copiado DENTRO do
-    // callback (helpers top-level não sobrevivem ao deploy da JSVM) e sem
-    // registro de falhas: aqui é só a prova de leitura do card.
+    // Parser compacto de phones — MESMA regra da R4o/R5D (bytes ANTES do
+    // branch de objeto). Copiado DENTRO do callback (helpers top-level não
+    // sobrevivem ao deploy da JSVM) e sem registro de falhas: aqui é só a
+    // prova de leitura do card.
+    // R5D — ORDEM CORRIGIDA: um byte-slice da Goja responde typeof 'object',
+    // então o teste de BYTES vem ANTES do branch de objeto — o ramo antigo
+    // iterava chaves numéricas e devolvia cada byte, e o /estado exibia lixo
+    // ASCII ("91 34 54 49 57…") na prova de leitura do card.
     const parseFone = (valor) => {
       let texto = ''
       if (valor === null || valor === undefined) texto = ''
@@ -96,31 +101,37 @@ routerAdd(
         const partes = []
         for (let i = 0; i < valor.length; i++) partes.push(String(valor[i] || ''))
         texto = partes.join(' ')
-      } else if (typeof valor === 'object') {
+      } else if (
+        valor &&
+        typeof valor === 'object' &&
+        typeof valor.length === 'number' &&
+        valor.length > 0
+      ) {
+        // BYTES/array-like (byte-slice cru) — testado ANTES do branch de
+        // objeto: juntar os códigos como caracteres e tentar parse abaixo.
+        let s = ''
+        let okBytes = true
+        try {
+          for (let i = 0; i < valor.length; i++) {
+            const b = valor[i]
+            if (typeof b !== 'number' || b < 0 || b > 255) {
+              okBytes = false
+              break
+            }
+            s += String.fromCharCode(b)
+          }
+        } catch (_) {
+          okBytes = false
+        }
+        texto = okBytes ? s : String(valor)
+      } else if (valor && typeof valor === 'object') {
         const partes = []
         for (const k in valor) {
           if (Object.prototype.hasOwnProperty.call(valor, k)) partes.push(String(valor[k] || ''))
         }
         texto = partes.join(' ')
       } else {
-        // bytes/array-like: juntar os códigos como caracteres e tentar parse
-        try {
-          const len = valor.length
-          let s = ''
-          if (typeof len === 'number' && len > 0) {
-            for (let i = 0; i < len; i++) {
-              const b = valor[i]
-              if (typeof b !== 'number' || b < 0 || b > 255) {
-                s = ''
-                break
-              }
-              s += String.fromCharCode(b)
-            }
-          }
-          texto = s || String(valor)
-        } catch (_) {
-          texto = String(valor)
-        }
+        texto = String(valor)
       }
       const aparado = String(texto).trim()
       if (
@@ -272,8 +283,8 @@ routerAdd(
     }
 
     const corpo = info.body || {}
-    const VERSAO_HOOK = 'R5C 0.0.626'
-    const BUILD_HASH = '0.0.626'
+    const VERSAO_HOOK = 'R5D 0.0.627'
+    const BUILD_HASH = '0.0.627'
     // R5C — etapa em curso, visível no catch-all: a cada operação de gravação
     // ela é atualizada; qualquer exceção sai com o contato/linha/campo exato.
     let etapaAtual = 'leitura do banco e casamento'
@@ -321,49 +332,52 @@ routerAdd(
     const parseFalhas = []
     const lerPhonesJson = (valor) => {
       if (valor === null || valor === undefined) return []
-      // 1. array real (ou objeto json já interpretado pela Goja)
+      // R5D — ORDEM CORRIGIDA (causa raiz da rodada): em Goja, rec.get('phones')
+      // devolve o BYTE-SLICE cru do campo json, e um byte-slice é "object" —
+      // o branch `typeof === 'object'` que vinha ANTES capturava os bytes e
+      // iterava chaves numéricas, devolvendo cada byte como elemento
+      // ("913454495757..." vira "só dígitos" falso e chave ASCII). Ordem nova:
+      // array real → BYTES primeiro → string/objeto → JSON.parse.
       if (Array.isArray(valor)) return valor
-      if (typeof valor === 'object') {
+      if (typeof valor === 'string') return [valor]
+      if (typeof valor === 'number' || typeof valor === 'boolean') return [String(valor)]
+      // 1. BYTES (array-like de inteiros 0..255) — testado ANTES do branch de
+      // objeto, porque o byte-slice da Goja também responde typeof 'object'.
+      if (valor && typeof valor === 'object' && typeof valor.length === 'number') {
+        const codigos = []
+        let okBytes = valor.length > 0
+        try {
+          for (let i = 0; i < valor.length; i++) {
+            const b = valor[i]
+            if (typeof b !== 'number' || b < 0 || b > 255) {
+              okBytes = false
+              break
+            }
+            codigos.push(b)
+          }
+        } catch (_) {
+          okBytes = false
+        }
+        if (okBytes) {
+          let s = ''
+          for (let i = 0; i < codigos.length; i++) s += String.fromCharCode(codigos[i])
+          valor = s // texto serializado ("[...]"), tratado abaixo
+        }
+      }
+      // 2. objeto json já interpretado pela Goja
+      if (valor && typeof valor === 'object') {
         const partes = []
         for (const k in valor) {
           if (Object.prototype.hasOwnProperty.call(valor, k)) partes.push(valor[k])
         }
         return partes
       }
-      // 2. bytes (array-like de inteiros) ou 3. string
-      let texto = ''
-      if (typeof valor === 'string') {
-        texto = valor
-      } else if (typeof valor === 'number' || typeof valor === 'boolean') {
-        return [String(valor)]
-      } else {
-        const codigos = []
-        let okBytes = false
-        try {
-          const len = valor.length
-          if (typeof len === 'number' && len > 0) {
-            okBytes = true
-            for (let i = 0; i < len; i++) {
-              const b = valor[i]
-              if (typeof b !== 'number' || b < 0 || b > 255) {
-                okBytes = false
-                break
-              }
-              codigos.push(b)
-            }
-          }
-        } catch (_) {
-          okBytes = false
-        }
-        if (okBytes && codigos.length > 0) {
-          let s = ''
-          for (let i = 0; i < codigos.length; i++) s += String.fromCharCode(codigos[i])
-          texto = s
-        } else {
-          texto = String(valor)
-        }
-      }
-      const aparado = String(texto).trim()
+      // 3. texto serializado (a conversão de bytes acima recai aqui também):
+      // se parece com JSON ("[...]" ou "\"...\""), JSON.parse ANTES de
+      // qualquer coisa; parse falhou → valor como string e caso REGISTRADO
+      // em parseFalhas — nunca produzir chave a partir de códigos ASCII.
+      const aparado = String(valor).trim()
+      if (aparado === '') return []
       const primeiro = aparado.charAt(0)
       const ultimo = aparado.charAt(aparado.length - 1)
       const pareceJson =
@@ -381,8 +395,6 @@ routerAdd(
           }
           return [String(parsed)]
         } catch (_) {
-          // (e) parse falhou: valor como string e caso registrado — NUNCA
-          // produzir chave a partir de códigos ASCII.
           parseFalhas.push(
             'phones não é JSON válido: "' + aparado.substring(0, 80) + '" — usado como texto puro',
           )
@@ -826,6 +838,21 @@ routerAdd(
         detalhe:
           'código não encontrado em pares, bloqueios nem criações — verificar o arquivo; execução travada por segurança.',
       })
+    }
+
+    // R5D — LOG DE PROVA no servidor: veredito de cada caso da escola, SEM
+    // dado pessoal (id do contato e critério, nunca telefone/nome/CPF).
+    for (let c = 0; c < casosEscola.length; c++) {
+      console.log(
+        '[R5D] caso ' +
+          casosEscola[c].id_provisorio +
+          ' status=' +
+          casosEscola[c].status +
+          ' criterio=' +
+          (casosEscola[c].criterio || '-') +
+          ' contato=' +
+          (casosEscola[c].contato_banco || '-'),
+      )
     }
 
     // R4o — TRAVA AUTOMÁTICA de execução (mesma trava da divergência de
