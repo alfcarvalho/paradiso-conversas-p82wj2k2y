@@ -173,11 +173,12 @@ export const CardSaudePublicacao: React.FC = () => {
                   {' · Backend: '}
                   <span className="font-mono">{versaoBackend}</span>
                   {versaoBackend.startsWith(VERSAO_FRONTEND.split(' ')[0]) ? (
-                    <span className="text-teal-600 font-semibold"> · sincronizados</span>
+                    <span className="text-teal-600 font-semibold"> · mesmo prefixo de versão</span>
                   ) : (
-                    <span className="text-red-600 font-semibold">
+                    <span className="text-slate-600 font-semibold">
                       {' '}
-                      · DESSINCRONIZADOS (publicar os dois juntos)
+                      · as versões exibidas medem coisas diferentes (o frontend mostra a constante
+                      declarada em código, não a do build publicado)
                     </span>
                   )}
                 </>

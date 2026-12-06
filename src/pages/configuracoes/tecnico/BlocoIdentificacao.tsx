@@ -44,16 +44,29 @@ export default function BlocoIdentificacao() {
     }
   }, [])
 
-  const linhas: { rotulo: string; valor: string; lidoEm: string }[] = [
+  // As duas linhas seguintes medem coisas diferentes: a constante VERSAO_FRONTEND
+  // é digitada à mão em src/lib/versao.ts (não sai do build); versao_hook é a
+  // versão do hook R4/R5 de contacts em execução no servidor. Compará-las como
+  // se fossem a mesma escala é o defeito que o card de saúde tinha — aqui a
+  // comparação fica declarada como "não aplicável" (REGRAS §13).
+  const linhas: { rotulo: string; valor: string; lidoEm: string; detalhe?: string }[] = [
     {
-      rotulo: 'Versão do frontend',
+      rotulo: 'Versão declarada no código (não é a versão publicada)',
       valor: VERSAO_FRONTEND,
       lidoEm: formatarAgora(consultadoEm),
     },
     {
-      rotulo: 'Versão do backend em execução',
+      rotulo: 'Versão do hook de contacts',
       valor: versaoBackend ?? 'consultando…',
       lidoEm: dataBackend || formatarAgora(consultadoEm),
+      detalhe: ROTA_ESTADO,
+    },
+    {
+      rotulo: 'Comparação entre versões',
+      valor: 'não aplicável',
+      lidoEm: formatarAgora(consultadoEm),
+      detalhe:
+        'As duas linhas acima medem coisas diferentes. A versão publicada é a do build no Skip.',
     },
     {
       rotulo: 'Ambiente (URL do PocketBase)',
@@ -83,6 +96,7 @@ export default function BlocoIdentificacao() {
             <p className="text-sm text-slate-500">{l.rotulo}</p>
             <div className="text-right min-w-0">
               <p className="font-mono text-sm text-slate-900 break-all">{l.valor}</p>
+              {l.detalhe && <p className="text-xs text-slate-400">{l.detalhe}</p>}
               <p className="text-xs text-slate-400">lido em {l.lidoEm}</p>
             </div>
           </div>
