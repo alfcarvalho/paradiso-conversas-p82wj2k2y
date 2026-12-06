@@ -275,7 +275,7 @@ export const CardCargaContacts: React.FC = () => {
                 </div>
                 <div className="rounded-lg bg-white border border-slate-200 p-2">
                   <p className="text-lg font-bold text-slate-800">{estado.historico_hoje}</p>
-                  <p className="text-[11px] text-slate-500">historico de hoje</p>
+                  <p className="text-[11px] text-slate-500">histórico desde 00:00 (UTC-3)</p>
                 </div>
               </div>
               <p className="mt-1.5 text-[11px] text-slate-500">

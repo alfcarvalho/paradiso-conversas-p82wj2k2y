@@ -59,6 +59,43 @@ export async function contarComFiltro(colecao: string, filtro: string): Promise<
  * `data` — o mesmo critério do hook R4, com os placeholders resolvidos para o
  * dia corrente (UTC) e o dia seguinte.
  */
+/**
+ * Contagem de "contatos com telefone" FEITA REGISTRO A REGISTRO, sem filtro de
+ * servidor: o campo phones de contacts é json (0082_contacts_base_canonica.js)
+ * e o filtro `phones != ""` devolveu valores implausíveis. Baixa a lista com
+ * getFullList('contacts', { fields: 'id,phones' }) e conta na mão, aceitando os
+ * três formatos possíveis do campo: array com ao menos um item não vazio,
+ * string não vazia ou objeto com valores. Em erro devolve null — nunca lança.
+ */
+export async function contarContatosComTelefone(): Promise<{
+  comTelefone: number | null
+  total: number | null
+  erro: string | null
+}> {
+  try {
+    const registros = await pb.collection('contacts').getFullList({
+      fields: 'id,phones',
+    })
+    let comTelefone = 0
+    for (const reg of registros) {
+      const v: unknown = reg.phones
+      if (v === null || v === undefined) continue
+      if (Array.isArray(v)) {
+        if (v.some((item) => String(item ?? '').trim() !== '')) comTelefone++
+      } else if (typeof v === 'string') {
+        if (v.trim() !== '') comTelefone++
+      } else if (typeof v === 'object') {
+        const valores = Object.values(v as Record<string, unknown>)
+        if (valores.some((item) => String(item ?? '').trim() !== '')) comTelefone++
+      }
+    }
+    return { comTelefone, total: registros.length, erro: null }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return { comTelefone: null, total: null, erro: msg.slice(0, 80) }
+  }
+}
+
 export async function contarHistorico(): Promise<{
   total: number | null
   hoje: number | null

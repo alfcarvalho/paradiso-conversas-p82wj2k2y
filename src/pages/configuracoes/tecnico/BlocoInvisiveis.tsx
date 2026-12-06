@@ -10,7 +10,7 @@
 // ============================================================================
 
 import { useState } from 'react'
-import { contarComFiltro, contarHistorico } from '@/services/tecnico'
+import { contarComFiltro, contarContatosComTelefone, contarHistorico } from '@/services/tecnico'
 
 const FUSO = 'America/Sao_Paulo'
 
@@ -22,22 +22,28 @@ export default function BlocoInvisiveis() {
   const [histTotal, setHistTotal] = useState<number | null>(null)
   const [histHoje, setHistHoje] = useState<number | null>(null)
   const [histFiltro, setHistFiltro] = useState<string>('')
+  const [erroTelefones, setErroTelefones] = useState<string | null>(null)
   const [lendo, setLendo] = useState(false)
   const [lidoEm, setLidoEm] = useState<string | null>(null)
 
   const lerInvisiveis = async () => {
     setLendo(true)
     try {
-      const [total, com, excl, hist] = await Promise.all([
+      const [total, telefones, excl, hist] = await Promise.all([
         contarComFiltro('contacts', ''),
-        contarComFiltro('contacts', 'phones != ""'),
+        contarContatosComTelefone(),
         contarComFiltro('contacts', 'deleted = true'),
         contarHistorico(),
       ])
-      setTotalContacts(total)
-      setComTelefone(com)
+      setTotalContacts(telefones.total ?? total)
+      setComTelefone(telefones.comTelefone)
       setExcluidos(excl)
-      setSemTelefone(total !== null && com !== null ? total - com : null)
+      setSemTelefone(
+        telefones.total !== null && telefones.comTelefone !== null
+          ? telefones.total - telefones.comTelefone
+          : null,
+      )
+      if (telefones.erro) setErroTelefones(telefones.erro)
       setHistTotal(hist.total)
       setHistHoje(hist.hoje)
       setHistFiltro(hist.filtroUsado)
@@ -56,10 +62,6 @@ export default function BlocoInvisiveis() {
   const carimbo = lidoEm
     ? `Leitura feita em ${lidoEm} (UTC-3)`
     : 'Registros invisíveis ainda não lidos nesta sessão'
-
-  // Validação obrigatória (b): filtro de phones suspeito se 0 ou == total.
-  const phonesSuspeito =
-    comTelefone === 0 || (comTelefone !== null && comTelefone === totalContacts)
 
   const classeLinha = (v: number | null, ehTotal: boolean): string =>
     v !== null && !ehTotal && v > 0 ? 'bg-amber-50 border-amber-200' : 'border-transparent'
@@ -110,26 +112,22 @@ export default function BlocoInvisiveis() {
           </span>
         </div>
 
-        {/* (b) — phones != "" com validação obrigatória */}
+        {/* (b) — contagem registro a registro, sem filtro de servidor sobre phones */}
         <div
           className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(comTelefone, false)}`}
         >
           <div className="min-w-0">
             <p className="text-sm text-slate-500">Contatos com telefone preenchido</p>
-            {phonesSuspeito ? (
-              <p className="mt-0.5 text-xs text-amber-700">
-                campo phones não responde ao filtro aplicado — número exibido como não confiável
-              </p>
+            {erroTelefones ? (
+              <p className="mt-0.5 text-xs text-amber-700">erro na leitura: {erroTelefones}</p>
             ) : (
-              <p className="mt-0.5 text-xs text-slate-400">filtro: phones != ""</p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                contagem feita registro a registro; campo phones é json
+              </p>
             )}
           </div>
           <span className="font-mono text-sm text-right">
-            {comTelefone === null
-              ? '—'
-              : phonesSuspeito
-                ? `${comTelefone} (não confiável)`
-                : String(comTelefone)}
+            {comTelefone === null ? '—' : String(comTelefone)}
           </span>
         </div>
 

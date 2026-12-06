@@ -81,8 +81,14 @@ routerAdd(
     }
 
     const agora = new Date()
-    const diaHoje = agora.toISOString().substring(0, 10)
-    const amanha = new Date(agora.getTime() + 86400000).toISOString().substring(0, 10)
+    // R6a — JANELA DO DIA EM UTC-3 (America/Sao_Paulo): o dia começa à meia-noite
+    // local = 03:00 UTC. Subtrair 3h antes de extrair a data faz toISOString()
+    // devolver o dia LOCAL corrente, e a janela do histórico vira [03:00Z, 03:00Z+1d).
+    const TRES_HORAS_MS = 3 * 60 * 60 * 1000
+    const diaHoje = new Date(agora.getTime() - TRES_HORAS_MS).toISOString().substring(0, 10)
+    const amanha = new Date(agora.getTime() + 86400000 - TRES_HORAS_MS)
+      .toISOString()
+      .substring(0, 10)
 
     // Parser compacto de phones — MESMA regra da R4o/R5D (bytes ANTES do
     // branch de objeto). Copiado DENTRO do callback (helpers top-level não
@@ -177,7 +183,14 @@ routerAdd(
       try {
         cr = rec.get('created') || ''
       } catch (_) {}
-      if (String(cr).substring(0, 10) === diaHoje) {
+      // R6a — mesmo fuso da janela do histórico: created é UTC; comparar com a
+      // data em UTC-3 (dia local começa às 03:00Z). cr vem como
+      // "YYYY-MM-DD HH:MM:SS.000Z" — trocar o espaço por T para o Date parsear.
+      const crMs = Date.parse(String(cr).replace(' ', 'T'))
+      if (
+        !isNaN(crMs) &&
+        new Date(crMs - TRES_HORAS_MS).toISOString().substring(0, 10) === diaHoje
+      ) {
         criadosHoje++
         let origem = ''
         try {
