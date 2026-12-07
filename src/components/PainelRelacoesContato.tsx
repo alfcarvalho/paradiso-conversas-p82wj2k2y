@@ -25,7 +25,6 @@ import { Baby, Heart, Loader2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { useToast } from '@/hooks/use-toast'
-import { criarOuReusarContato } from '@/services/contatoFicha'
 import {
   BuscaRelacao,
   ItemSelecionado,
@@ -59,7 +58,7 @@ interface PainelRelacoesProps {
   teamId: string
   /** Dados da ficha p/ criar o registro canônico quando contatoId é null. */
   ficha: ContatoFichaBase
-  /** Após o painel criar OU reusar o registro canônico — o pai passa a usá-lo. */
+  /** Após o painel criar o registro canônico — o pai passa a usá-lo. */
   onContatoCriado?: (id: string) => void
   /** Após gravar uma relação — a ficha recarrega o registro canônico (id alvo). */
   onAlterado?: (id: string) => void
@@ -121,31 +120,24 @@ export function PainelRelacoesContato({
 
   /**
    * Resolve o id canônico: se o contato ainda não está casado (contatoId
-   * null), CRIA o registro canônico com os dados já preenchidos na ficha —
-   * deduplicado por telefone (criarOuReusarContato reusa registro existente
-   * que case pelos últimos 8 dígitos). Em AMBOS os caminhos (criado OU reusado)
-   * o painel adota o id na hora e avisa o pai — a relação gravada em seguida
+   * null), CRIA o registro canônico com os dados já preenchidos na ficha. O
+   * painel adota o id na hora e avisa o pai — a relação gravada em seguida
    * aparece imediatamente, sem editar+salvar. Devolve o id ou null (com toast).
    */
   const garantirContato = async (): Promise<string | null> => {
     if (idResolvido) return idResolvido
     try {
-      const r = await criarOuReusarContato({
-        teamId,
-        nome: ficha.nome,
-        telefone: ficha.telefone,
-        refConversa: ficha.refConversa ?? null,
+      const criado = await pb.collection('contacts').create({
+        canonical_name: ficha.nome,
+        phones: ficha.telefone ? [ficha.telefone] : [],
+        team: teamId,
+        origin: 'whatsapp',
+        source_refs: ficha.refConversa ? [ficha.refConversa] : [],
       })
-      if (r.reusado) {
-        toast({ title: 'Contato já existia na base', description: 'A relação foi gravada nele.' })
-      } else {
-        toast({ title: 'Contato cadastrado', description: 'Registro criado com a relação.' })
-      }
-      // Em AMBOS os caminhos o id passa a valer no painel (e no pai) — a
-      // relação gravada na sequência aparece imediatamente, sem editar+salvar.
-      setIdResolvido(r.id)
-      onContatoCriado?.(r.id)
-      return r.id
+      toast({ title: 'Contato cadastrado', description: 'Registro criado com a relação.' })
+      setIdResolvido(criado.id)
+      onContatoCriado?.(criado.id)
+      return criado.id
     } catch (err: unknown) {
       toast({
         variant: 'destructive',

@@ -18,7 +18,6 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
-import { criarOuReusarContato } from '@/services/contatoFicha'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 
 export type DadosContato = {
@@ -80,7 +79,6 @@ export function FormDadosContato({
   const [form, setForm] = useState({
     canonical_name: '',
     telefone: '',
-    cpf: '',
     address_street: '',
     address_number: '',
     address_complement: '',
@@ -101,7 +99,6 @@ export function FormDadosContato({
       // formato de exibição, mas o que vai para o banco é sempre normalizado
       // em salvar() (somente dígitos) e o casamento por telefone usa dígitos.
       telefone: formatarTelefoneExibicao(phones[0] || ''),
-      cpf: c.cpf || '',
       address_street: c.address_street || '',
       address_number: c.address_number || '',
       address_complement: c.address_complement || '',
@@ -161,7 +158,6 @@ export function FormDadosContato({
       const dados = {
         canonical_name: nome,
         phones,
-        cpf: form.cpf.trim() || null,
         address_street: form.address_street.trim() || null,
         address_number: form.address_number.trim() || null,
         address_complement: form.address_complement.trim() || null,
@@ -173,27 +169,14 @@ export function FormDadosContato({
       }
       let atualizado: DadosContato
       if (ehNovo || contato.id === '__novo__') {
-        // Contato ainda não casado com a base — editar também cadastra. A
-        // criação é SEMPRE deduplicada: se já existe registro no mesmo team
-        // com o mesmo telefone (últimos 8 dígitos) OU o mesmo CPF
-        // (contatoFicha), ATUALIZA em vez de criar.
+        // Contato ainda não casado com a base — editar também cadastra (o pai
+        // da ficha valida dedup por telefone antes de chamar este form).
         if (!teamId) throw new Error('Time não definido para criar o contato.')
-        atualizado = await criarOuReusarContato({
-          teamId,
-          nome,
-          telefone: telefoneNovo,
-          campos: {
-            cpf: dados.cpf,
-            address_street: dados.address_street,
-            address_number: dados.address_number,
-            address_complement: dados.address_complement,
-            address_neighborhood: dados.address_neighborhood,
-            address_city: dados.address_city,
-            address_state: dados.address_state,
-            address_zip: dados.address_zip,
-            notes: dados.notes,
-          },
-          refConversa,
+        atualizado = await pb.collection('contacts').create<DadosContato>({
+          ...dados,
+          team: teamId,
+          origin: 'whatsapp',
+          source_refs: refConversa ? [refConversa] : [],
         })
       } else {
         atualizado = await pb.collection('contacts').update<DadosContato>(contato.id, dados)
@@ -243,18 +226,6 @@ export function FormDadosContato({
               Exibição: {formatarTelefoneExibicao(digitosDe(form.telefone))}
             </p>
           )}
-      </div>
-      <div className="space-y-2">
-        <Label className="text-[11px] text-slate-500">CPF</Label>
-        <Input
-          value={form.cpf}
-          onChange={(e) => setCampo('cpf', e.target.value)}
-          placeholder="000.000.000-00"
-          inputMode="numeric"
-          autoComplete="off"
-          className="h-8 text-xs"
-          disabled={salvando}
-        />
       </div>
       <div className={compacto ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
         {rotulos.map(({ campo: k, rotulo, placeholder }) => (

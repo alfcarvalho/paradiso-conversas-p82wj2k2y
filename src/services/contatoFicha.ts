@@ -1,13 +1,12 @@
 /**
- * Criação/reamostragem de contato canônico a partir das fichas (FichaContato).
+ * Criação de contato canônico a partir das fichas (FichaContato).
  *
  * Regra do usuário (anti-duplicação): ANTES de criar um contato em `contacts`,
  * buscar no MESMO team um registro cujo telefone case pelos últimos 8 dígitos
- * (chaveTelefone — ignora 9º dígito e prefixos 55/+55/zeros) e, se o form
- * trouxe CPF, um registro com o mesmo CPF (contacts.cpf, text — schema). Se
- * casar, ATUALIZAR o registro existente (preencher nome vazio, acrescentar
+ * (chaveTelefone — ignora 9º dígito e prefixos 55/+55/zeros). Se casar,
+ * ATUALIZAR o registro existente (preencher nome vazio, acrescentar
  * telefone/fonte/refConversa) em vez de criar outro. Só cria quando não há
- * casamento NEM por telefone NEM por CPF.
+ * casamento por telefone.
  *
  * O casamento reusa carregarContatos/encontrarContato (contatosImport), que já
  * aplicam a mesma normalização do resto do app — inclusive o fallback para
@@ -31,17 +30,13 @@ export interface ContatoCriadoOuReusado {
 const vazio = (v: unknown): boolean =>
   v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
 
-/** Normaliza CPF para a chave de casamento: só dígitos. */
-const chaveCpf = (v: string | null | undefined): string => String(v ?? '').replace(/\D/g, '')
-
 /**
- * Cria o contato canônico OU reusa o existente que case pelo telefone ou CPF.
+ * Cria o contato canônico OU reusa o existente que case pelo telefone.
  *
  * @param teamId   time dondo contato será criado (obrigatório).
  * @param nome     canonical_name (usado só se o existente estiver sem nome).
  * @param telefone telefone principal (dispara o casamento pelos últimos 8).
- *                 O CPF chega dentro de `campos.cpf` e participa do casamento.
- * @param campos   demais campos do formulário (cpf, endereço, notes) já com
+ * @param campos   demais campos do formulário (endereço, notes) já com
  *                 null nos vazios — no reuso, só preenchem campos vazios.
  * @param refConversa origem gravada em source_refs (ex.: conversa de /conversas).
  */
@@ -56,11 +51,10 @@ export async function criarOuReusarContato(opts: {
   const nome = (opts.nome || '').trim()
   const telefone = (opts.telefone || '').trim()
   const campos = opts.campos || {}
-  const cpfNovo = chaveCpf(String(campos.cpf ?? ''))
 
   const reaproveitar = async (
     idContato: string,
-    via: 'telefone' | 'cpf',
+    via: 'telefone',
   ): Promise<ContatoCriadoOuReusado> => {
     const atual = await pb.collection('contacts').getOne<{
       id: string
@@ -115,24 +109,7 @@ export async function criarOuReusarContato(opts: {
     if (casado) return reaproveitar(casado.id, 'telefone')
   }
 
-  // 2. Sem casamento por telefone: casamento por CPF (contacts.cpf, text).
-  //    Busca apenas quando o form trouxe CPF; chave é o CPF só de dígitos —
-  //    registros antigos podem ter pontuação, então o casamento compara as
-  //    chaves normalizadas (nunca o texto cru).
-  if (cpfNovo) {
-    const registros = await pb.collection('contacts').getFullList<{
-      id: string
-      cpf?: string
-      deleted?: boolean
-    }>({
-      filter: `team = '${opts.teamId}' && cpf != '' && deleted != true`,
-      fields: 'id,cpf',
-    })
-    const porCpf = registros.find((r) => chaveCpf(r.cpf) === cpfNovo)
-    if (porCpf) return reaproveitar(porCpf.id, 'cpf')
-  }
-
-  // 3. Sem casamento (telefone nem CPF): cria de verdade.
+  // 2. Sem casamento por telefone: cria de verdade.
   const criado = await pb.collection('contacts').create<{
     id: string
     [campo: string]: unknown
