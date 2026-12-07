@@ -8,7 +8,9 @@
 // outroTime, semTime } — lida por nome do time exibido. Coleções medidas:
 // contacts, students, deals, enrollments (quatro do bloco). null nunca vira
 // zero: aparece "não medido". "sem escola" é cadastro incompleto, nunca
-// contagem de outra escola.
+// contagem de outra escola. O topo do bloco mostra o time ativo (nome e id)
+// devolvido pela rota; timeAtivo null exibe o motivo em caixa âmbar, e
+// medidaErro de cada coleção vira caixa vermelha abaixo do respectivo time.
 // ============================================================================
 
 import type { ContagensServidor } from '@/services/tecnico'
@@ -41,6 +43,23 @@ export default function BlocoEscolas({ dados }: Props) {
         O sistema opera como escola única. A outra escola é resíduo de teste.
       </p>
 
+      {dados.timeAtivo === null && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          Time ativo não determinado: a rota não devolveu timeAtivo.
+        </p>
+      )}
+      {dados.timeAtivo !== null && 'motivo' in dados.timeAtivo && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          Time ativo não determinado: {dados.timeAtivo.motivo}
+        </p>
+      )}
+      {dados.timeAtivo !== null && 'id' in dados.timeAtivo && (
+        <p className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700">
+          Time ativo: <span className="font-semibold">{dados.timeAtivo.nome || '(sem nome)'}</span>{' '}
+          <span className="font-mono text-slate-400">{dados.timeAtivo.id}</span>
+        </p>
+      )}
+
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
         {dados.times.map((t) => {
           const ativo =
@@ -53,6 +72,7 @@ export default function BlocoEscolas({ dados }: Props) {
               noTimeAtivo: col?.medida?.noTimeAtivo ?? null,
               outroTime: col?.medida?.outroTime ?? null,
               semTime: col?.medida?.semTime ?? null,
+              medidaErro: col?.medidaErro ?? null,
             }
           })
           const medidas = medida.filter((m) => m.noTimeAtivo !== null || m.outroTime !== null)
@@ -106,6 +126,16 @@ export default function BlocoEscolas({ dados }: Props) {
               <p className="text-xs text-slate-500">
                 Sem escola é cadastro incompleto, nunca pertence a outra escola.
               </p>
+              {medida
+                .filter((m) => m.medidaErro)
+                .map((m) => (
+                  <p
+                    key={'erro-' + m.rotulo}
+                    className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800"
+                  >
+                    {m.rotulo}: erro de medição — {m.medidaErro}
+                  </p>
+                ))}
               {!ativo && todasZero && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
                   sem movimento — candidata a LIXO; não remover sem confirmação nominal

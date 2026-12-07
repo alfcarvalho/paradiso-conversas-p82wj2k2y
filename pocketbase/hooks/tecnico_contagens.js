@@ -15,6 +15,19 @@
 // Resposta por coleção: noTimeAtivo / outroTime / semTime. Não medível →
 // null, nunca zero. Falha em uma coleção deixa os três campos null e não
 // derruba as outras.
+//
+// 07/12 (tarde) — DERIVAÇÃO DO TIME ATIVO: o bloco anterior calculava
+// idTimeAtivo a partir de meusTimes (team_members do usuário) mas NUNCA
+// avançava para a varredura de medida quando o time não era encontrado na
+// lista times — e, com meusTimes.length === 1, nenhum motivo era gravado
+// (só gravava motivo nos casos 0 e 2+). Resultado: timeAtivo null SEM
+// motivo e, pior, o loop de medida rodava com idTimeAtivo null → tudo
+// virava "outroTime". CORREÇÃO: com exatamente 1 vínculo, timeAtivo é
+// { id, nome } direto do registro de team_members (get('name') no próprio
+// registro); motivo em texto (com o nº de vínculos) só quando 0 ou 2+.
+// A varredura de medida não depende mais da lista `times`: roda SEMPRE
+// que haja idTimeAtivo. medidaErro por coleção com a mensagem da falha,
+// try/catch próprio por coleção (não derruba as outras).
 // extras: contacts → semTelefone (phones vazio/nulo) e comDeleted
 // (deleted=true); historico → hoje (data >= 03:00Z do dia corrente e <
 // 03:00Z do dia seguinte = meia-noite America/Sao_Paulo) e janelaHoje (as
@@ -40,8 +53,10 @@ routerAdd(
       }
 
       // ---------------------------------------------------------------------
-      // timeAtivo — MESMA RÉGUA de antes: vínculo em team_members do usuário
-      // autenticado; 0 ou 2+ vínculos = não há como escolher (null).
+      // timeAtivo — MESMA RÉGUA: vínculo em team_members do usuário
+      // autenticado. Exatamente 1 vínculo → { id, nome }. 0 ou 2+ →
+      // timeAtivo = { motivo } com o NÚMERO de vínculos; nunca escolhe por
+      // conta própria. timeAtivo DEPENDENCIA de toda a medição por escola.
       // ---------------------------------------------------------------------
       let teamMembers = []
       try {
@@ -53,16 +68,34 @@ routerAdd(
         comTime[teamMembers[i].getString('user')] = true
         if (teamMembers[i].getString('user') === auth.id) meusTimes.push(teamMembers[i])
       }
+      const totalVinculos = meusTimes.length
       let idTimeAtivo = null
       let timeAtivo = null
-      if (meusTimes.length === 1) {
+      let motivoTimeAtivo = ''
+      if (totalVinculos === 1) {
         idTimeAtivo = meusTimes[0].getString('team')
+        let nomeTime = ''
+        try {
+          nomeTime = meusTimes[0].getString('name') || ''
+        } catch (_) {}
+        timeAtivo = { id: idTimeAtivo, nome: nomeTime }
+      } else {
+        timeAtivo = { motivo: 'timeAtivo não derivado' }
+        motivoTimeAtivo =
+          totalVinculos === 0
+            ? 'timeAtivo null: usuário autenticado não tem vínculo em team_members (0 vínculos).'
+            : 'timeAtivo null: usuário tem ' +
+              totalVinculos +
+              ' vínculos em team_members; não há como escolher.'
+        timeAtivo.motivo = motivoTimeAtivo
+        console.log('[tecnico_contagens] timeAtivo: ' + motivoTimeAtivo)
       }
+
       // times: try/catch PRÓPRIO — o erro não é engolido; vai para o log do
       // hook e para "erroTimes" no topo da resposta. (07/12: o trecho antigo
       // declarava `const times = []` e reatribuía dentro do try — TypeError
       // "Assignment to constant variable" engolido pelo catch vazio, o que
-      // devolvia times[] sempre vazio).
+      // devolvia times[] sempre vazio.)
       let times = []
       let erroTimes = ''
       try {
@@ -76,22 +109,14 @@ routerAdd(
         if (idTimeAtivo && times[i].id === idTimeAtivo) {
           timeAtivo = {
             id: times[i].id,
-            nome: times[i].getString('name') || '',
+            nome: times[i].getString('name') || timeAtivo.nome,
             criadoEm: String(times[i].get('created') || ''),
           }
           break
         }
       }
-      if (meusTimes.length !== 1) {
-        timeAtivo = {
-          motivo:
-            meusTimes.length === 0
-              ? 'Usuário autenticado não tem vínculo em team_members.'
-              : 'Usuário tem ' +
-                meusTimes.length +
-                ' vínculos em team_members; não há como escolher.',
-        }
-      }
+      // Se times falhou ou não contém o time ativo, timeAtivo preserva o
+      // { id, nome } derivado do team_members — nunca é anulado aqui.
 
       // ---------------------------------------------------------------------
       // Varredura por coleção — campo de time descoberto no próprio schema
@@ -194,17 +219,32 @@ routerAdd(
           total = $app.findRecordsByFilter(nomeCol, '', '', 0, 0).length
         } catch (_) {}
 
+        // -------------------------------------------------------------------
+        // MEDIDA (07/12, tarde): roda SEMPRE que haja time ativo derivado
+        // (idTimeAtivo), para TODA coleção com campo de time — não depende
+        // da lista `times`. Sem time ativo → medida null com o motivo em
+        // medidaErro. Falha de UMA coleção → medidaErro próprio, try/catch
+        // isolado, as outras seguem.
+        // -------------------------------------------------------------------
         let medida = null
-        if (campoTime) {
+        let medidaErro = ''
+        if (campoTime && idTimeAtivo) {
           medida = { noTimeAtivo: null, outroTime: null, semTime: null }
           try {
             const varredura = varrerColecao(nomeCol, campoTime)
             medida = classificarTime(varredura.valores, campoTime)
+            if (varredura.incompleto) {
+              medidaErro =
+                'varredura incompleta de ' + nomeCol + ' (falha depois do 1º bloco de 500)'
+              console.log('[tecnico_contagens] ' + medidaErro)
+            }
           } catch (errT) {
-            // Falha na coleção: os três ficam null e as outras seguem.
-            console.log('[tecnico_contagens] falha medindo ' + nomeCol + ': ' + String(errT))
+            medidaErro = 'falha ao medir ' + nomeCol + ': ' + String((errT && errT.message) || errT)
+            console.log('[tecnico_contagens] ' + medidaErro)
             medida = { noTimeAtivo: null, outroTime: null, semTime: null }
           }
+        } else if (campoTime && !idTimeAtivo) {
+          medidaErro = motivoTimeAtivo || 'sem time ativo para medir'
         }
 
         // -------------------------------------------------------------------
@@ -312,6 +352,7 @@ routerAdd(
           tipo: tipoTime,
           total: total,
           medida: medida,
+          medidaErro: medidaErro,
           extras: extras,
         })
       }

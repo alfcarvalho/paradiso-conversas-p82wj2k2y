@@ -145,6 +145,8 @@ export interface ContagemColecaoServidor {
   tipo: string | null
   total: number | null
   medida: MedidaEscola | null
+  /** Mensagem de erro da medição desta coleção (07/12); null quando mediu. */
+  medidaErro: string | null
   extras: ExtrasContatos | null
 }
 
@@ -193,7 +195,9 @@ export async function lerContagens(): Promise<ContagensServidor> {
       lidoEm: corpo?.lidoEm ?? null,
       timeAtivo: corpo?.timeAtivo ?? null,
       times: Array.isArray(corpo?.times) ? corpo.times : [],
-      colecoes: Array.isArray(corpo?.colecoes) ? corpo.colecoes : [],
+      colecoes: Array.isArray(corpo?.colecoes)
+        ? corpo.colecoes.map((c) => ({ medidaErro: null as string | null, ...c }))
+        : [],
       usuariosSemTime: typeof corpo?.usuariosSemTime === 'number' ? corpo.usuariosSemTime : null,
       historico: {
         hoje:
