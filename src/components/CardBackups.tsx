@@ -303,8 +303,8 @@ export const CardBackups: React.FC = () => {
                 </div>
               )}
 
-              {/* LISTA com rolagem de altura fixa (regra 13.3) — não estica a página */}
-              <div className="h-80 overflow-y-auto rounded-xl border border-slate-200/80">
+              {/* Lista sem rolagem interna — uma única rolagem, a da página */}
+              <div className="rounded-xl border border-slate-200/80">
                 <ul className="divide-y divide-slate-100">
                   {backups.map((bk, i) => {
                     const protegido = i < 5
