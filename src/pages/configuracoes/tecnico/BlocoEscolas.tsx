@@ -3,6 +3,12 @@
 // ============================================================================
 // Plano visual do resíduo de teste (docs/REGRAS.md §21). Recebe a resposta do
 // hook de contagens via props e NÃO faz leitura própria.
+//
+// Medição por escola (07/12): vive em colecoes[].medida — { noTimeAtivo,
+// outroTime, semTime } — lida por nome do time exibido. Coleções medidas:
+// contacts, students, deals, enrollments (quatro do bloco). null nunca vira
+// zero: aparece "não medido". "sem escola" é cadastro incompleto, nunca
+// contagem de outra escola.
 // ============================================================================
 
 import type { ContagensServidor } from '@/services/tecnico'
@@ -37,11 +43,24 @@ export default function BlocoEscolas({ dados }: Props) {
 
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
         {dados.times.map((t) => {
-          const ativo = dados.timeAtivo?.id === t.id
-          const valores = CHAVES_ESCOLA.map((c) => t.contagens[c.chave])
-          const medidas = valores.filter((v) => typeof v === 'number')
-          const temDado = medidas.some((v) => (v as number) > 0)
-          const todasZero = medidas.length === CHAVES_ESCOLA.length && !temDado
+          const ativo =
+            dados.timeAtivo !== null && 'id' in dados.timeAtivo && dados.timeAtivo.id === t.id
+          const medida = CHAVES_ESCOLA.map((c) => {
+            const col = dados.colecoes.find((x) => x.nome === c.chave)
+            // "sem escola" é cadastro incompleto, não pertence a outra escola.
+            return {
+              rotulo: c.rotulo,
+              noTimeAtivo: col?.medida?.noTimeAtivo ?? null,
+              outroTime: col?.medida?.outroTime ?? null,
+              semTime: col?.medida?.semTime ?? null,
+            }
+          })
+          const medidas = medida.filter((m) => m.noTimeAtivo !== null || m.outroTime !== null)
+          const temDado = medidas.some((m) => (m.outroTime ?? 0) > 0)
+          const todasZero =
+            medidas.length === CHAVES_ESCOLA.length &&
+            !medidas.some((m) => (m.noTimeAtivo ?? 0) > 0) &&
+            !temDado
           return (
             <div
               key={t.id}
@@ -67,23 +86,35 @@ export default function BlocoEscolas({ dados }: Props) {
                   : 'não medido'}
               </p>
               <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-                {CHAVES_ESCOLA.map((c, i) => (
+                {medida.map((m) => (
                   <span
-                    key={c.chave}
-                    className={valores[i] == null ? 'text-slate-400' : 'text-slate-700'}
+                    key={m.rotulo}
+                    className={
+                      m.noTimeAtivo === null && m.outroTime === null
+                        ? 'text-slate-400'
+                        : 'text-slate-700'
+                    }
                   >
-                    {c.rotulo}: <span className="font-mono">{numero(valores[i])}</span>
+                    {m.rotulo}:{' '}
+                    <span className="font-mono">
+                      {numero(m.noTimeAtivo)} no time ativo · {numero(m.outroTime)} em outro time ·{' '}
+                      {numero(m.semTime)} sem escola
+                    </span>
                   </span>
                 ))}
               </div>
+              <p className="text-xs text-slate-500">
+                Sem escola é cadastro incompleto, nunca pertence a outra escola.
+              </p>
               {!ativo && todasZero && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-                  sem movimento — candidata a LIXO; não remover sem confirmação
+                  sem movimento — candidata a LIXO; não remover sem confirmação nominal
                 </p>
               )}
               {!ativo && temDado && (
                 <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
-                  tem dados — REATRIBUIR, não excluir
+                  tem dados — conferir antes de excluir; dado de pessoa pode ser reatribuição, não
+                  exclusão
                 </p>
               )}
             </div>

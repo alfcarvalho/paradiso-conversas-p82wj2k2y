@@ -1,52 +1,29 @@
 // ============================================================================
 // BLOCO 4 — REGISTROS INVISÍVEIS (Painel técnico)
 // ============================================================================
-// Leitura MANUAL (botão "Ler invisíveis"). Usa contarComFiltro de tecnico.ts.
-// Validação obrigatória: se o filtro de phones devolver 0 ou total == total de
-// contacts, a linha aparece como "não confiável" com o aviso do campo phones —
-// NÃO inventar outro filtro sem reportar.
-// Linhas com valor > 0 ganham fundo âmbar, exceto as de total.
+// Leitura MANUAL (botão "Ler invisíveis"), nunca automática. Usa lerContagens()
+// (rota de servidor /backend/v1/tecnico/contagens, somente leitura): contatos
+// total, sem telefone, com deleted e sem escola; histórico total e hoje, com a
+// janela escrita em texto vindo do servidor. null aparece como "não medido",
+// nunca zero. Linhas com valor > 0 ganham fundo âmbar, exceto as de total.
 // Carimbo de leitura em UTC-3 (REGRAS §10).
 // ============================================================================
 
 import { useState } from 'react'
-import { contarComFiltro, contarContatosComTelefone, contarHistorico } from '@/services/tecnico'
+import { lerContagens, type ContagensServidor } from '@/services/tecnico'
 
 const FUSO = 'America/Sao_Paulo'
 
 export default function BlocoInvisiveis() {
-  const [totalContacts, setTotalContacts] = useState<number | null>(null)
-  const [comTelefone, setComTelefone] = useState<number | null>(null)
-  const [semTelefone, setSemTelefone] = useState<number | null>(null)
-  const [excluidos, setExcluidos] = useState<number | null>(null)
-  const [histTotal, setHistTotal] = useState<number | null>(null)
-  const [histHoje, setHistHoje] = useState<number | null>(null)
-  const [histFiltro, setHistFiltro] = useState<string>('')
-  const [erroTelefones, setErroTelefones] = useState<string | null>(null)
+  const [dados, setDados] = useState<ContagensServidor | null>(null)
   const [lendo, setLendo] = useState(false)
   const [lidoEm, setLidoEm] = useState<string | null>(null)
 
   const lerInvisiveis = async () => {
     setLendo(true)
     try {
-      const [total, telefones, excl, hist] = await Promise.all([
-        contarComFiltro('contacts', ''),
-        contarContatosComTelefone(),
-        contarComFiltro('contacts', 'deleted = true'),
-        contarHistorico(),
-      ])
-      setTotalContacts(telefones.total ?? total)
-      setComTelefone(telefones.comTelefone)
-      setExcluidos(excl)
-      setSemTelefone(
-        telefones.total !== null && telefones.comTelefone !== null
-          ? telefones.total - telefones.comTelefone
-          : null,
-      )
-      if (telefones.erro) setErroTelefones(telefones.erro)
-      setHistTotal(hist.total)
-      setHistHoje(hist.hoje)
-      setHistFiltro(hist.filtroUsado)
+      const r = await lerContagens()
+      setDados(r.ok ? r : null)
       setLidoEm(
         new Date().toLocaleString('pt-BR', {
           timeZone: FUSO,
@@ -63,8 +40,20 @@ export default function BlocoInvisiveis() {
     ? `Leitura feita em ${lidoEm} (UTC-3)`
     : 'Registros invisíveis ainda não lidos nesta sessão'
 
-  const classeLinha = (v: number | null, ehTotal: boolean): string =>
-    v !== null && !ehTotal && v > 0 ? 'bg-amber-50 border-amber-200' : 'border-transparent'
+  const contacts = dados?.colecoes.find((c) => c.nome === 'contacts') ?? null
+  const totalContacts = contacts?.total ?? null
+  const medidaContacts = contacts?.medida ?? null
+  const extras = contacts?.extras ?? null
+  const semTelefone = extras?.semTelefone ?? null
+  const comDeleted = extras?.comDeleted ?? null
+  const semEscola = medidaContacts?.semTime ?? null
+
+  const historico = dados?.historico ?? null
+  const histHoje = historico?.hoje ?? null
+  const janela = historico?.janelaHoje ?? null
+
+  const classeLinha = (v: number | null): string =>
+    v !== null && v > 0 ? 'bg-amber-50 border-amber-200' : 'border-transparent'
 
   return (
     <section aria-labelledby="bloco-invisiveis-titulo" className="space-y-3">
@@ -97,78 +86,88 @@ export default function BlocoInvisiveis() {
             <p className="text-sm text-slate-500">Contatos (total da coleção)</p>
             <p className="mt-0.5 text-xs text-slate-400">base das linhas abaixo</p>
           </div>
-          <span className="font-mono text-sm text-slate-900 text-right">
-            {totalContacts === null ? '—' : String(totalContacts)}
+          <span
+            className={`font-mono text-sm text-right ${
+              totalContacts === null ? 'text-slate-400' : 'text-slate-900'
+            }`}
+          >
+            {!dados ? '—' : totalContacts === null ? 'não medido' : String(totalContacts)}
           </span>
         </div>
 
         {/* (a) — deleted = true */}
         <div
-          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(excluidos, false)}`}
+          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(comDeleted)}`}
         >
           <p className="text-sm text-slate-500">Contatos com deleted = true</p>
-          <span className="font-mono text-sm text-slate-900 text-right">
-            {excluidos === null ? '—' : String(excluidos)}
+          <span
+            className={`font-mono text-sm text-right ${
+              comDeleted === null ? 'text-slate-400' : 'text-slate-900'
+            }`}
+          >
+            {!dados ? '—' : comDeleted === null ? 'não medido' : String(comDeleted)}
           </span>
         </div>
 
-        {/* (b) — contagem registro a registro, sem filtro de servidor sobre phones */}
+        {/* (b) — sem telefone, medido no servidor (campo phones é json) */}
         <div
-          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(comTelefone, false)}`}
+          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(semTelefone)}`}
         >
           <div className="min-w-0">
-            <p className="text-sm text-slate-500">Contatos com telefone preenchido</p>
-            {erroTelefones ? (
-              <p className="mt-0.5 text-xs text-amber-700">erro na leitura: {erroTelefones}</p>
-            ) : (
-              <p className="mt-0.5 text-xs text-slate-400">
-                contagem feita registro a registro; campo phones é json
-              </p>
-            )}
+            <p className="text-sm text-slate-500">Contatos sem telefone</p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              contagem feita no servidor, registro a registro; campo phones é json
+            </p>
           </div>
-          <span className="font-mono text-sm text-right">
-            {comTelefone === null ? '—' : String(comTelefone)}
+          <span
+            className={`font-mono text-sm text-right ${
+              semTelefone === null ? 'text-slate-400' : 'text-slate-900'
+            }`}
+          >
+            {!dados ? '—' : semTelefone === null ? 'não medido' : String(semTelefone)}
           </span>
         </div>
 
-        {/* (c) — sem telefone */}
+        {/* (c) — sem escola (cadastro incompleto, nunca pertence a outra escola) */}
         <div
-          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(semTelefone, false)}`}
+          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(semEscola)}`}
         >
-          <p className="text-sm text-slate-500">Contatos sem telefone</p>
-          <span className="font-mono text-sm text-slate-900 text-right">
-            {semTelefone === null ? '—' : String(semTelefone)}
+          <p className="text-sm text-slate-500">Contatos sem escola</p>
+          <span
+            className={`font-mono text-sm text-right ${
+              semEscola === null ? 'text-slate-400' : 'text-slate-900'
+            }`}
+          >
+            {!dados ? '—' : semEscola === null ? 'não medido' : String(semEscola)}
           </span>
         </div>
 
-        {/* (d) — histórico: total e hoje, com o filtro usado visível */}
+        {/* (d) — histórico: hoje, com a janela escrita em texto vindo do servidor */}
         <div
-          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(histTotal, true)}`}
-        >
-          <div className="min-w-0">
-            <p className="text-sm text-slate-500">Histórico: total</p>
-            <p className="mt-0.5 text-xs text-slate-400">sem filtro</p>
-          </div>
-          <span className="font-mono text-sm text-slate-900 text-right">
-            {histTotal === null ? '—' : String(histTotal)}
-          </span>
-        </div>
-        <div
-          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(histHoje, false)}`}
+          className={`flex items-start justify-between gap-4 p-4 border ${classeLinha(histHoje)}`}
         >
           <div className="min-w-0">
             <p className="text-sm text-slate-500">Histórico: hoje</p>
-            {histFiltro && <p className="mt-0.5 text-xs text-slate-400">{histFiltro}</p>}
+            {janela ? (
+              <p className="mt-0.5 text-xs text-slate-400">{janela}</p>
+            ) : (
+              <p className="mt-0.5 text-xs text-slate-400">janela não informada pelo servidor</p>
+            )}
           </div>
-          <span className="font-mono text-sm text-slate-900 text-right">
-            {histHoje === null ? '—' : String(histHoje)}
+          <span
+            className={`font-mono text-sm text-right ${
+              histHoje === null ? 'text-slate-400' : 'text-slate-900'
+            }`}
+          >
+            {!dados ? '—' : histHoje === null ? 'não medido' : String(histHoje)}
           </span>
         </div>
       </div>
 
       <p className="text-xs text-slate-500">
-        Registro invisível é registro que existe e não aparece na tela. Contato sem telefone e
-        contato excluído entram nos dois casos.
+        Registro invisível é registro que existe e não aparece na tela. Contato sem telefone,
+        contato excluído e contato sem escola entram nos dois casos — sem escola é cadastro
+        incompleto, nunca pertence a outra escola.
       </p>
     </section>
   )

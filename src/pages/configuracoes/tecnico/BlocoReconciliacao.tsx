@@ -1,13 +1,14 @@
 // ============================================================================
 // BLOCO 3 — RECONCILIAÇÃO DE PESSOAS (Painel técnico)
 // ============================================================================
-// Leitura MANUAL (botão "Ler números"), nunca automática. Usa contarColecoes()
-// para as seis coleções e deriva três linhas calculadas. Números são
-// fotografia do instante do carimbo (UTC-3).
+// Leitura MANUAL (botão "Ler números"), nunca automática. Usa lerContagens()
+// (rota de servidor, somente leitura) para as seis coleções: total vem do
+// servidor; para contacts e deals, quando semTime não é null, acrescenta
+// "sem escola: N". Números são fotografia do instante do carimbo (UTC-3).
 // ============================================================================
 
 import { useState } from 'react'
-import { contarColecoes } from '@/services/tecnico'
+import { lerContagens, type ContagensServidor } from '@/services/tecnico'
 
 const FUSO = 'America/Sao_Paulo'
 
@@ -20,20 +21,16 @@ const NOMES = [
   'whatsapp_conversations',
 ]
 
-type Valor = number | null | 'sem acesso'
-
 export default function BlocoReconciliacao() {
-  const [contagens, setContagens] = useState<Record<string, Valor>>({})
+  const [contagens, setContagens] = useState<ContagensServidor | null>(null)
   const [lendo, setLendo] = useState(false)
   const [lidoEm, setLidoEm] = useState<string | null>(null)
 
   const lerNumeros = async () => {
     setLendo(true)
     try {
-      const resultados = await contarColecoes(NOMES)
-      const totais: Record<string, Valor> = {}
-      for (const r of resultados) totais[r.nome] = r.total === null ? 'sem acesso' : r.total
-      setContagens(totais)
+      const r = await lerContagens()
+      setContagens(r.ok ? r : null)
       setLidoEm(
         new Date().toLocaleString('pt-BR', {
           timeZone: FUSO,
@@ -50,39 +47,9 @@ export default function BlocoReconciliacao() {
     ? `Leitura feita em ${lidoEm} (UTC-3)`
     : 'Números ainda não lidos nesta sessão'
 
-  const n = (v: Valor | undefined): number | null => (typeof v === 'number' ? v : null)
-
-  const deals = n(contagens['deals'])
-  const conversas = n(contagens['whatsapp_conversations'])
-  const contacts = n(contagens['contacts'])
-
-  const semPar =
-    deals !== null && conversas !== null
-      ? conversas - deals >= 0
-        ? conversas - deals
-        : null // negativa → "não se aplica"
-      : undefined
-  const totalContatos =
-    deals !== null && semPar != null ? deals + semPar : semPar === null ? deals : undefined
-  const diferenca = contacts !== null && deals !== null ? contacts - deals : undefined
-
-  const linhas: { rotulo: string; valor: string; detalhe?: string }[] = [
-    {
-      rotulo: 'Conversas sem par em deals',
-      valor: semPar === undefined ? '—' : semPar === null ? 'não se aplica' : String(semPar),
-      detalhe: 'whatsapp_conversations − deals',
-    },
-    {
-      rotulo: 'Total exibido por /contatos',
-      valor: totalContatos === undefined ? '—' : String(totalContatos),
-      detalhe: 'deals + conversas sem par',
-    },
-    {
-      rotulo: 'Diferença para contacts',
-      valor: diferenca === undefined ? '—' : String(diferenca),
-      detalhe: 'contacts − deals',
-    },
-  ]
+  const porNome = (nome: string) => contagens?.colecoes.find((c) => c.nome === nome) ?? null
+  const medidaDe = (nome: string) => porNome(nome)?.medida ?? null
+  const numeroDe = (nome: string): number | null => porNome(nome)?.total ?? null
 
   return (
     <section aria-labelledby="bloco-reconciliacao-titulo" className="space-y-3">
@@ -110,31 +77,36 @@ export default function BlocoReconciliacao() {
 
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
         {NOMES.map((nome) => {
-          const v = contagens[nome]
-          const lido = Object.prototype.hasOwnProperty.call(contagens, nome)
+          const c = porNome(nome)
+          const total = c?.total ?? null
+          const medida = medidaDe(nome)
+          const semEscolaExibido =
+            (nome === 'contacts' || nome === 'deals') && medida && medida.semTime !== null
           return (
             <div key={nome} className="flex items-start justify-between gap-4 p-4">
-              <p className="text-sm text-slate-500 font-mono">{nome}</p>
-              <span className="font-mono text-sm text-slate-900 text-right">
-                {!lido ? '—' : v === 'sem acesso' ? 'sem acesso' : String(v)}
+              <div className="min-w-0">
+                <p className="text-sm text-slate-500 font-mono">{nome}</p>
+                {semEscolaExibido && (
+                  <p className="mt-0.5 text-xs text-amber-700">
+                    sem escola: <span className="font-mono">{String(medida.semTime)}</span>
+                  </p>
+                )}
+              </div>
+              <span
+                className={`font-mono text-sm text-right ${
+                  !contagens || c === null || total === null ? 'text-slate-400' : 'text-slate-900'
+                }`}
+              >
+                {!contagens ? '—' : total === null ? 'não medido' : String(total)}
               </span>
             </div>
           )
         })}
-        {linhas.map((l) => (
-          <div key={l.rotulo} className="flex items-start justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm text-slate-500">{l.rotulo}</p>
-              {l.detalhe && <p className="mt-0.5 text-xs text-slate-400">{l.detalhe}</p>}
-            </div>
-            <span className="font-mono text-sm text-slate-900 text-right">{l.valor}</span>
-          </div>
-        ))}
       </div>
 
       <p className="text-xs text-slate-500">
-        Números são fotografia do instante do carimbo. /contatos cresce com conversas novas, então o
-        total muda sozinho.
+        Números são fotografia do instante do carimbo (UTC-3). Total da coleção inteira do banco,
+        medido no servidor — sem escola não é outra escola, é cadastro incompleto.
       </p>
     </section>
   )

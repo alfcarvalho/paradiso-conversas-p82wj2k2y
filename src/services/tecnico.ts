@@ -119,27 +119,49 @@ export async function contarHistorico(): Promise<{
 // devolve ok=false com a mensagem recebida — nunca lança.
 // ============================================================================
 
+// Medida por escola (07/12): vive em colecoes[].medida — { noTimeAtivo,
+// outroTime, semTime } — e NÃO mais em times[].contagens (chave removida do
+// hook). Falha de medição deixa os três campos null, nunca zero.
+export interface MedidaEscola {
+  noTimeAtivo: number | null
+  outroTime: number | null
+  semTime: number | null
+}
+
+export interface ExtrasContatos {
+  semTelefone: number | null
+  comDeleted: number | null
+}
+
 export interface ContagemTime {
   id: string
   nome: string
   criadoEm: string
-  contagens: Record<string, number | null>
 }
 
 export interface ContagemColecaoServidor {
   nome: string
   campoTime: string | null
+  tipo: string | null
   total: number | null
+  medida: MedidaEscola | null
+  extras: ExtrasContatos | null
+}
+
+export interface HistoricoServidor {
+  hoje: number | null
+  janelaHoje: string | null
 }
 
 export interface ContagensServidor {
   ok: boolean
   erro: string | null
   lidoEm: string | null
-  timeAtivo: { id: string; nome: string } | null
+  timeAtivo: ({ id: string; nome: string } & { motivo?: string }) | { motivo: string } | null
   times: ContagemTime[]
   colecoes: ContagemColecaoServidor[]
   usuariosSemTime: number | null
+  historico: HistoricoServidor
 }
 
 export async function lerContagens(): Promise<ContagensServidor> {
@@ -151,6 +173,7 @@ export async function lerContagens(): Promise<ContagensServidor> {
     times: [],
     colecoes: [],
     usuariosSemTime: null,
+    historico: { hoje: null, janelaHoje: null },
   }
   try {
     const resp = await fetch(`${pb.baseUrl}/backend/v1/tecnico/contagens`, {
@@ -172,6 +195,16 @@ export async function lerContagens(): Promise<ContagensServidor> {
       times: Array.isArray(corpo?.times) ? corpo.times : [],
       colecoes: Array.isArray(corpo?.colecoes) ? corpo.colecoes : [],
       usuariosSemTime: typeof corpo?.usuariosSemTime === 'number' ? corpo.usuariosSemTime : null,
+      historico: {
+        hoje:
+          corpo?.historico && typeof corpo.historico.hoje === 'number'
+            ? corpo.historico.hoje
+            : null,
+        janelaHoje:
+          corpo?.historico && typeof corpo.historico.janelaHoje === 'string'
+            ? corpo.historico.janelaHoje
+            : null,
+      },
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
