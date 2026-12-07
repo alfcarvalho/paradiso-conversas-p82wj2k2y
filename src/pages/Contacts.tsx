@@ -55,7 +55,12 @@ import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
-import { listarContatosParaLista, type ContatoMirror } from '@/services/contatosImport'
+import {
+  carregarContatos,
+  encontrarContato,
+  listarContatosParaLista,
+  type ContatoMirror,
+} from '@/services/contatosImport'
 import { normalizarTexto, compararNome } from '@/lib/texto'
 import { ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
@@ -106,6 +111,23 @@ interface ContatoRow {
   tagsIds: string[]
 }
 
+/**
+ * LEADS DO CRM (07/12): deal em modo SOMENTE LEITURA — cada linha do escopo
+ * "Leads do CRM" é uma NEGOCIAÇÃO (contact_name/title/company). Estado exibido
+ * como texto: negotiation_status é select confirmado no schema.json. Nenhum
+ * campo de deals é editado aqui; a única ação é "Oficializar".
+ */
+interface DealCrm {
+  id: string
+  contact_name?: string
+  title?: string
+  company?: string
+  contact_phone?: string
+  contact_email?: string
+  negotiation_status?: string
+  outcome?: string
+}
+
 /** Normaliza telefone para os últimos 8 dígitos — mesma regra do webhook. */
 const chaveTelefone = (tel?: string): string => {
   const d = (tel || '').replace(/\D/g, '')
@@ -115,6 +137,25 @@ const chaveTelefone = (tel?: string): string => {
 // Exibição usa o util canônico "(DD) 9XXXX-XXXX" (sem inventar DDD em
 // registros de 8 dígitos). Dedup/casamento continuam em chaveTelefone.
 const formatarTelefone = (tel?: string): string => formatarTelefoneExibicao(tel) || '—'
+
+/** Rótulo do selo de origem da linha (contacts.origin; conversa sem cadastro). */
+const rotuloOrigem = (c: ContatoRow): string => {
+  if (!c.contatoId) return 'Sem cadastro'
+  const o = c.contato?.origin || ''
+  return o === 'whatsapp'
+    ? 'WhatsApp'
+    : o === 'import'
+      ? 'Importação'
+      : o === 'manual'
+        ? 'Manual'
+        : '—'
+}
+
+const SeloOrigem: React.FC<{ texto: string }> = ({ texto }) => (
+  <span className="inline-flex items-center text-[9px] font-semibold px-1.5 py-px rounded-full border border-slate-200 bg-slate-50 text-slate-500">
+    {texto}
+  </span>
+)
 
 /** Só considera um telefone discável se tiver 10 ou 11 dígitos nacionais. */
 const telefoneValido = (tel?: string): boolean => {
@@ -143,6 +184,17 @@ export const Contacts: React.FC = () => {
   const [contatosExcluidos, setContatosExcluidos] = useState<Set<string>>(new Set())
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [painel, setPainel] = useState<ContatoRow | null>(null)
+  // ESCOPOS (07/12): barra no topo da lista — Contatos (padrão), WhatsApp sem
+  // cadastro (linhas só de conversa do segundo laço), Leads do CRM (deals) e
+  // Todas. Cada escopo com contagem ao lado do nome.
+  const [escopo, setEscopo] = useState<'contatos' | 'semCadastro' | 'leads' | 'todas'>('contatos')
+  // LEADS DO CRM: deals lidos em modo leitura; o vínculo "já cadastrado" é
+  // derivado de contacts.deal no carregamento (nenhum campo novo criado).
+  const [dealsCrm, setDealsCrm] = useState<DealCrm[]>([])
+  const [vinculoPorDeal, setVinculoPorDeal] = useState<
+    Record<string, { id: string; nome: string }>
+  >({})
+  const [oficializando, setOficializando] = useState<string | null>(null)
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
   // Registro canônico completo do painel (a FichaContato exige o `contato`):
   // carregado ao abrir o painel; null quando o contato ainda não está casado.
@@ -198,6 +250,28 @@ export const Contacts: React.FC = () => {
       ])
       setDeals(bases)
       setConversas(convs)
+
+      // LEADS DO CRM (07/12): deals lidos SOMENTE PARA LEITURA — nada em deals
+      // é criado, alterado ou apagado nesta tela. E o vínculo contacts.deal →
+      // deal vem da própria coleção contacts (campo relation confirmado no
+      // schema), para exibir "já cadastrado" sem criar campo novo.
+      pb.collection('deals')
+        .getFullList<DealCrm>({ filter: `team = '${team.id}'`, sort: '-created' })
+        .then(setDealsCrm)
+        .catch(() => setDealsCrm([]))
+      pb.collection('contacts')
+        .getFullList<{ id: string; canonical_name?: string; deal?: string }>({
+          filter: `team = '${team.id}' && deal != ''`,
+          fields: 'id,canonical_name,deal',
+        })
+        .then((rs) => {
+          const mapa: Record<string, { id: string; nome: string }> = {}
+          for (const r of rs) {
+            if (r.deal) mapa[r.deal] = { id: r.id, nome: (r.canonical_name || '').trim() }
+          }
+          setVinculoPorDeal(mapa)
+        })
+        .catch(() => setVinculoPorDeal({}))
 
       // Catálogo de tags do time + contatos excluídos (deleted=true) para
       // filtrar da lista — o painel usa tags para aplicar/remover no registro certo.
@@ -287,7 +361,10 @@ export const Contacts: React.FC = () => {
       })
     }
 
-    // Conversas que ainda não têm cadastro em contacts
+    // Conversas que ainda não têm cadastro em contacts — UMA linha por telefone
+    // (07/12, mesma régua chaveTelefone/últimos8): duas conversas do MESMO
+    // número não criam duas linhas da mesma pessoa; fica a mais recente.
+    const idxConversaPorChave = new Map<string, number>()
     for (const c of conversas) {
       const k = chaveTelefone(c.phone_number)
       const u = ultimos8(c.phone_number)
@@ -295,7 +372,7 @@ export const Contacts: React.FC = () => {
         continue
       }
       if (k && telefonesUsados.has(k)) continue
-      linhas.push({
+      const linha: ContatoRow = {
         contato: null as unknown as ContatoMirror,
         conversa: c,
         nome: (c.family_name || '').trim() || 'Sem nome',
@@ -303,20 +380,70 @@ export const Contacts: React.FC = () => {
         temConversa: true,
         contatoId: null,
         tagsIds: [],
-      })
+      }
+      if (!k) {
+        linhas.push(linha)
+        continue
+      }
+      const idx = idxConversaPorChave.get(k)
+      if (idx === undefined) {
+        idxConversaPorChave.set(k, linhas.length)
+        linhas.push(linha)
+      } else if ((c.last_message_at || '') > (linhas[idx].conversa?.last_message_at || '')) {
+        linhas[idx] = linha
+      }
     }
 
     return linhas
   }, [deals, conversas, conversaPorTelefone, contatosExcluidos])
 
+  // ---------------- leads do CRM (escopo) ----------------
+  // LEADS: busca por contact_name/title/company (e telefone). Somente leitura.
+  const leadsFiltrados = useMemo(() => {
+    const q = normalizarTexto(busca)
+    const digitos = busca.replace(/\D/g, '')
+    return dealsCrm.filter((d) => {
+      if (!q) return true
+      const alvo = [d.contact_name, d.title, d.company]
+        .filter(Boolean)
+        .map((s) => normalizarTexto(String(s)))
+        .join(' ')
+      const porNome = alvo.includes(q)
+      const porTelefone =
+        digitos.length >= 3 &&
+        String(d.contact_phone || '')
+          .replace(/\D/g, '')
+          .includes(digitos)
+      return porNome || porTelefone
+    })
+  }, [dealsCrm, busca])
+
+  const contagemEscopos = useMemo(
+    () => ({
+      contatos: contatos.filter((c) => c.contatoId).length,
+      semCadastro: contatos.filter((c) => !c.contatoId).length,
+      leads: dealsCrm.length,
+      todas: contatos.length,
+    }),
+    [contatos, dealsCrm],
+  )
+
   // ---------------- filtro ----------------
   // SEM ACENTO (regra geral): "Antônio" ≡ "Antonio" — nome comparado via
-  // normalizarTexto (src/lib/texto.ts).
+  // normalizarTexto (src/lib/texto.ts). O filtro roda sobre as linhas DO
+  // ESCOPO escolhido na barra do topo (Contatos / WhatsApp sem cadastro /
+  // Todas); o escopo Leads do CRM usa leadsFiltrados acima.
+  const linhasDoEscopo = useMemo(() => {
+    if (escopo === 'contatos') return contatos.filter((c) => c.contatoId)
+    if (escopo === 'semCadastro') return contatos.filter((c) => !c.contatoId)
+    return contatos
+  }, [escopo, contatos])
+
   const filtrados = useMemo(() => {
     const q = normalizarTexto(busca)
     const digitos = busca.replace(/\D/g, '')
 
-    const lista = contatos.filter((c) => {
+    const lista = linhasDoEscopo.filter((c) => {
       if (filtroConversa === 'com' && !c.temConversa) return false
       if (filtroConversa === 'sem' && c.temConversa) return false
 
@@ -345,7 +472,7 @@ export const Contacts: React.FC = () => {
 
     // ORDEM ALFABÉTICA: pelo nome, ignorando acentos e caixa (compararNome).
     return [...lista].sort((a, b) => compararNome(a.nome, b.nome))
-  }, [contatos, busca, filtroConversa, filtroOrigem, filtroTelefone])
+  }, [linhasDoEscopo, busca, filtroConversa, filtroOrigem, filtroTelefone])
 
   // Carregamento PROGRESSIVO (Run 8B): primeiras LIMITE_INICIAL linhas visíveis
   // rápido, resto chega no botão "Carregar mais" — busca/filtros/ordenação
@@ -354,7 +481,7 @@ export const Contacts: React.FC = () => {
   const [limiteVisivel, setLimiteVisivel] = useState(LIMITE_INICIAL)
   useEffect(() => {
     setLimiteVisivel(LIMITE_INICIAL)
-  }, [busca, filtroConversa, filtroOrigem, filtroTelefone])
+  }, [busca, filtroConversa, filtroOrigem, filtroTelefone, escopo])
   const visiveis = useMemo(() => filtrados.slice(0, limiteVisivel), [filtrados, limiteVisivel])
   const carregarMais = () => setLimiteVisivel((l) => l + PASSO_CARREGAR_MAIS)
 
@@ -479,6 +606,91 @@ export const Contacts: React.FC = () => {
   const abrirConversa = (contato: ContatoRow) => {
     // Leva para a Central já com o telefone na busca
     navigate(`/conversas?telefone=${encodeURIComponent(contato.telefone)}`)
+  }
+
+  // ---------------- OFICIALIZAR (Leads do CRM) ----------------
+  // Antes de criar, a invariante UM TELEFONE, UM CONTATO: busca em contacts
+  // por telefone (últimos 8 dígitos, mesma normalização da lista) e, se houver
+  // valor, por CPF — deals NÃO tem campo de CPF no schema (confirmado), então
+  // a etapa de CPF não tem de onde tirar o número em um lead. Achou: NÃO cria
+  // — abre o contato existente na ficha e avisa. Não achou: cria em contacts
+  // com team, phones, canonical_name, origin ('whatsapp', o mesmo valor que o
+  // código já usa na entrada manual pela ficha — criarOuReusarContato) e
+  // contacts.deal = id do deal de origem. O deal NUNCA é alterado ou apagado.
+  const oficializar = async (deal: DealCrm) => {
+    if (!team) return
+    setOficializando(deal.id)
+    try {
+      // 1) Deal já tem contato apontando (contacts.deal = id do deal): NÃO cria.
+      const vinc = vinculoPorDeal[deal.id]
+      if (vinc) {
+        toast({
+          title: 'Já cadastrado',
+          description: `Este lead já está vinculado ao contato “${vinc.nome || 'sem nome'}”.`,
+        })
+        const todos = await carregarContatos(team.id)
+        const mirror = todos.find((t) => t.id === vinc.id)
+        setPainel({
+          contato: (mirror || {
+            id: vinc.id,
+            canonical_name: vinc.nome,
+            phones: [],
+            tags: [],
+          }) as ContatoMirror,
+          conversa: undefined,
+          nome: vinc.nome || 'Sem nome',
+          telefone: mirror?.phones?.[0] || String(deal.contact_phone || ''),
+          temConversa: false,
+          contatoId: vinc.id,
+          tagsIds: mirror?.tags || [],
+        })
+        return
+      }
+
+      // 2) Busca por TELEFONE (últimos 8 dígitos).
+      const telefone = String(deal.contact_phone || '')
+      const todos = await carregarContatos(team.id)
+      const casado = telefone ? encontrarContato(todos, telefone) : null
+      if (casado) {
+        toast({
+          title: 'Já estava cadastrado',
+          description: `Contato “${casado.canonical_name || 'sem nome'}” encontrado pelo telefone — nada foi criado.`,
+        })
+        setPainel({
+          contato: casado,
+          conversa: undefined,
+          nome: casado.canonical_name || 'Sem nome',
+          telefone: casado.phones[0] || telefone,
+          temConversa: false,
+          contatoId: casado.id,
+          tagsIds: casado.tags || [],
+        })
+        return
+      }
+
+      // 3) Não achou: cria o contato canônico já vinculado ao lead.
+      const nome = String(deal.contact_name || deal.title || '').trim() || 'Sem nome'
+      await pb.collection('contacts').create({
+        team: team.id,
+        canonical_name: nome,
+        phones: telefone ? [telefone] : [],
+        origin: 'whatsapp',
+        deal: deal.id,
+      })
+      toast({
+        title: 'Contato criado',
+        description: `“${nome}” cadastrado em Contatos com o vínculo do lead.`,
+      })
+      await carregar()
+    } catch (err: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Falha ao oficializar',
+        description: (err as Error)?.message || 'Erro inesperado.',
+      })
+    } finally {
+      setOficializando(null)
+    }
   }
 
   const total = contatos.length
@@ -615,9 +827,95 @@ export const Contacts: React.FC = () => {
         </div>
       )}
 
+      {/* ESCOPOS (07/12) — barra no topo da lista, com contagem ao lado do nome */}
+      <div
+        className="bg-white p-2.5 rounded-2xl border border-[#E5E9F0] shadow-2xs flex flex-wrap items-center gap-1.5"
+        role="tablist"
+        aria-label="Escopos da lista de contatos"
+      >
+        {(
+          [
+            ['contatos', 'Contatos', contagemEscopos.contatos],
+            ['semCadastro', 'WhatsApp sem cadastro', contagemEscopos.semCadastro],
+            ['leads', 'Leads do CRM', contagemEscopos.leads],
+            ['todas', 'Todas', contagemEscopos.todas],
+          ] as const
+        ).map(([valor, rotulo, n]) => (
+          <button
+            key={valor}
+            type="button"
+            role="tab"
+            aria-selected={escopo === valor}
+            onClick={() => setEscopo(valor)}
+            className={`h-8 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+              escopo === valor
+                ? 'bg-teal-600 text-white border-teal-600'
+                : 'bg-white text-slate-600 border-[#E5E9F0] hover:border-teal-300 hover:text-teal-800'
+            }`}
+          >
+            {rotulo}
+            <span className={`ml-1.5 ${escopo === valor ? 'text-teal-100' : 'text-slate-400'}`}>
+              {n}
+            </span>
+          </button>
+        ))}
+      </div>
+
       {/* Tabela */}
       <div className="bg-white rounded-2xl border border-[#E5E9F0] shadow-2xs overflow-hidden">
-        {carregando ? (
+        {escopo === 'leads' ? (
+          /* ESCOPO LEADS DO CRM — cada linha é uma NEGOCIAÇÃO (deal), campos
+             somente leitura; nada de editar/salvar. Única ação: Oficializar. */
+          leadsFiltrados.length === 0 ? (
+            <div className="py-16 text-center">
+              <Users2 className="w-9 h-9 text-slate-300 mx-auto mb-2" />
+              <p className="text-xs font-medium text-slate-700">Nenhum lead encontrado</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Ajuste a busca acima.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E5E9F0]">
+              {leadsFiltrados.map((d) => {
+                const vinc = vinculoPorDeal[d.id]
+                const estado = String(d.negotiation_status || '').replace('_', ' ')
+                return (
+                  <div key={d.id} className="px-4 py-3 flex items-center gap-3">
+                    <SeloOrigem texto="CRM" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-900 truncate">
+                        {d.contact_name || d.title || 'Sem nome'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {[d.title, d.company].filter(Boolean).join(' · ') || '—'}
+                      </p>
+                      {estado && <p className="text-[10px] text-slate-400">Negociação: {estado}</p>}
+                      {vinc && (
+                        <p className="text-[10px] font-semibold text-teal-700">
+                          já cadastrado: {vinc.nome || 'sem nome'}
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-600 font-mono shrink-0">
+                      {formatarTelefone(d.contact_phone)}
+                    </span>
+                    <Button
+                      size="sm"
+                      onClick={() => oficializar(d)}
+                      disabled={oficializando === d.id}
+                      className="h-7 px-2 text-[11px] bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg"
+                    >
+                      {oficializando === d.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <UserRound className="w-3 h-3" />
+                      )}
+                      Oficializar
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+          )
+        ) : carregando ? (
           <div className="py-16 text-center">
             <Loader2 className="w-6 h-6 text-teal-600 animate-spin mx-auto mb-2" />
             <p className="text-xs text-slate-400">Carregando contatos…</p>
@@ -676,7 +974,9 @@ export const Contacts: React.FC = () => {
                       <span className="text-xs font-semibold text-slate-900 block truncate">
                         {c.nome}
                       </span>
-                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5"></div>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                        <SeloOrigem texto={rotuloOrigem(c)} />
+                      </div>
                     </div>
                   </div>
 
