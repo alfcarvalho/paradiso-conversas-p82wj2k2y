@@ -110,3 +110,71 @@ export async function contarHistorico(): Promise<{
   ])
   return { total, hoje, filtroUsado: filtro }
 }
+
+// ============================================================================
+// lerContagens — resposta única do hook tecnico_contagens.js
+// (GET /backend/v1/tecnico/contagens, servidor, somente leitura). Mesmo
+// mecanismo de backupService (src/services/backupService.ts:62): fetch contra
+// pb.baseUrl com Authorization do authStore. Em erro de rede ou status != 200
+// devolve ok=false com a mensagem recebida — nunca lança.
+// ============================================================================
+
+export interface ContagemTime {
+  id: string
+  nome: string
+  criadoEm: string
+  contagens: Record<string, number | null>
+}
+
+export interface ContagemColecaoServidor {
+  nome: string
+  campoTime: string | null
+  total: number | null
+}
+
+export interface ContagensServidor {
+  ok: boolean
+  erro: string | null
+  lidoEm: string | null
+  timeAtivo: { id: string; nome: string } | null
+  times: ContagemTime[]
+  colecoes: ContagemColecaoServidor[]
+  usuariosSemTime: number | null
+}
+
+export async function lerContagens(): Promise<ContagensServidor> {
+  const vazia: ContagensServidor = {
+    ok: false,
+    erro: null,
+    lidoEm: null,
+    timeAtivo: null,
+    times: [],
+    colecoes: [],
+    usuariosSemTime: null,
+  }
+  try {
+    const resp = await fetch(`${pb.baseUrl}/backend/v1/tecnico/contagens`, {
+      headers: { Authorization: pb.authStore.token },
+    })
+    const corpo = (await resp.json().catch(() => null)) as Partial<ContagensServidor> | null
+    if (!resp.ok) {
+      const motivo =
+        (corpo as { erro?: string; message?: string } | null)?.erro ||
+        (corpo as { erro?: string; message?: string } | null)?.message ||
+        `status ${resp.status}`
+      return { ...vazia, erro: String(motivo).slice(0, 200) }
+    }
+    return {
+      ok: true,
+      erro: null,
+      lidoEm: corpo?.lidoEm ?? null,
+      timeAtivo: corpo?.timeAtivo ?? null,
+      times: Array.isArray(corpo?.times) ? corpo.times : [],
+      colecoes: Array.isArray(corpo?.colecoes) ? corpo.colecoes : [],
+      usuariosSemTime: typeof corpo?.usuariosSemTime === 'number' ? corpo.usuariosSemTime : null,
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return { ...vazia, erro: msg.slice(0, 200) }
+  }
+}
