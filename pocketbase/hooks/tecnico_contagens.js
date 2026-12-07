@@ -58,10 +58,20 @@ routerAdd(
       if (meusTimes.length === 1) {
         idTimeAtivo = meusTimes[0].getString('team')
       }
-      const times = []
+      // times: try/catch PRÓPRIO — o erro não é engolido; vai para o log do
+      // hook e para "erroTimes" no topo da resposta. (07/12: o trecho antigo
+      // declarava `const times = []` e reatribuía dentro do try — TypeError
+      // "Assignment to constant variable" engolido pelo catch vazio, o que
+      // devolvia times[] sempre vazio).
+      let times = []
+      let erroTimes = ''
       try {
         times = $app.findRecordsByFilter('teams', '', '', 200, 0)
-      } catch (_) {}
+      } catch (errTimes) {
+        erroTimes = String((errTimes && errTimes.message) || errTimes)
+        console.log('[tecnico_contagens] times: ' + erroTimes)
+        times = []
+      }
       for (let i = 0; i < times.length; i++) {
         if (idTimeAtivo && times[i].id === idTimeAtivo) {
           timeAtivo = {
@@ -357,6 +367,7 @@ routerAdd(
       }
 
       return e.json(200, {
+        erroTimes: erroTimes,
         lidoEm: new Date().toISOString(),
         timeAtivo: timeAtivo,
         colecoes: colecoesOut,

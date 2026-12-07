@@ -15,7 +15,6 @@ import { Activity, CheckCircle, XCircle, Loader2, RefreshCw } from 'lucide-react
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import pb from '@/lib/pocketbase/client'
-import { VERSAO_FRONTEND } from '@/lib/versao'
 
 interface ResultadoRota {
   nome: string
@@ -86,7 +85,6 @@ export const CardSaudePublicacao: React.FC = () => {
   const [resultados, setResultados] = useState<ResultadoRota[] | null>(null)
   const [rodando, setRodando] = useState(false)
   const [quando, setQuando] = useState('')
-  const [versaoBackend, setVersaoBackend] = useState('')
 
   const rodar = async () => {
     setRodando(true)
@@ -94,24 +92,10 @@ export const CardSaudePublicacao: React.FC = () => {
     // 1. Estado do servidor (R4) — GET (R5A corrigiu o método); devolve
     //    versao_hook/build_hash do backend para comparação com o frontend.
     const estado = await pedir('Estado do servidor (R4)', 'GET', '/backend/v1/r4/contacts/estado')
-    if (estado.detalhe) setVersaoBackend(estado.detalhe)
     finais.push(estado)
-    // 2. Criação de backup — SÓ disponibilidade da rota: POST sem corpo
-    //    devolve 400/401 do próprio hook (nenhum backup é criado aqui).
-    const backup = await pedir(
-      'Criação de backup (disponibilidade)',
-      'POST',
-      '/backend/v1/backup/criar',
-    )
-    finais.push({
-      ...backup,
-      ok: backup.status === 400 || backup.status === 401 || backup.ok,
-      detalhe:
-        backup.ok || backup.status === 400 || backup.status === 401
-          ? 'rota disponível' + (backup.detalhe ? ` (${backup.detalhe})` : '')
-          : backup.detalhe || 'rota indisponível',
-    })
-    // 3. Análise da carga — modo analisar SEM linhas: leitura, nada grava.
+    // 2. Análise da carga — modo analisar SEM linhas: leitura, nada grava.
+    //    (07/12) A rota POST /backend/v1/backup/criar saiu do fumaça: mesmo
+    //    sem corpo, a chamada já chegou a criar backup de ~25 MB por execução.
     finais.push(
       await pedir('Análise da carga (sem gravar)', 'POST', '/backend/v1/r4/contacts/reconciliar', {
         linhas: [],
@@ -166,24 +150,6 @@ export const CardSaudePublicacao: React.FC = () => {
               Teste de fumaça das rotas críticas após cada publicação. Qualquer rota em erro ={' '}
               <span className="font-semibold">FALHA de publicação</span>.
             </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Frontend: <span className="font-mono">{VERSAO_FRONTEND}</span>
-              {versaoBackend && (
-                <>
-                  {' · Backend: '}
-                  <span className="font-mono">{versaoBackend}</span>
-                  {versaoBackend.startsWith(VERSAO_FRONTEND.split(' ')[0]) ? (
-                    <span className="text-teal-600 font-semibold"> · mesmo prefixo de versão</span>
-                  ) : (
-                    <span className="text-slate-600 font-semibold">
-                      {' '}
-                      · as versões exibidas medem coisas diferentes (o frontend mostra a constante
-                      declarada em código, não a do build publicado)
-                    </span>
-                  )}
-                </>
-              )}
-            </p>
           </div>
           <Button
             onClick={rodar}
@@ -196,6 +162,9 @@ export const CardSaudePublicacao: React.FC = () => {
             <span className="ml-1.5 hidden sm:inline">Reexecutar</span>
           </Button>
         </div>
+
+        {/* (07/12) Nenhuma rota aqui cria backup — a de criar saiu do fumaça. */}
+        <p className="mt-2 text-xs text-slate-500">O teste não cria backup.</p>
 
         <div className="mt-3">
           {rodando && (

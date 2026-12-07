@@ -44,31 +44,21 @@ export default function BlocoIdentificacao() {
     }
   }, [])
 
-  // As duas linhas seguintes medem coisas diferentes: a constante VERSAO_FRONTEND
-  // é digitada à mão em src/lib/versao.ts (não sai do build); versao_hook é a
-  // versão do hook R4/R5 de contacts em execução no servidor. Compará-las como
-  // se fossem a mesma escala é o defeito que o card de saúde tinha — aqui a
-  // comparação fica declarada como "não aplicável" (REGRAS §13).
+  // A linha "Comparação entre versões" foi removida em 07/12: comparar a
+  // constante VERSAO_FRONTEND com versao_hook não é evidência de dessincronia
+  // (REGRAS §13) e a comparação já não é exibida.
   const linhas: { rotulo: string; valor: string; lidoEm: string; detalhe?: string }[] = [
     {
       rotulo: 'Versão do frontend (build)',
       valor: VERSAO_FRONTEND,
       lidoEm: formatarAgora(consultadoEm),
-      detalhe:
-        'Valor ainda vem de src/lib/versao.ts (digitação manual) — o define do Vite é arquivo gerenciado pela plataforma e não aceita __BUILD_VERSION__.',
+      detalhe: 'Vem do campo version do package.json, lido em tempo de build (REGRAS §13).',
     },
     {
       rotulo: 'Versão do hook de contacts',
       valor: versaoBackend ?? 'consultando…',
       lidoEm: dataBackend || formatarAgora(consultadoEm),
       detalhe: ROTA_ESTADO,
-    },
-    {
-      rotulo: 'Comparação entre versões',
-      valor: 'não aplicável',
-      lidoEm: formatarAgora(consultadoEm),
-      detalhe:
-        'As duas linhas acima medem coisas diferentes. A versão publicada é a do build no Skip.',
     },
     {
       rotulo: 'Ambiente (URL do PocketBase)',
@@ -82,7 +72,7 @@ export default function BlocoIdentificacao() {
     },
     {
       rotulo: 'Regras (docs/REGRAS.md)',
-      valor: 'v1.5.3',
+      valor: 'v1.5.4',
       lidoEm: formatarAgora(consultadoEm),
     },
   ]
@@ -103,6 +93,13 @@ export default function BlocoIdentificacao() {
             </div>
           </div>
         ))}
+        {/* Legenda explicativa das duas versões (uma linha), logo abaixo delas. */}
+        <div className="p-4">
+          <p className="text-xs text-slate-400">
+            As duas primeiras linhas medem coisas diferentes: uma é a versão do package.json no
+            build, a outra a versão do hook em execução — não são comparáveis (REGRAS §13).
+          </p>
+        </div>
       </div>
     </section>
   )
