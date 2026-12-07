@@ -614,9 +614,9 @@ export const Contacts: React.FC = () => {
   // valor, por CPF — deals NÃO tem campo de CPF no schema (confirmado), então
   // a etapa de CPF não tem de onde tirar o número em um lead. Achou: NÃO cria
   // — abre o contato existente na ficha e avisa. Não achou: cria em contacts
-  // com team, phones, canonical_name, origin ('whatsapp', o mesmo valor que o
-  // código já usa na entrada manual pela ficha — criarOuReusarContato) e
-  // contacts.deal = id do deal de origem. O deal NUNCA é alterado ou apagado.
+  // com team, phones, canonical_name, origin ('manual' — a criação partiu de
+  // ação humana na tela; origin nunca é reescrito depois) e contacts.deal =
+  // id do deal de origem. O deal NUNCA é alterado nem apagado.
   const oficializar = async (deal: DealCrm) => {
     if (!team) return
     setOficializando(deal.id)
@@ -668,13 +668,14 @@ export const Contacts: React.FC = () => {
         return
       }
 
-      // 3) Não achou: cria o contato canônico já vinculado ao lead.
+      // 3) Não achou: cria o contato canônico já vinculado ao lead. origin
+      //    'manual' (07/12): entrada por ação na tela, não por conversa.
       const nome = String(deal.contact_name || deal.title || '').trim() || 'Sem nome'
       await pb.collection('contacts').create({
         team: team.id,
         canonical_name: nome,
         phones: telefone ? [telefone] : [],
-        origin: 'whatsapp',
+        origin: 'manual',
         deal: deal.id,
       })
       toast({

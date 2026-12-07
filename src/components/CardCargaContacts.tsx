@@ -535,7 +535,7 @@ export const CardCargaContacts: React.FC = () => {
                   </p>
                 </div>
               ) : (
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200/80 divide-y divide-slate-100">
+                <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100">
                   {relatorio.criados_lista.map((c, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-slate-700">
                       <span className="text-slate-400 font-mono mr-2">
@@ -557,7 +557,7 @@ export const CardCargaContacts: React.FC = () => {
                   Passam a casar com a regra nova do telefone — últimos 8 dígitos, ignora DDI 55 e
                   nono dígito ({relatorio.regra_nova!.length}):
                 </p>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-teal-200 bg-teal-50/40 divide-y divide-teal-100">
+                <div className="rounded-xl border border-teal-200 bg-teal-50/40 divide-y divide-teal-100">
                   {relatorio.regra_nova!.map((p, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-teal-900">
                       <span className="text-teal-500 font-mono mr-2">{p.id_provisorio || '—'}</span>
@@ -614,7 +614,7 @@ export const CardCargaContacts: React.FC = () => {
                   Telefones repetidos no arquivo — classificação, trava mantida (
                   {relatorio.pares_repetidos!.length}):
                 </p>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50/40 divide-y divide-amber-100">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 divide-y divide-amber-100">
                   {relatorio.pares_repetidos!.map((pr, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-amber-900">
                       <span className="font-mono text-amber-600 mr-2">{pr.chave}</span>
@@ -696,7 +696,7 @@ export const CardCargaContacts: React.FC = () => {
                   <Ban className="w-3.5 h-3.5 text-red-500" />
                   Bloqueios — linha parada, NADA criado ({relatorio.bloqueios!.length}):
                 </p>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
+                <div className="rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
                   {relatorio.bloqueios!.map((b, i) => (
                     <div key={i} className="px-3 py-1.5 text-xs text-red-900">
                       <p>
@@ -738,7 +738,7 @@ export const CardCargaContacts: React.FC = () => {
                   COLISÕES — duas linhas no mesmo contato do banco, BLOQUEANTE (
                   {relatorio.colisoes!.length}):
                 </p>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
+                <div className="rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
                   {relatorio.colisoes!.map((c, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-red-900">
                       <span className="font-mono text-red-500 mr-2">{c.contato_id}</span>
@@ -776,7 +776,7 @@ export const CardCargaContacts: React.FC = () => {
                 <p className="text-xs font-bold text-slate-700 mb-1">
                   Contatos do banco sem par no arquivo — listados, intocado ({relatorio.sem_par}):
                 </p>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200/80 divide-y divide-slate-100">
+                <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100">
                   {relatorio.sem_par_lista.map((s) => (
                     <p key={s.id} className="px-3 py-1.5 text-xs text-slate-700 truncate">
                       {s.nome_exibicao || s.nome || '(sem nome)'}
@@ -797,7 +797,7 @@ export const CardCargaContacts: React.FC = () => {
                   Divergências de domínio — valor de origem fora da lista vigente, NÃO acomodado (
                   {relatorio.divergencias.length}):
                 </p>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
+                <div className="rounded-xl border border-red-200 bg-red-50/40 divide-y divide-red-100">
                   {relatorio.divergencias.map((d, i) => (
                     <p key={i} className="px-3 py-1.5 text-xs text-red-900">
                       <span className="font-mono text-red-500 mr-2">{d.id_provisorio || '—'}</span>
