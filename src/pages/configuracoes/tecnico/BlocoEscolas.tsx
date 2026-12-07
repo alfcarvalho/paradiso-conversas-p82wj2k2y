@@ -125,13 +125,27 @@ export default function BlocoEscolas({ dados }: Props) {
               </div>
               {(() => {
                 // Diagnóstico (07/12): quando a medição de contacts não saiu, o
-                // debug bruto da rota explica por quê — campo detectado, nº lidos
-                // e amostra crua dos valores. Não contém dado de pessoa.
+                // debug bruto da rota explica por quê — campo detectado, nº lidos,
+                // amostra crua dos valores e, desde a rodada do CAMPO_TIME
+                // (07/12, tarde), chaves do 1º registro, contagem direta pelo
+                // campo declarado, presença no payload e diagnóstico textual.
+                // Não contém dado de pessoa.
                 const colContacts = dados.colecoes.find((x) => x.nome === 'contacts')
                 if (colContacts?.medida !== null || !colContacts?.debug) return null
+                const dep = colContacts.debug
                 return (
                   <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] text-slate-700">
-                    {JSON.stringify(colContacts.debug, null, 2)}
+                    {JSON.stringify(
+                      {
+                        ...dep,
+                        chaves: dep.chaves ?? [],
+                        direto: dep.direto ?? null,
+                        campoNoPayload: dep.campoNoPayload ?? null,
+                        diagnostico: dep.diagnostico ?? '',
+                      },
+                      null,
+                      2,
+                    )}
                   </pre>
                 )
               })()}

@@ -138,6 +138,14 @@ export interface DebugContatos {
   campoTime: string | null
   lidos: number | null
   amostra: Array<{ tipo: string; valor: string }>
+  /** Nomes de campo do 1º registro lido (07/12, tarde); [] quando não lido. */
+  chaves: string[]
+  /** Contagem direta pelo campo declarado CAMPO_TIME ('team'), via mesmo método de leitura. */
+  direto: number | null
+  /** true quando 'team' aparece nas chaves do 1º registro. */
+  campoNoPayload: boolean | null
+  /** Texto de diagnóstico quando campoNoPayload é true e direto é 0. */
+  diagnostico: string
 }
 
 export interface ContagemTime {

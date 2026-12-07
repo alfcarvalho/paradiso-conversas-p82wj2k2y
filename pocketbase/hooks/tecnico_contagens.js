@@ -34,12 +34,25 @@
 // duas datas em texto UTC-3).
 // times[] devolve só id/nome/criadoEm — a chave "contagens" foi removida
 // (a medida por escola agora vive em colecoes[].medida).
+//
+// 07/12 (noite) — CAMPO DE TIME DECLARADO NO CÓDIGO: o debug da rodada
+// anterior provou que o hook lê 419 contatos mas a detecção automática do
+// campo (comparação fd.type === 'relation' && fd.collectionId === idTeams)
+// falha neste ambiente → medida saía nula. A medição passa a usar a
+// constante CAMPO_TIME (nome verificado no schema de contacts); a detecção
+// automática segue APENAS como verificação secundária registrada no debug
+// (campoTime), nunca como condição de cálculo. O debug de contacts expõe
+// agora também: chaves (nomes de campo do 1º registro), direto (quantos
+// contatos têm CAMPO_TIME preenchido), campoNoPayload e diagnostico.
 // ============================================================================
 
 routerAdd(
   'GET',
   '/backend/v1/tecnico/contagens',
   (e) => {
+    // Nome do campo de relação com teams, verificado no schema de contacts (src/lib/pocketbase/schema.json).
+    // Declarado AQUI dentro (JSVM: const top-level referenciada em callback não resolve — QA 07/12).
+    const CAMPO_TIME = 'team'
     try {
       const info = e.requestInfo()
       const auth = info.auth
@@ -119,8 +132,9 @@ routerAdd(
       // { id, nome } derivado do team_members — nunca é anulado aqui.
 
       // ---------------------------------------------------------------------
-      // Varredura por coleção — campo de time descoberto no próprio schema
-      // (relação com teams, resolvida em runtime pelo id da coleção).
+      // Varredura por coleção — o campo de time é a constante CAMPO_TIME
+      // ('team', verificado no schema de contacts); a detecção automática da
+      // relação com teams segue como verificação secundária no debug.
       // ---------------------------------------------------------------------
       const idTeams = $app.findCollectionByNameOrId('teams').id
       const colecoes = $app.findAllCollections()
@@ -198,20 +212,33 @@ routerAdd(
         const nomeCol = col.name
         if (!nomeCol || nomeCol.charAt(0) === '_') continue
 
-        // Campo de relação com teams (schema da própria coleção).
+        // Campo de time (07/12, noite): a CONDIÇÃO de cálculo é a presença do
+        // campo CAMPO_TIME no schema da coleção — nunca a detecção da relação.
+        // A detecção (fd.type === 'relation' && fd.collectionId === idTeams)
+        // é verificação SECUNDÁRIA: quando confirma, alimenta campoTime, que
+        // o debug registra; quando falha (como provado com contacts na rodada
+        // anterior), a medição continua, com CAMPO_TIME.
+        let temCampoTime = false
         let campoTime = null
         let tipoTime = null
         try {
           const fields = col.fields
           for (let f = 0; f < fields.length; f++) {
             const fd = fields[f]
-            if (fd.type === 'relation' && fd.collectionId === idTeams) {
-              campoTime = fd.name
-              tipoTime = fd.maxSelect > 1 ? 'lista' : 'simples'
+            if (fd && fd.name === CAMPO_TIME) {
+              temCampoTime = true
+              if (fd.type === 'relation') {
+                tipoTime = fd.maxSelect > 1 ? 'lista' : 'simples'
+                if (fd.collectionId === idTeams) {
+                  campoTime = fd.name
+                }
+              }
               break
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          temCampoTime = false
+        }
 
         // Régua do total: coleção inteira do banco, sem filtro de escola.
         let total = null
@@ -220,19 +247,19 @@ routerAdd(
         } catch (_) {}
 
         // -------------------------------------------------------------------
-        // MEDIDA (07/12, tarde): roda SEMPRE que haja time ativo derivado
-        // (idTimeAtivo), para TODA coleção com campo de time — não depende
-        // da lista `times`. Sem time ativo → medida null com o motivo em
-        // medidaErro. Falha de UMA coleção → medidaErro próprio, try/catch
-        // isolado, as outras seguem.
+        // MEDIDA (07/12, noite): roda SEMPRE que haja time ativo derivado
+        // (idTimeAtivo) e a coleção tenha o campo CAMPO_TIME — a detecção
+        // automática da relação NÃO é mais condição. Sem time ativo → medida
+        // null com o motivo em medidaErro. Falha de UMA coleção →
+        // medidaErro próprio, try/catch isolado, as outras seguem.
         // -------------------------------------------------------------------
         let medida = null
         let medidaErro = ''
-        if (campoTime && idTimeAtivo) {
+        if (temCampoTime && idTimeAtivo) {
           medida = { noTimeAtivo: null, outroTime: null, semTime: null }
           try {
-            const varredura = varrerColecao(nomeCol, campoTime)
-            medida = classificarTime(varredura.valores, campoTime)
+            const varredura = varrerColecao(nomeCol, CAMPO_TIME)
+            medida = classificarTime(varredura.valores, CAMPO_TIME)
             if (varredura.incompleto) {
               medidaErro =
                 'varredura incompleta de ' + nomeCol + ' (falha depois do 1º bloco de 500)'
@@ -243,7 +270,7 @@ routerAdd(
             console.log('[tecnico_contagens] ' + medidaErro)
             medida = { noTimeAtivo: null, outroTime: null, semTime: null }
           }
-        } else if (campoTime && !idTimeAtivo) {
+        } else if (temCampoTime && !idTimeAtivo) {
           medidaErro = motivoTimeAtivo || 'sem time ativo para medir'
         }
 
@@ -348,28 +375,56 @@ routerAdd(
 
         // -------------------------------------------------------------------
         // DEBUG (07/12): instrumentação da medição por escola, SOMENTE para
-        // contacts. Expõe o campo de time detectado no schema, quantos
-        // registros foram lidos e a amostra dos 3 primeiros valores CRUS do
-        // campo de time — cada um como { tipo: typeof, valor: String(valor) }.
-        // Nada é normalizado: campo de relação pode chegar como string de id
-        // ou como objeto/byte-slice, e o typeof revela o que a classificação
-        // recebeu. Nenhum telefone, CPF, e-mail ou nome de pessoa entra aqui.
-        // Falha do debug não derruba a coleção: lidos null, amostra vazia.
+        // contacts. Expõe o campo de time detectado como relação com teams
+        // (verificação secundária), quantos registros foram lidos e a amostra
+        // dos 3 primeiros valores CRUS — cada um como { tipo, valor }.
+        // 07/12 (noite): chaves = nomes de campo do 1º registro (somente
+        // nomes, via exportAllData); direto = quantos contatos têm
+        // CAMPO_TIME preenchido, pela MESMA varredura de leitura; e
+        // campoNoPayload = CAMPO_TIME aparece nas chaves do 1º registro.
+        // campoNoPayload && direto === 0 → diagnostico fixo. Nenhum telefone,
+        // CPF, e-mail ou nome de pessoa entra aqui. Falha do debug não
+        // derruba a coleção: lidos null, amostra vazia.
         // -------------------------------------------------------------------
         let debug = null
         if (nomeCol === 'contacts') {
-          debug = { campoTime: campoTime, lidos: null, amostra: [] }
+          debug = {
+            campoTime: campoTime,
+            lidos: null,
+            amostra: [],
+            chaves: null,
+            direto: null,
+            campoNoPayload: null,
+            diagnostico: '',
+          }
           try {
-            const varreduraDebug = varrerColecao(nomeCol, campoTime)
+            // chaves do 1º registro — somente NOMES de campo.
+            const primeiro = $app.findRecordsByFilter('contacts', '', '', 1, 0)
+            let campoNoPayload = false
+            if (primeiro && primeiro.length > 0) {
+              const dados = primeiro[0].exportAllData()
+              const chaves = Object.keys(dados)
+              debug.chaves = chaves
+              campoNoPayload = chaves.indexOf(CAMPO_TIME) !== -1
+              debug.campoNoPayload = campoNoPayload
+            }
+            // direto: mesma varredura já usada, sobre CAMPO_TIME.
+            const varreduraDebug = varrerColecao(nomeCol, CAMPO_TIME)
             debug.lidos = varreduraDebug.valores.length
             const amostra = []
-            for (let a = 0; a < varreduraDebug.valores.length && a < 3; a++) {
-              amostra.push({
-                tipo: typeof varreduraDebug.valores[a],
-                valor: String(varreduraDebug.valores[a]),
-              })
+            let direto = 0
+            for (let i = 0; i < varreduraDebug.valores.length; i++) {
+              const v = varreduraDebug.valores[i]
+              if (i < 3) {
+                amostra.push({ tipo: typeof v, valor: String(v) })
+              }
+              if (v !== null && v !== undefined && String(v) !== '') direto++
             }
             debug.amostra = amostra
+            debug.direto = direto
+            if (campoNoPayload && direto === 0) {
+              debug.diagnostico = 'campo existe no payload e está vazio nos registros'
+            }
           } catch (errD) {
             console.log('[tecnico_contagens] debug de contacts: ' + String(errD))
             debug.lidos = null
