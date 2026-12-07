@@ -123,6 +123,18 @@ export default function BlocoEscolas({ dados }: Props) {
                   </span>
                 ))}
               </div>
+              {(() => {
+                // Diagnóstico (07/12): quando a medição de contacts não saiu, o
+                // debug bruto da rota explica por quê — campo detectado, nº lidos
+                // e amostra crua dos valores. Não contém dado de pessoa.
+                const colContacts = dados.colecoes.find((x) => x.nome === 'contacts')
+                if (colContacts?.medida !== null || !colContacts?.debug) return null
+                return (
+                  <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] text-slate-700">
+                    {JSON.stringify(colContacts.debug, null, 2)}
+                  </pre>
+                )
+              })()}
               <p className="text-xs text-slate-500">
                 Sem escola é cadastro incompleto, nunca pertence a outra escola.
               </p>

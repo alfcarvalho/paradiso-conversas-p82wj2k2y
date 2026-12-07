@@ -133,6 +133,13 @@ export interface ExtrasContatos {
   comDeleted: number | null
 }
 
+/** Instrumentação da medição por escola (07/12): só a coleção contacts traz debug. */
+export interface DebugContatos {
+  campoTime: string | null
+  lidos: number | null
+  amostra: Array<{ tipo: string; valor: string }>
+}
+
 export interface ContagemTime {
   id: string
   nome: string
@@ -148,6 +155,8 @@ export interface ContagemColecaoServidor {
   /** Mensagem de erro da medição desta coleção (07/12); null quando mediu. */
   medidaErro: string | null
   extras: ExtrasContatos | null
+  /** Instrumentação bruta da medição (07/12); só contacts traz debug, demais null. */
+  debug: DebugContatos | null
 }
 
 export interface HistoricoServidor {
@@ -196,7 +205,7 @@ export async function lerContagens(): Promise<ContagensServidor> {
       timeAtivo: corpo?.timeAtivo ?? null,
       times: Array.isArray(corpo?.times) ? corpo.times : [],
       colecoes: Array.isArray(corpo?.colecoes)
-        ? corpo.colecoes.map((c) => ({ medidaErro: null as string | null, ...c }))
+        ? corpo.colecoes.map((c) => ({ medidaErro: null as string | null, debug: null, ...c }))
         : [],
       usuariosSemTime: typeof corpo?.usuariosSemTime === 'number' ? corpo.usuariosSemTime : null,
       historico: {

@@ -346,6 +346,37 @@ routerAdd(
           }
         }
 
+        // -------------------------------------------------------------------
+        // DEBUG (07/12): instrumentação da medição por escola, SOMENTE para
+        // contacts. Expõe o campo de time detectado no schema, quantos
+        // registros foram lidos e a amostra dos 3 primeiros valores CRUS do
+        // campo de time — cada um como { tipo: typeof, valor: String(valor) }.
+        // Nada é normalizado: campo de relação pode chegar como string de id
+        // ou como objeto/byte-slice, e o typeof revela o que a classificação
+        // recebeu. Nenhum telefone, CPF, e-mail ou nome de pessoa entra aqui.
+        // Falha do debug não derruba a coleção: lidos null, amostra vazia.
+        // -------------------------------------------------------------------
+        let debug = null
+        if (nomeCol === 'contacts') {
+          debug = { campoTime: campoTime, lidos: null, amostra: [] }
+          try {
+            const varreduraDebug = varrerColecao(nomeCol, campoTime)
+            debug.lidos = varreduraDebug.valores.length
+            const amostra = []
+            for (let a = 0; a < varreduraDebug.valores.length && a < 3; a++) {
+              amostra.push({
+                tipo: typeof varreduraDebug.valores[a],
+                valor: String(varreduraDebug.valores[a]),
+              })
+            }
+            debug.amostra = amostra
+          } catch (errD) {
+            console.log('[tecnico_contagens] debug de contacts: ' + String(errD))
+            debug.lidos = null
+            debug.amostra = []
+          }
+        }
+
         colecoesOut.push({
           nome: nomeCol,
           campoTime: campoTime,
@@ -354,6 +385,7 @@ routerAdd(
           medida: medida,
           medidaErro: medidaErro,
           extras: extras,
+          debug: debug,
         })
       }
 
