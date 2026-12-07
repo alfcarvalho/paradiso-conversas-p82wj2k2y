@@ -21,6 +21,10 @@ export interface ContatoMirror {
   phones: string[]
   /** Ids de tag aplicados no registro canônico (opcional p/ compatibilidade). */
   tags?: string[]
+  /** Origem declarada do contato (contacts.origin). Opcional: registros antigos sem valor. */
+  origin?: string
+  /** E-mail do registro canônico (contacts.email). Opcional: a maioria não tem. */
+  email?: string
 }
 
 /** Contatos do time, já com as chaves de telefone calculadas. */
@@ -33,6 +37,8 @@ export async function carregarContatos(teamId: string): Promise<ContatoMirror[]>
     tags?: unknown
     team?: string
     deleted?: boolean
+    origin?: string
+    email?: string
   }>({
     filter: `team = '${teamId}' && deleted != true`,
   })
@@ -44,6 +50,8 @@ export async function carregarContatos(teamId: string): Promise<ContatoMirror[]>
       canonical_name: (r.canonical_name || r.name || '').trim(),
       phones,
       tags: Array.isArray(r.tags) ? (r.tags as unknown[]).map(String) : [],
+      origin: (r.origin || '').trim() || undefined,
+      email: (r.email || '').trim() || undefined,
     })
   }
   return saida
@@ -91,6 +99,8 @@ export async function criarContatoImport(
       id: criado.id,
       canonical_name: nome,
       phones: dados.phone ? [dados.phone] : [],
+      origin: dados.origem === 'birthdays' ? 'manual' : 'import',
+      email: dados.email || undefined,
     }
   } catch (err) {
     console.warn(`contacts: falha ao criar contato da origem ${dados.origem}:`, err)
@@ -147,4 +157,14 @@ export async function garantirContatoImport(
   const criado = await criarContatoImport(teamId, dados)
   if (criado) contatos.push(criado)
   return criado
+}
+
+/**
+ * Rodada 07/12 — /contatos passa a montar a lista a partir de contacts (não
+ * mais de deals). Esta função expõe a mesma coleção que `carregarContatos`
+ * já lê, agora como fonte PRIMÁRIA da lista: mantém a busca/filtro por
+ * telefone e a exclusão de excluídos. Somente leitura — não grava nada.
+ */
+export async function listarContatosParaLista(teamId: string): Promise<ContatoMirror[]> {
+  return carregarContatos(teamId)
 }

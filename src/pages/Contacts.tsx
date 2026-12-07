@@ -18,7 +18,10 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { dealService, whatsappOfficialService, whatsappService } from '@/services/crm'
+// FONTE (07/12): dealService removido do import ativo — a lista não lê mais
+// deals (linha comentada preservada em carregar()).
+// import { dealService, whatsappOfficialService, whatsappService } from '@/services/crm'
+import { whatsappOfficialService, whatsappService } from '@/services/crm'
 import { getInitials, formatRelativeTimeBR } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -52,12 +55,13 @@ import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
-import { carregarContatos } from '@/services/contatosImport'
+import { listarContatosParaLista, type ContatoMirror } from '@/services/contatosImport'
 import { normalizarTexto, compararNome } from '@/lib/texto'
 import { ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import pb from '@/lib/pocketbase/client'
-import type { Deal, WhatsAppConversation } from '@/types/crm'
+// import type { Deal, WhatsAppConversation } from '@/types/crm'
+import type { WhatsAppConversation } from '@/types/crm'
 
 /**
  * Tela de Contatos.
@@ -67,6 +71,11 @@ import type { Deal, WhatsAppConversation } from '@/types/crm'
  * tela de Conversas só mostrava quem já tinha escrito. Aqui o contato é a
  * unidade: dá para buscar qualquer uma das ~2.500 pessoas, ver a situação dela
  * e iniciar uma conversa — com ou sem histórico anterior.
+ *
+ * FONTE DA LISTA (07/12): a lista é montada a partir de `contacts` (base
+ * canônica) e NÃO mais de `deals`. Busca por nome/telefone/e-mail consulta
+ * contacts; conversas continuam entrando como linhas extras para números
+ * sem cadastro. deals não é lido nem escrito aqui.
  *
  * PERFORMANCE (Run 8B): a carga é completa mas ENXUTA — deals sem `expand` e
  * só com os campos que a lista usa (getDealsListaContatos); a chamada inútil a
@@ -81,7 +90,12 @@ const LIMITE_INICIAL = 100
 const PASSO_CARREGAR_MAIS = 200
 
 interface ContatoRow {
-  deal: Deal
+  // FONTE (07/12): `deal` guarda o contato canônico (contacts). O nome do
+  // campo foi mantido para não renomear nem quebrar o resto do arquivo.
+  // A referência antiga a deals está comentada — deals deixou de ser a
+  // fonte da lista (REGRAS §5 [META]); nada em deals foi apagado ou escrito.
+  // deal: Deal
+  contato: ContatoMirror
   conversa?: WhatsAppConversation
   nome: string
   telefone: string
@@ -114,14 +128,18 @@ export const Contacts: React.FC = () => {
   const navigate = useNavigate()
   const { toast } = useToast()
   const ehAdmin = role === 'admin'
-  const [deals, setDeals] = useState<Deal[]>([])
+  // FONTE (07/12): o state guarda registros de contacts (ContatoMirror). O nome
+  // da variável foi mantido para não renomear; a referência antiga a Deal está
+  // comentada — deals deixou de ser a fonte da lista (REGRAS §5 [META]).
+  // const [deals, setDeals] = useState<Deal[]>([])
+  const [deals, setDeals] = useState<ContatoMirror[]>([])
   const [conversas, setConversas] = useState<WhatsAppConversation[]>([])
   const [carregando, setCarregando] = useState(true)
 
   // Base canônica de contatos (contacts) e tags do time — para o painel.
-  const [basePorTelefone, setBasePorTelefone] = useState<
-    Map<string, { id: string; tagsIds: string[] }>
-  >(new Map())
+  // FONTE (07/12): o mapa basePorTelefone foi removido — com a lista vinda de
+  // contacts, cada linha já carrega o próprio contatoId; linhas só de conversa
+  // (sem cadastro em contacts) não têm mapa a consultar.
   const [contatosExcluidos, setContatosExcluidos] = useState<Set<string>>(new Set())
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [painel, setPainel] = useState<ContatoRow | null>(null)
@@ -168,21 +186,22 @@ export const Contacts: React.FC = () => {
     if (!team) return
     setCarregando(true)
     try {
-      // Run 8B: SEM wallets (resultado descartado em toda visita — chamada
-      // inútil removida) e deals ENXUTOS (sem expand, campos mínimos) —
-      // a lista só usa título/nome/telefone/origem.
-      const [dls, convs] = await Promise.all([
-        dealService.getDealsListaContatos(team.id),
+      // FONTE (07/12): a lista é montada a partir de contacts (carregarContatos
+      // / listarContatosParaLista). O carregamento antigo de deals está
+      // comentado — deals deixou de ser a fonte da lista (REGRAS §5 [META]);
+      // nada em deals foi apagado ou escrito.
+      // const dls = await dealService.getDealsListaContatos(team.id)
+      // setDeals(dls)
+      const [bases, convs] = await Promise.all([
+        listarContatosParaLista(team.id),
         whatsappService.getConversationsByTeam(team.id),
       ])
-      setDeals(dls)
+      setDeals(bases)
       setConversas(convs)
 
-      // Base canônica (contacts) + catálogo de tags do time — o painel usa
-      // os dois para aplicar/remover tags no registro certo.
-      // Carrega contatos ativos e contatos com deleted=true para filtrar da lista.
+      // Catálogo de tags do time + contatos excluídos (deleted=true) para
+      // filtrar da lista — o painel usa tags para aplicar/remover no registro certo.
       Promise.all([
-        carregarContatos(team.id),
         carregarTagsDoTime(team.id),
         pb
           .collection('contacts')
@@ -192,16 +211,7 @@ export const Contacts: React.FC = () => {
           })
           .catch(() => []),
       ])
-        .then(([bases, tags, excluidos]) => {
-          const mapa = new Map<string, { id: string; tagsIds: string[] }>()
-          for (const b of bases) {
-            for (const tel of b.phones) {
-              const chaves = new Set([chaveTelefone(tel), ultimos8(tel)].filter(Boolean))
-              for (const k of chaves) {
-                if (!mapa.has(k)) mapa.set(k, { id: b.id, tagsIds: b.tags || [] })
-              }
-            }
-          }
+        .then(([tags, excluidos]) => {
           const chavesExcluidas = new Set<string>()
           for (const exc of excluidos) {
             const arr = Array.isArray(exc.phones) ? exc.phones.map(String) : []
@@ -213,7 +223,6 @@ export const Contacts: React.FC = () => {
             }
           }
           setContatosExcluidos(chavesExcluidas)
-          setBasePorTelefone(mapa)
           setTagsDoTime(tags)
         })
         .catch(() => {
@@ -255,58 +264,30 @@ export const Contacts: React.FC = () => {
     const linhas: ContatoRow[] = []
     const telefonesUsados = new Set<string>()
 
-    // O bot cria um deal próprio para cada número que escreve, mesmo quando a
-    // pessoa já existe na base importada. Isso fazia o mesmo telefone aparecer
-    // duas vezes (uma como "Lead WhatsApp", outra com o nome real).
-    // Aqui a base é consolidada por telefone, ficando o cadastro com nome.
-    const porTelefone = new Map<string, Deal>()
-    const semTelefone: Deal[] = []
+    // FONTE (07/12): cada linha nasce de um registro canônico de contacts
+    // (era um deal). contacts já é único por pessoa; sem consolidação.
     for (const d of deals) {
-      const k = chaveTelefone(d.contact_phone)
-      if (!k) {
-        semTelefone.push(d)
-        continue
-      }
-      const atual = porTelefone.get(k)
-      if (!atual) {
-        porTelefone.set(k, d)
-        continue
-      }
-      const nomeAtual = (atual.contact_name || '').trim()
-      const nomeNovo = (d.contact_name || '').trim()
-      const atualGenerico = !nomeAtual || /^Lead WhatsApp/i.test(atual.title || '')
-      const novoGenerico = !nomeNovo || /^Lead WhatsApp/i.test(d.title || '')
-      if (atualGenerico && !novoGenerico) porTelefone.set(k, d)
-    }
-    const dealsConsolidados = [...porTelefone.values(), ...semTelefone]
-
-    for (const d of dealsConsolidados) {
-      const k = chaveTelefone(d.contact_phone)
-      const u = ultimos8(d.contact_phone)
+      const primeiroTelefone = d.phones[0] || ''
+      const k = chaveTelefone(primeiroTelefone)
+      const u = ultimos8(primeiroTelefone)
       if ((k && contatosExcluidos.has(k)) || (u && contatosExcluidos.has(u))) {
         continue
       }
       if (k) telefonesUsados.add(k)
       const conversa = k ? conversaPorTelefone.get(k) : undefined
-      // O nome bom é o do cadastro; o family_name só serve de reserva.
-      const nome =
-        (d.contact_name || '').trim() ||
-        (d.title || '').trim() ||
-        (conversa?.family_name || '').trim() ||
-        'Sem nome'
-      const base = k ? basePorTelefone.get(k) : undefined
+      const nome = d.canonical_name || 'Sem nome'
       linhas.push({
-        deal: d,
+        contato: d,
         conversa,
         nome,
-        telefone: d.contact_phone || conversa?.phone_number || '',
+        telefone: primeiroTelefone || conversa?.phone_number || '',
         temConversa: Boolean(conversa),
-        contatoId: base?.id ?? null,
-        tagsIds: base?.tagsIds ?? [],
+        contatoId: d.id,
+        tagsIds: d.tags || [],
       })
     }
 
-    // Conversas que ainda não têm nenhum cadastro em deals
+    // Conversas que ainda não têm cadastro em contacts
     for (const c of conversas) {
       const k = chaveTelefone(c.phone_number)
       const u = ultimos8(c.phone_number)
@@ -314,22 +295,19 @@ export const Contacts: React.FC = () => {
         continue
       }
       if (k && telefonesUsados.has(k)) continue
-      const base = chaveTelefone(c.phone_number)
-        ? basePorTelefone.get(chaveTelefone(c.phone_number))
-        : undefined
       linhas.push({
-        deal: null as unknown as Deal,
+        contato: null as unknown as ContatoMirror,
         conversa: c,
         nome: (c.family_name || '').trim() || 'Sem nome',
         telefone: c.phone_number || '',
         temConversa: true,
-        contatoId: base?.id ?? null,
-        tagsIds: base?.tagsIds ?? [],
+        contatoId: null,
+        tagsIds: [],
       })
     }
 
     return linhas
-  }, [deals, conversas, conversaPorTelefone, basePorTelefone, contatosExcluidos])
+  }, [deals, conversas, conversaPorTelefone, contatosExcluidos])
 
   // ---------------- filtro ----------------
   // SEM ACENTO (regra geral): "Antônio" ≡ "Antonio" — nome comparado via
@@ -342,20 +320,17 @@ export const Contacts: React.FC = () => {
       if (filtroConversa === 'com' && !c.temConversa) return false
       if (filtroConversa === 'sem' && c.temConversa) return false
 
-      if (filtroOrigem !== 'todas' && (c.deal?.origin || 'outro') !== filtroOrigem) return false
+      if (filtroOrigem !== 'todas' && (c.contato?.origin || 'outro') !== filtroOrigem) return false
 
       const valido = telefoneValido(c.telefone)
       if (filtroTelefone === 'validos' && !valido) return false
       if (filtroTelefone === 'invalidos' && valido) return false
 
       if (q) {
-        const alvo = [
-          c.nome,
-          c.deal?.child_name,
-          c.deal?.mother_name,
-          c.deal?.father_name,
-          c.deal?.contact_email,
-        ]
+        // FONTE (07/12): busca por nome/e-mail consulta contacts (nome canônico
+        // e e-mail). Campos que só existiam em deals (child_name, mother_name,
+        // father_name) não têm equivalente e ficam de fora — sem inventar valor.
+        const alvo = [c.nome, c.contato?.email]
           .filter(Boolean)
           .map((s) => normalizarTexto(s as string))
           .join(' ')
@@ -894,10 +869,10 @@ export const Contacts: React.FC = () => {
                     </span>
                   )}
                 </div>
-                {contatoModal.deal?.contact_email && (
+                {contatoModal.contato?.email && (
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                     <Mail className="w-3 h-3 text-slate-400" />
-                    {contatoModal.deal.contact_email}
+                    {contatoModal.contato.email}
                   </div>
                 )}
               </div>
@@ -967,9 +942,9 @@ export const Contacts: React.FC = () => {
   )
 }
 
-/** Chave estável de linha para a seleção (deal id ou telefone). */
+/** Chave estável de linha para a seleção (id do contato ou telefone). */
 function chaveLinha(c: ContatoRow, indice: number): string {
-  return c.deal?.id || c.conversa?.id || c.telefone || `linha-${indice}`
+  return c.contato?.id || c.conversa?.id || c.telefone || `linha-${indice}`
 }
 
 export default Contacts
