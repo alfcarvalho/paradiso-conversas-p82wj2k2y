@@ -32,8 +32,7 @@ const vazio = (v: unknown): boolean =>
   v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
 
 /** Normaliza CPF para a chave de casamento: só dígitos. */
-const chaveCpf = (v: string | null | undefined): string =>
-  String(v ?? '').replace(/\D/g, '')
+const chaveCpf = (v: string | null | undefined): string => String(v ?? '').replace(/\D/g, '')
 
 /**
  * Cria o contato canônico OU reusa o existente que case pelo telefone ou CPF.
@@ -78,9 +77,7 @@ export async function criarOuReusarContato(opts: {
 
     // Telefone: acrescenta só se nenhuma chave existente casa (evita duplicar
     // o mesmo número variando formato/9º dígito).
-    const phonesAtuais = Array.isArray(atual.phones)
-      ? (atual.phones as unknown[]).map(String)
-      : []
+    const phonesAtuais = Array.isArray(atual.phones) ? (atual.phones as unknown[]).map(String) : []
     const chaveNova = chaveTelefone(telefone)
     const jaTem = chaveNova && phonesAtuais.some((t) => chaveTelefone(t) === chaveNova)
     if (chaveNova && !jaTem) patch.phones = [...phonesAtuais, telefone]
