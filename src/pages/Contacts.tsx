@@ -57,13 +57,11 @@ import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
 import {
   carregarContatos,
-  encontrarContato,
   listarContatosParaLista,
   type ContatoMirror,
 } from '@/services/contatosImport'
 import { criarOuReusarContato, type RefOrigem } from '@/services/contatoFicha'
 import { normalizarTexto, compararNome } from '@/lib/texto'
-import { ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import pb from '@/lib/pocketbase/client'
 // import type { Deal, WhatsAppConversation } from '@/types/crm'
@@ -120,6 +118,8 @@ interface ContatoRow {
  */
 interface DealCrm {
   id: string
+  /** Criado em (ISO UTC) — ordena o grupo do mais antigo para o mais novo. */
+  created?: string
   contact_name?: string
   title?: string
   company?: string
@@ -129,10 +129,56 @@ interface DealCrm {
   outcome?: string
 }
 
-/** Normaliza telefone para os últimos 8 dígitos — mesma regra do webhook. */
-const chaveTelefone = (tel?: string): string => {
-  const d = (tel || '').replace(/\D/g, '')
-  return d ? d.slice(-8) : ''
+/**
+ * CHAVE CANÔNICA DE TELEFONE (R12) — função ÚNICA de decisão nesta tela: o
+ * selo "já cadastrado", a ação Oficializar e o contador de pendentes usam ela.
+ *
+ * Regra: (1) manter só dígitos; (2) remover zeros à esquerda; (3) se começa
+ * com '55' e o total tem 12 ou 13 dígitos, remover o '55'; (4) com 10 ou 11
+ * dígitos, a chave é DDD + últimos 8 (sempre 10 dígitos) — assim 61981727328 e
+ * 6181727328 produzem a MESMA chave 6181727328 (o nono dígito deixa de
+ * separar a mesma pessoa); (5) com 8 ou 9 dígitos (sem DDD), a chave é
+ * 'SEM_DDD:' + últimos 8 — número sem DDD NUNCA é agrupado com número com DDD;
+ * (6) qualquer outro tamanho: chave null — linha sozinha, rotulada como
+ * telefone inválido.
+ *
+ * PRINCÍPIO DA RODADA: a coleção deals tem dois usos legítimos — (a)
+ * repositório de nomes e telefones (uso na tela de Contatos) e (b) lista de
+ * negociações com estágio/funil (futura tela de CRM). Na tela de Contatos a
+ * régua é PESSOA: uma linha por telefone canônico. Na futura tela de CRM a
+ * régua é NEGOCIAÇÃO: uma linha por deal. A coleção não muda; muda como a tela
+ * lê. Duplicação de telefone em deals NÃO é defeito — nunca apagar, mesclar ou
+ * marcar como lixo.
+ */
+function chaveTelefone(telefone?: string | null): {
+  chave: string | null
+  tipo: 'DDD' | 'SEM_DDD' | null
+} {
+  let d = (telefone || '').replace(/\D/g, '')
+  d = d.replace(/^0+/, '')
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2)
+  if (d.length === 10 || d.length === 11) {
+    return { chave: d.slice(0, 2) + d.slice(-8), tipo: 'DDD' }
+  }
+  if (d.length === 8 || d.length === 9) {
+    return { chave: 'SEM_DDD:' + d.slice(-8), tipo: 'SEM_DDD' }
+  }
+  return { chave: null, tipo: null }
+}
+
+/** Data de criação do deal exibida em UTC-3 (America/Sao_Paulo). */
+const dataCriacaoUTC3 = (created?: string): string => {
+  if (!created) return '—'
+  const dt = new Date(created.includes('T') ? created : created.replace(' ', 'T'))
+  if (Number.isNaN(dt.getTime())) return created
+  return dt.toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 // Exibição usa o util canônico "(DD) 9XXXX-XXXX" (sem inventar DDD em
@@ -182,12 +228,12 @@ export const Contacts: React.FC = () => {
   // estado inicial), WhatsApp sem cadastro (linhas só de conversa do segundo
   // laço) e Leads do CRM (deals, somente leitura). Cada escopo com contagem.
   const [escopo, setEscopo] = useState<'contatos' | 'semCadastro' | 'leads'>('contatos')
-  // LEADS DO CRM: deals lidos em modo leitura; o vínculo "já cadastrado" é
-  // derivado de contacts.deal no carregamento (nenhum campo novo criado).
+  // LEADS DO CRM: deals lidos em modo leitura. R12: o selo "já cadastrado", a
+  // ação Oficializar e o contador de pendentes usam SOMENTE a chave canônica
+  // de telefone — contacts.deal NÃO é critério de "já cadastrado".
   const [dealsCrm, setDealsCrm] = useState<DealCrm[]>([])
-  const [vinculoPorDeal, setVinculoPorDeal] = useState<
-    Record<string, { id: string; nome: string }>
-  >({})
+  // R12: grupos de deals expandidos no escopo Leads do CRM (marcador "N registros").
+  const [gruposExpandidos, setGruposExpandidos] = useState<Set<string>>(new Set())
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
   // Chave da linha em oficialização (desabilita os botões enquanto grava).
   const [oficializando, setOficializando] = useState<string | null>(null)
@@ -247,26 +293,14 @@ export const Contacts: React.FC = () => {
       setConversas(convs)
 
       // LEADS DO CRM (07/12): deals lidos SOMENTE PARA LEITURA — nada em deals
-      // é criado, alterado ou apagado nesta tela. E o vínculo contacts.deal →
-      // deal vem da própria coleção contacts (campo relation confirmado no
-      // schema), para exibir "já cadastrado" sem criar campo novo.
+      // é criado, alterado ou apagado nesta tela.
+      // R12: o "já cadastrado" NÃO vem mais de contacts.deal — a única régua é
+      // a chave canônica de telefone (chaveTelefone), cruzada com os contatos
+      // do time já carregados em `deals` (base contacts).
       pb.collection('deals')
         .getFullList<DealCrm>({ filter: `team = '${team.id}'`, sort: '-created' })
         .then(setDealsCrm)
         .catch(() => setDealsCrm([]))
-      pb.collection('contacts')
-        .getFullList<{ id: string; canonical_name?: string; deal?: string }>({
-          filter: `team = '${team.id}' && deal != ''`,
-          fields: 'id,canonical_name,deal',
-        })
-        .then((rs) => {
-          const mapa: Record<string, { id: string; nome: string }> = {}
-          for (const r of rs) {
-            if (r.deal) mapa[r.deal] = { id: r.id, nome: (r.canonical_name || '').trim() }
-          }
-          setVinculoPorDeal(mapa)
-        })
-        .catch(() => setVinculoPorDeal({}))
 
       // Catálogo de tags do time + contatos excluídos (deleted=true) para
       // filtrar da lista — o painel usa tags para aplicar/remover no registro certo.
@@ -285,10 +319,10 @@ export const Contacts: React.FC = () => {
           for (const exc of excluidos) {
             const arr = Array.isArray(exc.phones) ? exc.phones.map(String) : []
             for (const tel of arr) {
-              const k = chaveTelefone(tel)
-              const u = ultimos8(tel)
+              // R12: régua única — a chave canônica substitui a comparação por
+              // últimos 8 dígitos (SEM_DDD não casa com DDD).
+              const { chave: k } = chaveTelefone(tel)
               if (k) chavesExcluidas.add(k)
-              if (u) chavesExcluidas.add(u)
             }
           }
           setContatosExcluidos(chavesExcluidas)
@@ -317,7 +351,7 @@ export const Contacts: React.FC = () => {
   const conversaPorTelefone = useMemo(() => {
     const mapa = new Map<string, WhatsAppConversation>()
     for (const c of conversas) {
-      const k = chaveTelefone(c.phone_number)
+      const { chave: k } = chaveTelefone(c.phone_number)
       if (!k) continue
       const atual = mapa.get(k)
       // guarda a conversa mais recente
@@ -337,9 +371,10 @@ export const Contacts: React.FC = () => {
     // (era um deal). contacts já é único por pessoa; sem consolidação.
     for (const d of deals) {
       const primeiroTelefone = d.phones[0] || ''
-      const k = chaveTelefone(primeiroTelefone)
-      const u = ultimos8(primeiroTelefone)
-      if ((k && contatosExcluidos.has(k)) || (u && contatosExcluidos.has(u))) {
+      // R12: régua única — a chave canônica substitui a comparação por últimos
+      // 8 dígitos: número sem DDD não é agrupado com número com DDD.
+      const { chave: k } = chaveTelefone(primeiroTelefone)
+      if (k && contatosExcluidos.has(k)) {
         continue
       }
       if (k) telefonesUsados.add(k)
@@ -361,15 +396,13 @@ export const Contacts: React.FC = () => {
     // número não criam duas linhas da mesma pessoa; fica a mais recente.
     const idxConversaPorChave = new Map<string, number>()
     for (const c of conversas) {
-      const k = chaveTelefone(c.phone_number)
-      const u = ultimos8(c.phone_number)
-      if ((k && contatosExcluidos.has(k)) || (u && contatosExcluidos.has(u))) {
+      const { chave: k } = chaveTelefone(c.phone_number)
+      if (k && contatosExcluidos.has(k)) {
         continue
       }
       if (k && telefonesUsados.has(k)) continue
-      // CORREÇÃO (07/12): registra a chave usada NO MESMO formato em que ele
-      // consulta (chaveTelefone = últimos 8 dígitos) — sem isso o mesmo
-      // telefone podia virar duas linhas no escopo WhatsApp sem cadastro.
+      // R12: a chave canônica é registrada e consultada no MESMO formato — o
+      // mesmo telefone não vira duas linhas no escopo WhatsApp sem cadastro.
       if (k) telefonesUsados.add(k)
       const linha: ContatoRow = {
         contato: null as unknown as ContatoMirror,
