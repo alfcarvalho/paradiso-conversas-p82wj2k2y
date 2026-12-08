@@ -55,7 +55,13 @@ import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
-import { listarContatosParaLista, type ContatoMirror } from '@/services/contatosImport'
+import {
+  carregarContatos,
+  encontrarContato,
+  listarContatosParaLista,
+  type ContatoMirror,
+} from '@/services/contatosImport'
+import { criarOuReusarContato, type RefOrigem } from '@/services/contatoFicha'
 import { normalizarTexto, compararNome } from '@/lib/texto'
 import { ultimos8 } from '@/lib/telefone'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
@@ -183,6 +189,8 @@ export const Contacts: React.FC = () => {
     Record<string, { id: string; nome: string }>
   >({})
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
+  // Chave da linha em oficialização (desabilita os botões enquanto grava).
+  const [oficializando, setOficializando] = useState<string | null>(null)
   // Registro canônico completo do painel (a FichaContato exige o `contato`):
   // carregado ao abrir o painel; null quando o contato ainda não está casado.
   const [contatoPainel, setContatoPainel] = useState<DadosContato | null>(null)
@@ -436,7 +444,11 @@ export const Contacts: React.FC = () => {
       if (filtroConversa === 'com' && !c.temConversa) return false
       if (filtroConversa === 'sem' && c.temConversa) return false
 
-      if (filtroOrigem !== 'todas' && (c.contato?.origin || 'outro') !== filtroOrigem) return false
+      if (filtroOrigem !== 'todas') {
+        // Comparação direta sobre contacts.origin (sem fallback 'outro').
+        const origem: string = c.contato?.origin || ''
+        if (filtroOrigem === 'sem' ? origem !== '' : origem !== filtroOrigem) return false
+      }
 
       const valido = telefoneValido(c.telefone)
       if (filtroTelefone === 'validos' && !valido) return false
@@ -597,8 +609,72 @@ export const Contacts: React.FC = () => {
     navigate(`/conversas?telefone=${encodeURIComponent(contato.telefone)}`)
   }
 
-  // OFICIALIZAR fica para a rodada seguinte (07/12): nenhum botão de ação
-  // nas linhas do escopo Leads do CRM — a tela é somente leitura aqui.
+  // ---------------- oficializar (WhatsApp sem cadastro e Leads do CRM) ----------------
+  // Cria o registro em contacts a partir da origem, sem duplicar: se o telefone
+  // já casa pelos últimos 8 dígitos, não cria nada. Nunca altera nem apaga o
+  // deal ou a conversa de origem.
+  const oficializar = async (op: {
+    chave: string
+    nome: string
+    telefone: string
+    origin: 'whatsapp' | 'import'
+    ref: RefOrigem
+    dealId?: string
+  }) => {
+    if (!team?.id || oficializando) return
+    setOficializando(op.chave)
+    try {
+      const existentes = await carregarContatos(team.id)
+      const casado = op.telefone ? encontrarContato(existentes, op.telefone) : undefined
+      if (casado) {
+        toast({
+          title: 'Já cadastrado',
+          description: `${op.nome} já tem registro em Contatos — nada foi criado.`,
+        })
+      } else {
+        await criarOuReusarContato({
+          teamId: team.id,
+          nome: op.nome,
+          telefone: op.telefone,
+          campos: op.dealId ? { deal: op.dealId } : {},
+          refConversa: op.ref,
+          origin: op.origin,
+        })
+        toast({ title: 'Contato oficializado', description: `${op.nome} entrou em Contatos.` })
+      }
+      await carregar()
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Não foi possível oficializar',
+        description: (err as Error).message,
+      })
+    } finally {
+      setOficializando(null)
+    }
+  }
+
+  const oficializarConversa = (c: ContatoRow) => {
+    if (!c.conversa) return
+    void oficializar({
+      chave: c.conversa.id,
+      nome: c.nome,
+      telefone: c.telefone,
+      origin: 'whatsapp',
+      ref: { type: 'conversa', id: c.conversa.id },
+    })
+  }
+
+  const oficializarDeal = (d: DealCrm) =>
+    void oficializar({
+      chave: d.id,
+      nome: d.contact_name || d.title || 'Sem nome',
+      telefone: d.contact_phone || '',
+      origin: 'import',
+      ref: { type: 'deal', id: d.id },
+      dealId: d.id,
+    })
+
   const total = contatos.length
   const comConversa = contatos.filter((c) => c.temConversa).length
   const semConversa = total - comConversa
@@ -705,13 +781,11 @@ export const Contacts: React.FC = () => {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="todas">Toda origem</SelectItem>
-              <SelectItem value="site">Site</SelectItem>
+              <SelectItem value="todas">Todas</SelectItem>
               <SelectItem value="whatsapp">WhatsApp</SelectItem>
-              <SelectItem value="instagram">Instagram</SelectItem>
-              <SelectItem value="facebook">Facebook</SelectItem>
-              <SelectItem value="indicacao">Indicação</SelectItem>
-              <SelectItem value="outro">Outro</SelectItem>
+              <SelectItem value="import">Importado</SelectItem>
+              <SelectItem value="manual">Manual</SelectItem>
+              <SelectItem value="sem">Sem origem</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -808,6 +882,17 @@ export const Contacts: React.FC = () => {
                       <span className="text-[11px] text-slate-600 font-mono shrink-0">
                         {formatarTelefone(d.contact_phone)}
                       </span>
+                      {!vinc && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={oficializando !== null}
+                          onClick={() => oficializarDeal(d)}
+                          className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300 shrink-0"
+                        >
+                          Oficializar
+                        </Button>
+                      )}
                     </div>
                   )
                 })}
@@ -926,6 +1011,17 @@ export const Contacts: React.FC = () => {
                       <UserRound className="w-3 h-3" />
                       Ficha
                     </Button>
+                    {escopo === 'semCadastro' && c.conversa && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={oficializando !== null}
+                        onClick={() => oficializarConversa(c)}
+                        className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300"
+                      >
+                        Oficializar
+                      </Button>
+                    )}
                     {c.temConversa && (
                       <Button
                         size="sm"
