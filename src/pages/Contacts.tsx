@@ -170,6 +170,69 @@ function chaveTelefone(telefone?: string | null): {
   return { chave: null, tipo: null }
 }
 
+/**
+ * R12b — CASAMENTO DE TELEFONE EM DOIS NÍVEIS.
+ *
+ * Nível 1 — chave canônica idêntica (chaveTelefone: DDD + 8 últimos),
+ * precedência absoluta. Nível 2 — SÓ quando o nível 1 não encontrou nada E um
+ * dos lados tem menos de 10 dígitos (telefone incompleto no cadastro, 8 ou 9
+ * dígitos): compara os 8 últimos dígitos e casa apenas com candidato ÚNICO;
+ * dois ou mais candidatos voltam como AMBÍGUO — não casa e não escolhe no
+ * chute. Nível 2 nunca roda quando os DOIS lados têm 10 ou 11 dígitos.
+ * Telefone com menos de 8 dígitos não entra em nenhum nível. Não assume DDD
+ * algum (há registros com DDD 61 e com DDD 38).
+ *
+ * MOTIVO do aviso do nível 2 (selo "telefone incompleto no cadastro"): o
+ * contato do cadastro tem 8 dígitos e o sistema bloqueia envio para telefone
+ * inválido (telefoneValido exige 10 ou 11 dígitos — usado no disparo em massa
+ * e no modal de mensagem desta tela). Sem o aviso, o selo "já cadastrado"
+ * esconde um contato que não consegue receber mensagem.
+ */
+type CasamentoTelefone =
+  | { caso: 'encontrado'; nivel: 1 | 2; contato: ContatoMirror }
+  | { caso: 'ambiguo'; candidatos: number }
+
+function casamentoTelefone(
+  contatos: ContatoMirror[],
+  telefone: string | null | undefined,
+): CasamentoTelefone | null {
+  const { chave: k, tipo } = chaveTelefone(telefone)
+  if (!k) return null
+  // Nível 1 — chave canônica idêntica, contra QUALQUER telefone do contato.
+  for (const c of contatos) {
+    for (const tel of c.phones) {
+      const { chave: kc } = chaveTelefone(tel)
+      if (kc && kc === k) return { caso: 'encontrado', nivel: 1, contato: c }
+    }
+  }
+  // Nível 2 — só entra se um dos lados é incompleto (SEM_DDD = 8 ou 9
+  // dígitos). Se o telefone buscado é completo, só telefones de cadastro
+  // incompletos participam: dois lados completos NUNCA casam aqui.
+  const buscadoIncompleto = tipo === 'SEM_DDD'
+  const fimBuscado = buscadoIncompleto ? k.slice(8) : k.slice(-8)
+  const idsCandidatos = new Set<string>()
+  for (const c of contatos) {
+    for (const tel of c.phones) {
+      const { chave: kc, tipo: tc } = chaveTelefone(tel)
+      if (!kc) continue
+      if (!buscadoIncompleto && tc !== 'SEM_DDD') continue
+      const fimTel = tc === 'SEM_DDD' ? kc.slice(8) : kc.slice(-8)
+      if (fimTel === fimBuscado) {
+        idsCandidatos.add(c.id)
+        break
+      }
+    }
+  }
+  if (idsCandidatos.size === 1) {
+    const contato = contatos.find((c) => idsCandidatos.has(c.id))
+    return contato ? { caso: 'encontrado', nivel: 2, contato } : null
+  }
+  if (idsCandidatos.size > 1) {
+    return { caso: 'ambiguo', candidatos: idsCandidatos.size }
+  }
+  return null
+}
+
 /** Data de criação do deal exibida em UTC-3 (America/Sao_Paulo). */
 const dataCriacaoUTC3 = (created?: string): string => {
   if (!created) return '—'
@@ -370,6 +433,9 @@ export const Contacts: React.FC = () => {
   const contatos = useMemo<ContatoRow[]>(() => {
     const linhas: ContatoRow[] = []
     const telefonesUsados = new Set<string>()
+    // R12b: índice contatoId -> linha, para o nível 2 poder anexar a conversa
+    // à linha do cadastro quando a chave canônica não casa (8 dígitos).
+    const idxPorContato = new Map<string, number>()
 
     // FONTE (07/12): cada linha nasce de um registro canônico de contacts
     // (era um deal). contacts já é único por pessoa; sem consolidação.
@@ -393,6 +459,7 @@ export const Contacts: React.FC = () => {
         contatoId: d.id,
         tagsIds: d.tags || [],
       })
+      idxPorContato.set(d.id, linhas.length - 1)
     }
 
     // Conversas que ainda não têm cadastro em contacts — UMA linha por telefone
@@ -408,6 +475,23 @@ export const Contacts: React.FC = () => {
       // R12: a chave canônica é registrada e consultada no MESMO formato — o
       // mesmo telefone não vira duas linhas no escopo WhatsApp sem cadastro.
       if (k) telefonesUsados.add(k)
+      // R12b — NÍVEL 2 na classificação "sem cadastro": a conversa tem DDD e o
+      // cadastro tem só 8 dígitos (SEM_DDD:… nunca casa com a chave canônica —
+      // foi isso que inflou o escopo de 2 para 36). Com candidato ÚNICO, a
+      // conversa é anexada à linha do cadastro e SAI deste escopo; ambíguo
+      // segue como linha "sem cadastro" com aviso — nada é criado nem
+      // escolhido no chute.
+      const casamento = casamentoTelefone(deals, c.phone_number)
+      if (casamento && casamento.caso === 'encontrado') {
+        const idxAlvo = idxPorContato.get(casamento.contato.id)
+        if (idxAlvo !== undefined) {
+          const alvo = linhas[idxAlvo]
+          if (!alvo.conversa || (c.last_message_at || '') > (alvo.conversa.last_message_at || '')) {
+            linhas[idxAlvo] = { ...alvo, conversa: c, temConversa: true }
+          }
+          continue
+        }
+      }
       const linha: ContatoRow = {
         contato: null as unknown as ContatoMirror,
         conversa: c,
@@ -657,20 +741,15 @@ export const Contacts: React.FC = () => {
   //
   // oficializar: cria o registro em contacts a partir da origem, sem
   // duplicar; nunca altera nem apaga o deal ou a conversa de origem.
+  //
+  // R12b: mesmo nome e assinatura; o retorno passa a distinguir TRÊS casos
+  // (nível 1, nível 2, ambíguo) via casamentoTelefone. Os três chamadores
+  // usam o MESMO critério: classificação "sem cadastro", selo "já
+  // cadastrado" do escopo Leads do CRM e a ação Oficializar.
   const encontrarContato = (
     contatos: ContatoMirror[],
     telefone: string | null | undefined,
-  ): ContatoMirror | null => {
-    const { chave: k } = chaveTelefone(telefone)
-    if (!k) return null
-    for (const c of contatos) {
-      for (const tel of c.phones) {
-        const { chave: kc } = chaveTelefone(tel)
-        if (kc && kc === k) return c
-      }
-    }
-    return null
-  }
+  ): CasamentoTelefone | null => casamentoTelefone(contatos, telefone)
 
   // vinculoPorDeal: retorna o contato cujo contacts.deal aponta para o deal —
   // uso permitido APENAS como MOTIVO do selo ("vinculado: <nome>"), nunca
@@ -695,11 +774,22 @@ export const Contacts: React.FC = () => {
     setOficializando(op.chave)
     try {
       const existentes = await carregarContatos(team.id)
-      const casado = op.telefone ? encontrarContato(existentes, op.telefone) : undefined
+      // R12b: critério único — nível 1, nível 2 (cadastro com telefone
+      // incompleto) e ambíguo. Ambíguo NÃO cria: escolher no chute pode
+      // gravar a conversa na pessoa errada.
+      const casamentoOf = op.telefone ? encontrarContato(existentes, op.telefone) : null
+      const casado = casamentoOf?.caso === 'encontrado' ? casamentoOf.contato : undefined
+      const ambiguoOf = casamentoOf?.caso === 'ambiguo' ? casamentoOf.candidatos : 0
       if (casado) {
         toast({
           title: 'Já cadastrado',
           description: `${op.nome} já tem registro em Contatos — nada foi criado.`,
+        })
+      } else if (ambiguoOf > 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Telefone ambíguo',
+          description: `${ambiguoOf} contatos terminam com os mesmos 8 dígitos — nada foi criado. Complete o DDD no cadastro antes de oficializar.`,
         })
       } else {
         await criarOuReusarContato({
@@ -930,11 +1020,12 @@ export const Contacts: React.FC = () => {
                 {leadsFiltrados.map((d) => {
                   // SELO (R12a): "já cadastrado" decide pelo TELEFONE canônico
                   // (regra); o vínculo contacts.deal entra só como MOTIVO.
-                  const porTelefone = encontrarContato(deals, d.contact_phone)
+                  const casamento = encontrarContato(deals, d.contact_phone)
+                  const porTelefone = casamento?.caso === 'encontrado' ? casamento.contato : null
                   const porDeal = vinculoPorDeal(d.id)
                   const jaCadastrado = porTelefone !== null || porDeal !== null
                   const nomeVinculo = porTelefone?.canonical_name ?? porDeal?.canonical_name
-                  const motivo = porTelefone ? 'cadastrado por telefone' : 'vinculado'
+                  const ambiguoLeads = casamento?.caso === 'ambiguo' ? casamento.candidatos : 0
                   const estado = String(d.negotiation_status || '').replace('_', ' ')
                   return (
                     <div key={d.id} className="px-4 py-3 flex items-center gap-3">
@@ -951,14 +1042,24 @@ export const Contacts: React.FC = () => {
                         )}
                         {jaCadastrado && (
                           <p className="text-[10px] font-semibold text-teal-700">
-                            já cadastrado ({motivo}): {nomeVinculo || 'sem nome'}
+                            {porTelefone
+                              ? casamento?.caso === 'encontrado' && casamento.nivel === 2
+                                ? 'já cadastrado (telefone incompleto no cadastro): '
+                                : 'já cadastrado: '
+                              : 'já cadastrado (vinculado): '}
+                            {nomeVinculo || 'sem nome'}
+                          </p>
+                        )}
+                        {ambiguoLeads > 0 && (
+                          <p className="text-[10px] font-semibold text-amber-700">
+                            telefone ambíguo: {ambiguoLeads} contatos
                           </p>
                         )}
                       </div>
                       <span className="text-[11px] text-slate-600 font-mono shrink-0">
                         {formatarTelefone(d.contact_phone)}
                       </span>
-                      {!jaCadastrado && (
+                      {!jaCadastrado && ambiguoLeads === 0 && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -1003,6 +1104,13 @@ export const Contacts: React.FC = () => {
               const telOk = telefoneValido(c.telefone)
               const idsTagsLinha = tagsOverride[c.contatoId || ''] ?? c.tagsIds
               const nomeReal = c.nome !== 'Sem nome' && !/^Lead WhatsApp/.test(c.nome)
+              // R12b: linha só de conversa — casamento contra contacts apenas
+              // para o aviso de ambiguidade (nível 2 com 2+ candidatos não pode
+              // Oficializar; a conversa casada nem chega a este escopo).
+              const casamentoLinha =
+                escopo === 'semCadastro' && c.conversa ? encontrarContato(deals, c.telefone) : null
+              const ambiguoLinha =
+                casamentoLinha?.caso === 'ambiguo' ? casamentoLinha.candidatos : 0
 
               return (
                 <div
@@ -1036,6 +1144,11 @@ export const Contacts: React.FC = () => {
                       </span>
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                         <SeloOrigem texto={rotuloOrigem(c)} />
+                        {ambiguoLinha > 0 && (
+                          <span className="inline-flex items-center text-[9px] font-semibold px-1.5 py-px rounded-full border border-amber-200 bg-amber-50 text-amber-700">
+                            telefone ambíguo: {ambiguoLinha} contatos
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1087,7 +1200,7 @@ export const Contacts: React.FC = () => {
                       <UserRound className="w-3 h-3" />
                       Ficha
                     </Button>
-                    {escopo === 'semCadastro' && c.conversa && (
+                    {escopo === 'semCadastro' && c.conversa && ambiguoLinha === 0 && (
                       <Button
                         size="sm"
                         variant="outline"
