@@ -129,6 +129,10 @@ interface DealCrm {
   outcome?: string
 }
 
+interface ContatoMirrorComDeal extends ContatoMirror {
+  deal?: string
+}
+
 /**
  * CHAVE CANÔNICA DE TELEFONE (R12) — função ÚNICA de decisão nesta tela: o
  * selo "já cadastrado", a ação Oficializar e o contador de pendentes usam ela.
@@ -642,10 +646,43 @@ export const Contacts: React.FC = () => {
     navigate(`/conversas?telefone=${encodeURIComponent(contato.telefone)}`)
   }
 
-  // ---------------- oficializar (WhatsApp sem cadastro e Leads do CRM) ----------------
-  // Cria o registro em contacts a partir da origem, sem duplicar: se o telefone
-  // já casa pelos últimos 8 dígitos, não cria nada. Nunca altera nem apaga o
-  // deal ou a conversa de origem.
+  // ---------------- busca de contato e vínculo (R12a) ----------------
+  // Selo "já cadastrado" e ação Oficializar decidem pelo MESMO critério: o
+  // TELEFONE canônico é a regra; o vínculo contacts.deal é só motivo do selo.
+  //
+  // encontrarContato: casa pelo TELEFONE canônico — chave de chaveTelefone
+  // (DDD + 8 últimos) aplicada do mesmo jeito ao telefone buscado e aos phones
+  // do contato, de modo que 61981727328 e 6181727328 produzem a MESMA chave e
+  // casam. Chave null nunca casa. NÃO usa contacts.deal nem CPF como critério.
+  //
+  // oficializar: cria o registro em contacts a partir da origem, sem
+  // duplicar; nunca altera nem apaga o deal ou a conversa de origem.
+  const encontrarContato = (
+    contatos: ContatoMirror[],
+    telefone: string | null | undefined,
+  ): ContatoMirror | null => {
+    const { chave: k } = chaveTelefone(telefone)
+    if (!k) return null
+    for (const c of contatos) {
+      for (const tel of c.phones) {
+        const { chave: kc } = chaveTelefone(tel)
+        if (kc && kc === k) return c
+      }
+    }
+    return null
+  }
+
+  // vinculoPorDeal: retorna o contato cujo contacts.deal aponta para o deal —
+  // uso permitido APENAS como MOTIVO do selo ("vinculado: <nome>"), nunca
+  // como critério de "já cadastrado".
+  const vinculoPorDeal = (dealId: string): ContatoMirrorComDeal | null => {
+    if (!dealId) return null
+    for (const c of deals as ContatoMirrorComDeal[]) {
+      if (c.deal === dealId) return c
+    }
+    return null
+  }
+
   const oficializar = async (op: {
     chave: string
     nome: string
@@ -891,7 +928,13 @@ export const Contacts: React.FC = () => {
               </p>
               <div className="divide-y divide-[#E5E9F0]">
                 {leadsFiltrados.map((d) => {
-                  const vinc = vinculoPorDeal[d.id]
+                  // SELO (R12a): "já cadastrado" decide pelo TELEFONE canônico
+                  // (regra); o vínculo contacts.deal entra só como MOTIVO.
+                  const porTelefone = encontrarContato(deals, d.contact_phone)
+                  const porDeal = vinculoPorDeal(d.id)
+                  const jaCadastrado = porTelefone !== null || porDeal !== null
+                  const nomeVinculo = porTelefone?.canonical_name ?? porDeal?.canonical_name
+                  const motivo = porTelefone ? 'cadastrado por telefone' : 'vinculado'
                   const estado = String(d.negotiation_status || '').replace('_', ' ')
                   return (
                     <div key={d.id} className="px-4 py-3 flex items-center gap-3">
@@ -906,16 +949,16 @@ export const Contacts: React.FC = () => {
                         {estado && (
                           <p className="text-[10px] text-slate-400">Negociação: {estado}</p>
                         )}
-                        {vinc && (
+                        {jaCadastrado && (
                           <p className="text-[10px] font-semibold text-teal-700">
-                            já cadastrado: {vinc.nome || 'sem nome'}
+                            já cadastrado ({motivo}): {nomeVinculo || 'sem nome'}
                           </p>
                         )}
                       </div>
                       <span className="text-[11px] text-slate-600 font-mono shrink-0">
                         {formatarTelefone(d.contact_phone)}
                       </span>
-                      {!vinc && (
+                      {!jaCadastrado && (
                         <Button
                           size="sm"
                           variant="outline"
