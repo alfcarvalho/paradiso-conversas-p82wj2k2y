@@ -7,6 +7,7 @@ import BlocoInvisiveis from '@/pages/configuracoes/tecnico/BlocoInvisiveis'
 import BlocoCarga from '@/pages/configuracoes/tecnico/BlocoCarga'
 import BlocoBackup from '@/pages/configuracoes/tecnico/BlocoBackup'
 import BlocoPublicacao from '@/pages/configuracoes/tecnico/BlocoPublicacao'
+import { DiagnosticoBackend } from '@/components/DiagnosticoBackend'
 import { lerContagens, type ContagensServidor } from '@/services/tecnico'
 
 const FUSO = 'America/Sao_Paulo'
@@ -142,6 +143,8 @@ export default function Tecnico() {
       {!carregando && !erro && dados && (
         <>
           <BlocoIdentificacao />
+
+          <DiagnosticoBackend />
 
           <div data-resumo="1">
             <BlocoEscolas dados={dados} />
