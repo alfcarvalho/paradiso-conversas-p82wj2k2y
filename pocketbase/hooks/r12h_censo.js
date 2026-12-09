@@ -690,6 +690,13 @@ routerAdd('GET', '/backend/v1/r12h/censo', (e) => {
     }
     if (cls === 'E') {
       contagens.E++
+      // E = 11 dígitos com nono dígito no 3º: telefone já válido, nada a recuperar
+      let motivoE = '11 dígitos com nono dígito — telefone já válido'
+      const achE = conversasPorUltimos8(d)
+      if (achE.length === 1) motivoE += '; conversa ' + achE[0].id + ' casa pelos 8 últimos'
+      else if (achE.length > 1) motivoE += '; ' + achE.length + ' conversas casam pelos 8 últimos'
+      else motivoE += '; sem conversa casada'
+      grupos.E.push(entrada(c, 'E', 'JA_VALIDO', '', motivoE))
       continue
     }
     contagens[cls]++
