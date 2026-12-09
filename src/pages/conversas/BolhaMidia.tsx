@@ -1,11 +1,25 @@
-// Bolha de MÍDIA do inbox (imagem com miniatura, documento como chip com
-// nome, áudio com player nativo). Serve para envio e recebimento — o
-// histórico guarda kind/mime/filename/media_url nas duas direções.
+// ============================================================================
+// R20 · D16 — MÍDIA DE /conversas: bolha de imagem/áudio/documento com token.
+// ============================================================================
+// O histórico guarda kind/mime/filename/media_url nas duas direções (envio e
+// recebimento). A URL do binário sai de urlMidia, que monta o caminho
+// /api/files/whatsapp_media_files/...; a leitura da coleção exige usuário
+// autenticado (migration 0163), então a URL leva o token de arquivo
+// (pb.files.getToken()) como query param ?token= — <img>, <audio> e <a
+// download> não mandam header Authorization.
+//
+// Como a obtenção do token é assíncrona, o componente resolve com useEffect:
+// enquanto não há URL final, a mídia fica vazia (imagem sem src não estoura
+// erro; o chip do documento e o player de áudio só perdem o src até o token
+// chegar — na prática um único pedido em cache por sessão).
+// ============================================================================
+import { useEffect, useState } from 'react'
 import { FileAudio, FileText, FileWarning } from 'lucide-react'
 import { getPocketBaseFileUrl } from '@/services/crm'
+import { urlComTokenArquivo } from '@/services/tokenArquivo'
 import type { ConversaMensagem } from './conversasUtils'
 
-/** URL absoluta da mídia (o histórico pode trazer caminho relativo). */
+/** URL absoluta da mídia SEM token (o histórico pode trazer caminho relativo). */
 export function urlMidia(m: ConversaMensagem): string {
   const url = (m.media_url || '').trim()
   if (!url) return ''
@@ -25,7 +39,26 @@ interface BolhaMidiaProps {
 
 /** Conteúdo visual da mídia dentro da bolha. */
 export function BolhaMidia({ msg }: BolhaMidiaProps) {
-  const url = urlMidia(msg)
+  const [url, setUrl] = useState('')
+
+  useEffect(() => {
+    let vivo = true
+    const base = urlMidia(msg)
+    if (!base) {
+      setUrl('')
+      return
+    }
+    urlComTokenArquivo(base)
+      .then((final) => {
+        if (vivo) setUrl(final)
+      })
+      .catch(() => {
+        if (vivo) setUrl(base)
+      })
+    return () => {
+      vivo = false
+    }
+  }, [msg])
 
   if (!url) {
     // RUN 21 — TIPO NÃO TEXTUAL SEM ARQUIVO (figurinha, localização, contato,
@@ -49,6 +82,10 @@ export function BolhaMidia({ msg }: BolhaMidiaProps) {
           <span>{rotulo}</span>
         </div>
       )
+    }
+    // Com arquivo mas token ainda não resolvido (na prática um instante).
+    if (urlMidia(msg)) {
+      return null
     }
     return (
       <div className="flex items-center gap-2 rounded-lg bg-black/10 px-2 py-1.5 text-xs">

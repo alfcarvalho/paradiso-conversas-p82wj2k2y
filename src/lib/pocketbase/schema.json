@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T15:54:40.616Z",
+  "generatedAt": "2026-12-09T16:20:24.492Z",
   "collections": [
     {
       "name": "users",
@@ -4244,8 +4244,8 @@
       "name": "whatsapp_media_files",
       "type": "base",
       "apiRules": {
-        "list": "",
-        "view": "",
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
         "create": "",
         "update": "",
         "delete": ""
