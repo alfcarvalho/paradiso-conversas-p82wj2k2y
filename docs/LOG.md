@@ -34,3 +34,4 @@
 - src/lib/telefone.ts — régua do selo (telefoneValido) e casamento em dois níveis
 - docs/REGRAS.md, docs/LOG.md — regras v1.5.5 e linha do tempo
 - pocketbase/hooks/r12h_censo.js — script de uso único R12h (somente leitura)
+  | 09/12/2026 | R12i · Backend | Remoção de hooks de diagnóstico | Os scripts r12h_censo.js e r12i_censo.js, criados para censo temporário, ficaram em pocketbase/hooks e um deles chegou a ser deployado, mantendo a rota /backend/v1/r12h/censo ativa. Ambos foram removidos do disco. Nenhum dado de coleção foi tocado |
