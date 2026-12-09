@@ -55,7 +55,7 @@ PocketBase, nenhuma é desconhecida.
 
 A lista canônica, com o estado de cada coleção, vive em
 src/pages/configuracoes/tecnico/catalogoColecoes.ts. Este documento não
-repete a lista nem a distribuição, para não criar duas fontes.
+repete a lista nem a distribuição, para não criar duas fontes. A fila de demandas vive em docs/DEMANDAS.md, que é a fonte única; este documento não repete a lista.
 
 LIXO declarado: diag*carga_tmp. INDEFINIDO: deal_children e as três
 base_aux*\*.
