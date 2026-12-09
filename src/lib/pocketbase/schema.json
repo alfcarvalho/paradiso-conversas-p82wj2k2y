@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T14:39:12.506Z",
+  "generatedAt": "2026-12-09T15:48:09.251Z",
   "collections": [
     {
       "name": "users",
@@ -4586,64 +4586,6 @@
           "type": "text",
           "required": false,
           "system": false
-        }
-      ],
-      "indexes": []
-    },
-    {
-      "name": "diag_carga_tmp",
-      "type": "base",
-      "apiRules": {
-        "list": null,
-        "view": null,
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [
-        {
-          "name": "fase",
-          "type": "text",
-          "required": false,
-          "system": false
-        },
-        {
-          "name": "http_status",
-          "type": "number",
-          "required": false,
-          "system": false
-        },
-        {
-          "name": "ok",
-          "type": "bool",
-          "required": false,
-          "system": false
-        },
-        {
-          "name": "erro",
-          "type": "text",
-          "required": false,
-          "system": false
-        },
-        {
-          "name": "payload",
-          "type": "json",
-          "required": false,
-          "system": false
-        },
-        {
-          "name": "created",
-          "type": "autodate",
-          "required": false,
-          "system": false,
-          "autodateTriggers": ["onCreate"]
-        },
-        {
-          "name": "updated",
-          "type": "autodate",
-          "required": false,
-          "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": []

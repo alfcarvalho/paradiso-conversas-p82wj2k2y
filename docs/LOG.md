@@ -35,3 +35,4 @@
 - docs/REGRAS.md, docs/LOG.md — regras v1.5.5 e linha do tempo
 - pocketbase/hooks/r12h_censo.js — script de uso único R12h (somente leitura)
   | 09/12/2026 | R12i · Backend | Remoção de hooks de diagnóstico | Os scripts r12h_censo.js e r12i_censo.js, criados para censo temporário, ficaram em pocketbase/hooks e um deles chegou a ser deployado, mantendo a rota /backend/v1/r12h/censo ativa. Ambos foram removidos do disco. Nenhum dado de coleção foi tocado |
+  | 09/12/2026 | R17a · Demandas | Criação de docs/DEMANDAS.md | A fila de demandas nunca foi gravada em disco: a verificação da rodada R14 não encontrou tabela em nenhum arquivo, apenas códigos citados em linhas de LOG sem definição. Este arquivo passa a ser a única fonte. D1 a D20 com status conferidos pelo usuário na tela; D21 a D26 reservados sem definição recuperável; D27 a D35 novas. Registrada também a exclusão da coleção diag_carga_tmp pelo usuário, encerrando a D14 |
