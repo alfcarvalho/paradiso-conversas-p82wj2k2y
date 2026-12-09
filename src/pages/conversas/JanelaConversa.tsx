@@ -155,9 +155,51 @@ export function JanelaConversa({
     ? lerHistorico(fonteDoHistorico.messages_history)
     : []
 
+  // R22 · D36/D37 — bolhas de mídia gravadas SEM timestamp: o send-media gravava
+  // a data como `ts` (whatsapp_send_media.js) e bolhas antigas/reparadas nasceram
+  // sem data nenhuma. O rodapé da bolha (dataHoraBolha) e o marcador de dia
+  // (mudaDia) saem vazios ou quebrados — data e hora não aparecem e o separador
+  // de dia é inserido de forma indevida. A data volta aqui, SÓ EM MEMÓRIA
+  // (nenhum dado é regravado), de duas fontes:
+  //   1) campo `ts` legado da própria bolha;
+  //   2) `created` do registro de mídia em whatsapp_media_files (leitura exige
+  //      sessão — a janela já a tem; consulta só para bolhas sem data).
+  const [datasMidia, setDatasMidia] = useState<Record<string, string>>({})
+  const mensagensComData: ConversaMensagem[] = mensagens.map((m) => {
+    if (!m.kind || m.timestamp) return m
+    const tsLegado = (m as { ts?: string }).ts || ''
+    const tsMidia = m.media_id ? datasMidia[m.media_id] || '' : ''
+    const ts = (tsLegado || tsMidia).replace(' ', 'T')
+    return ts ? { ...m, timestamp: ts } : m
+  })
+  useEffect(() => {
+    const faltando = mensagens.filter((m) => m.kind && !m.timestamp && m.media_id)
+    const buscar = faltando.filter(
+      (m) => !Object.prototype.hasOwnProperty.call(datasMidia, m.media_id),
+    )
+    if (buscar.length === 0) return
+    let vivo = true
+    for (const m of buscar) {
+      pb.collection('whatsapp_media_files')
+        .getOne(m.media_id as string)
+        .then((r) => {
+          if (!vivo) return
+          const rec = r as { created?: string; updated?: string }
+          const ts = (rec.created || rec.updated || '').replace(' ', 'T')
+          if (ts) setDatasMidia((atual) => ({ ...atual, [m.media_id as string]: ts }))
+        })
+        .catch(() => {})
+    }
+    return () => {
+      vivo = false
+    }
+  }, [mensagens, datasMidia])
+  // A renderização usa a lista COM data preenchida — mesmo formato de sempre,
+  // nenhuma mudança de layout, ícone, nome de arquivo, remetente ou tiques.
+
   useEffect(() => {
     fimRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [mensagens.length])
+  }, [mensagensComData.length])
 
   const encerrada = conversa?.status === 'closed'
 
@@ -368,7 +410,7 @@ export function JanelaConversa({
             Esta conversa ainda não tem mensagens.
           </p>
         ) : (
-          mensagens.map((m, i) => {
+          mensagensComData.map((m, i) => {
             if (ehNotaSistema(m)) {
               return (
                 <div key={`sys-${m.timestamp || ''}-${i}`} className="flex justify-center py-1">
