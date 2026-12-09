@@ -558,7 +558,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         // Toda mensagem recebida garante que o número tem um contato na base
         // canônica: cria quando não existe (canonical_name = profile name do
         // WhatsApp, vazio quando não há perfil — a tela mostra o número),
-        // phones = [últimos 8 dígitos, formato do casamento do inbox],
+        // phones = [número nacional recebido, 10-11 dígitos sem DDI 55 —
+        // R12f: antes gravava a CHAVE canônica como se fosse o telefone],
         // origin = whatsapp, team = time da conversa. Se o telefone JÁ tem
         // contato (mesma pessoa em outra conversa, ou +55/máscara diferente),
         // NÃO duplica — o existente é reusado.
@@ -667,7 +668,23 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         const casaChave = (kc, k) =>
           !!kc && !!k && (kc === k || (kc.length === 8 && k.length >= 8 && k.slice(-8) === kc))
 
-        const criarContato = (k, nomePerfil) => {
+        // R12f — NÚMERO NACIONAL (sem DDI 55), o que se GRAVA em phones:
+        // 10 ou 11 dígitos, MANTENDO o nono dígito do celular. Mesmo tratamento
+        // de DDI/zeros da chaveTelefone (acima), sem descartar o 9. A chave
+        // canônica k continua sendo a única coisa usada para casar.
+        const numeroNacional = (tel) => {
+          let d = String(tel || '').replace(/\D/g, '')
+          d = d.replace(/^0+/, '')
+          if (d.length >= 12 && d.indexOf('55') === 0) d = d.slice(2)
+          return d
+        }
+        // R12f — contato CRIADO na iteração corrente (null = reuso/ausência).
+        // Preenchido SÓ por criarContato no caminho de criação; o loop de
+        // mensagens zera antes de cada garantirContato e usa para gravar o
+        // vínculo com a conversa depois de a conversa passar a existir.
+        let contatoCriadoAgora = null
+
+        const criarContato = (k, nomePerfil, numNac) => {
           try {
             // DEFESA DE RECORRÊNCIA: antes de gravar, re-checa a existência por
             // chave de 8 dígitos com a leitura CORRETA de phones (lerPhones). Se
@@ -697,7 +714,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             const colC = $app.findCollectionByNameOrId('contacts')
             const recC = new Record(colC)
             recC.set('team', teamId)
-            recC.set('phones', [k])
+            recC.set('phones', [numNac || k])
             recC.set('canonical_name', limparNomeContato(nomePerfil || ''))
             recC.set('origin', 'whatsapp')
             recC.set('source_refs', [])
@@ -708,6 +725,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                 (nomePerfil ? ' — ' + nomePerfil : ' — sem perfil, só número') +
                 ').',
             )
+            contatoCriadoAgora = recC
             contatosVistosNestePayload[k] = recC
             return recC
           } catch (errC) {
@@ -719,6 +737,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
 
         const garantirContato = (telBase, nomePerfil) => {
           const k = chaveTelefone(telBase)
+          const numNac = numeroNacional(telBase)
           if (!k) return null
           if (contatosVistosNestePayload[k] !== undefined) {
             return contatosVistosNestePayload[k]
@@ -829,7 +848,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             }
           } catch (_) {}
           if (!nomeMelhor) nomeMelhor = limparNomeContato(nomePerfil || '')
-          return criarContato(k, nomeMelhor)
+          return criarContato(k, nomeMelhor, numNac)
         }
 
         for (let m = 0; m < messages.length; m++) {
@@ -997,6 +1016,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           // fluxo. Try/catch próprio: o webhook é crítico — falha na criação
           // do contato JAMAIS quebra o processamento da mensagem (o registro
           // segue normalmente sem o contato).
+          contatoCriadoAgora = null
           try {
             garantirContato(base, profileName)
           } catch (errContato) {
@@ -1727,6 +1747,48 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               // do caminho normal e do cron (JSON.stringify).
               convReg.set('messages_history', JSON.stringify(histRegFinal))
               $app.save(convReg)
+              // R12f — VÍNCULO CONTATO↔CONVERSA: se o contato deste remetente
+              // foi CRIADO nesta iteração, grava em source_refs a referência
+              // da conversa de origem no MESMO formato do contatosImport.ts
+              // (string "origem:refId", contatosImport.ts:96/:121) — aqui:
+              // "conversa:<id>". O vínculo entra aqui e não na criação porque
+              // a conversa só é casada/criada no bloco de registro, DEPOIS de
+              // garantirContato. Falha aqui NUNCA derruba o registro da
+              // mensagem (try/catch próprio).
+              if (contatoCriadoAgora) {
+                try {
+                  // Ler em qualquer forma que a JSVM entregue (mesma lição do
+                  // lerPhones: json pode chegar como BYTES, array de números).
+                  let refsAtuais = []
+                  const rawRefs = contatoCriadoAgora.get('source_refs')
+                  if (
+                    Array.isArray(rawRefs) &&
+                    rawRefs.length > 0 &&
+                    typeof rawRefs[0] === 'number'
+                  ) {
+                    const p = JSON.parse(decodificarBytesContatos(rawRefs))
+                    if (Array.isArray(p)) refsAtuais = p
+                  } else if (Array.isArray(rawRefs)) refsAtuais = rawRefs
+                  else if (typeof rawRefs === 'string' && rawRefs) {
+                    const p = JSON.parse(rawRefs)
+                    if (Array.isArray(p)) refsAtuais = p
+                  } else if (rawRefs instanceof ArrayBuffer) {
+                    const p = JSON.parse(new TextDecoder('utf-8').decode(rawRefs))
+                    if (Array.isArray(p)) refsAtuais = p
+                  }
+                  const refConv = 'conversa:' + convReg.id
+                  if (refsAtuais.indexOf(refConv) === -1) {
+                    contatoCriadoAgora.set('source_refs', refsAtuais.concat([refConv]))
+                    $app.save(contatoCriadoAgora)
+                    contatoCriadoAgora = null
+                  }
+                } catch (errRef) {
+                  console.log(
+                    'Webhook WhatsApp: falha ao gravar source_refs do contato criado: ' +
+                      errRef.message,
+                  )
+                }
+              }
             } catch (errReg) {
               console.log(
                 'Webhook WhatsApp: falha ao registrar ' + (msg.type || 'evento') + ':',
