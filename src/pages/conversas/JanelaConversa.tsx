@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { useHistoricoReparado } from './reparoDatasMidia'
 import { ChevronDown, ChevronUp, LogOut, MessageSquare, Send, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import pb from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client' // também usado no fechamento/reabertura (update)
 import { whatsappService } from '@/services/crm'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
@@ -155,47 +156,21 @@ export function JanelaConversa({
     ? lerHistorico(fonteDoHistorico.messages_history)
     : []
 
-  // R22 · D36/D37 — bolhas de mídia gravadas SEM timestamp: o send-media gravava
-  // a data como `ts` (whatsapp_send_media.js) e bolhas antigas/reparadas nasceram
-  // sem data nenhuma. O rodapé da bolha (dataHoraBolha) e o marcador de dia
-  // (mudaDia) saem vazios ou quebrados — data e hora não aparecem e o separador
-  // de dia é inserido de forma indevida. A data volta aqui, SÓ EM MEMÓRIA
-  // (nenhum dado é regravado), de duas fontes:
-  //   1) campo `ts` legado da própria bolha;
-  //   2) `created` do registro de mídia em whatsapp_media_files (leitura exige
-  //      sessão — a janela já a tem; consulta só para bolhas sem data).
-  const [datasMidia, setDatasMidia] = useState<Record<string, string>>({})
-  const mensagensComData: ConversaMensagem[] = mensagens.map((m) => {
-    if (!m.kind || m.timestamp) return m
-    const tsLegado = (m as { ts?: string }).ts || ''
-    const tsMidia = m.media_id ? datasMidia[m.media_id] || '' : ''
-    const ts = (tsLegado || tsMidia).replace(' ', 'T')
-    return ts ? { ...m, timestamp: ts } : m
-  })
-  useEffect(() => {
-    const faltando = mensagens.filter((m) => m.kind && !m.timestamp && m.media_id)
-    const buscar = faltando.filter(
-      (m) => !Object.prototype.hasOwnProperty.call(datasMidia, m.media_id),
-    )
-    if (buscar.length === 0) return
-    let vivo = true
-    for (const m of buscar) {
-      pb.collection('whatsapp_media_files')
-        .getOne(m.media_id as string)
-        .then((r) => {
-          if (!vivo) return
-          const rec = r as { created?: string; updated?: string }
-          const ts = (rec.created || rec.updated || '').replace(' ', 'T')
-          if (ts) setDatasMidia((atual) => ({ ...atual, [m.media_id as string]: ts }))
-        })
-        .catch(() => {})
-    }
-    return () => {
-      vivo = false
-    }
-  }, [mensagens, datasMidia])
-  // A renderização usa a lista COM data preenchida — mesmo formato de sempre,
-  // nenhuma mudança de layout, ícone, nome de arquivo, remetente ou tiques.
+  // R22→R24 · D36/D37/D38 — bolhas de mídia gravadas SEM timestamp: o send-media
+  // gravava a data como `ts` (whatsapp_send_media.js) e bolhas antigas/reparadas
+  // nasceram sem data nenhuma. O rodapé da bolha (dataHoraBolha) e o marcador de
+  // dia (mudaDia) saem vazios ou quebrados — data e hora não aparecem e o
+  // separador de dia é inserido de forma indevida.
+  //
+  // R24: o reparo de data acontece UMA ÚNICA VEZ, no TOPO, montando uma lista
+  // reparada ANTES de qualquer uso — essa MESMA lista (mensagensComData) alimenta
+  // a renderização das bolhas, a decisão do separador (mudaDia) e o scroll.
+  // Nada repara por conta própria depois: nem o map da renderização, nem o hook,
+  // nem mudaDia. Nenhum dado é regravado — tudo em memória.
+  const mensagensComData: ConversaMensagem[] = useHistoricoReparado(mensagens)
+  // R24: mudaDia(mensagensComData, i) recebe a MESMA lista reparada que a
+  // renderização usa — a decisão do separador de dia nunca mais vê uma bolha de
+  // mídia sem data. Layout, tiques, ícone, nome de arquivo e remetente: nada mudou.
 
   useEffect(() => {
     fimRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -405,7 +380,7 @@ export function JanelaConversa({
       )}
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-100 px-4 py-4">
-        {mensagens.length === 0 ? (
+        {mensagensComData.length === 0 ? (
           <p className="text-center text-sm text-slate-500">
             Esta conversa ainda não tem mensagens.
           </p>
@@ -426,7 +401,7 @@ export function JanelaConversa({
               <div key={`${m.timestamp || ''}-${i}`}>
                 {/* MARCADOR CENTRAL DE DIA (estilo WhatsApp): aparece antes da
                     primeira mensagem visível e sempre que o dia muda. */}
-                {mudaDia(mensagens, i) && m.timestamp && (
+                {mudaDia(mensagensComData, i) && m.timestamp && (
                   <div className="flex justify-center py-1">
                     <span className="rounded-full bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-sm">
                       {rotuloDeDia(m.timestamp)}
