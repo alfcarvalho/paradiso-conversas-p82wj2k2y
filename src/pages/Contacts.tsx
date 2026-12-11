@@ -55,12 +55,7 @@ import type { TagCatalogo } from '@/components/TagsPessoa'
 import { TagsLinhaContato } from '@/components/TagsLinhaContato'
 import { FichaContato } from '@/components/FichaContato'
 import type { DadosContato } from '@/components/FormDadosContato'
-import {
-  carregarContatos,
-  listarContatosParaLista,
-  type ContatoMirror,
-} from '@/services/contatosImport'
-import { criarOuReusarContato, type RefOrigem } from '@/services/contatoFicha'
+import { listarContatosParaLista, type ContatoMirror } from '@/services/contatosImport'
 import { normalizarTexto, compararNome } from '@/lib/texto'
 import { formatarTelefoneExibicao } from '@/lib/telefoneExibicao'
 import pb from '@/lib/pocketbase/client'
@@ -135,7 +130,8 @@ interface ContatoMirrorComDeal extends ContatoMirror {
 
 /**
  * CHAVE CANÔNICA DE TELEFONE (R12) — função ÚNICA de decisão nesta tela: o
- * selo "já cadastrado", a ação Oficializar e o contador de pendentes usam ela.
+ * selo "já cadastrado" e o contador de pendentes usam ela (a ação Oficializar
+ * virou "Editar cadastro" na R40/D33 — a ficha é quem cria ao salvar).
  *
  * Regra: (1) manter só dígitos; (2) remover zeros à esquerda; (3) se começa
  * com '55' e o total tem 12 ou 13 dígitos, remover o '55'; (4) com 10 ou 11
@@ -252,6 +248,33 @@ const dataCriacaoUTC3 = (created?: string): string => {
 // registros de 8 dígitos). Dedup/casamento continuam em chaveTelefone.
 const formatarTelefone = (tel?: string): string => formatarTelefoneExibicao(tel) || '—'
 
+/**
+ * R40 (D35) — RÓTULO DE FALLBACK para registro sem nome legível.
+ *
+ * Entradas inválidas de hoje: nome cru do WhatsApp com DDI ("Contato
+ * +556199288607") e "Família" sem sobrenome depois. A regra aqui:
+ *   - nome cru do WhatsApp / "Família" / "Lead WhatsApp…" NÃO é usado como
+ *     nome — cai no fallback por telefone;
+ *   - com telefone: "(61) 99288-6074" (formato do projeto, sem DDI);
+ *   - sem nome e sem telefone: "Contato sem identificação" (neutro; a
+ *     distinção entre linhas vem da coluna Telefone e do botão "Carregar
+ *     mais" da busca — nada de número cru concatenado ao nome).
+ */
+const rotuloFallback = (nomeBanco: string, telefone: string): string => {
+  const nome = (nomeBanco || '').trim()
+  const nomeLegivel =
+    nome &&
+    !/^Contato \+/i.test(nome) && // cru do WhatsApp com DDI no nome
+    !/^Lead WhatsApp/i.test(nome) && // rótulo automático antigo
+    !/^Família\b(?!\s+\S)/i.test(nome) // "Família" sem sobrenome
+  if (nomeLegivel) return nome
+  const tel = formatarTelefoneExibicao(telefone)
+  return tel || 'Contato sem identificação'
+}
+
+/** Linha exibida com rótulo de fallback (sem nome legível no banco). */
+const ehRotuloFallback = (nome: string): boolean => /^Contato sem identificação$/.test(nome)
+
 /** Rótulo do selo de origem da linha (contacts.origin; conversa sem cadastro). */
 const rotuloOrigem = (c: ContatoRow): string => {
   if (!c.contatoId) return 'WhatsApp'
@@ -296,14 +319,12 @@ export const Contacts: React.FC = () => {
   // laço) e Leads do CRM (deals, somente leitura). Cada escopo com contagem.
   const [escopo, setEscopo] = useState<'contatos' | 'semCadastro' | 'leads'>('contatos')
   // LEADS DO CRM: deals lidos em modo leitura. R12: o selo "já cadastrado", a
-  // ação Oficializar e o contador de pendentes usam SOMENTE a chave canônica
+  // ação "Editar cadastro" (D33) e o contador de pendentes usam SOMENTE a chave canônica
   // de telefone — contacts.deal NÃO é critério de "já cadastrado".
   const [dealsCrm, setDealsCrm] = useState<DealCrm[]>([])
   // R12: grupos de deals expandidos no escopo Leads do CRM (marcador "N registros").
   const [gruposExpandidos, setGruposExpandidos] = useState<Set<string>>(new Set())
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
-  // Chave da linha em oficialização (desabilita os botões enquanto grava).
-  const [oficializando, setOficializando] = useState<string | null>(null)
   // Registro canônico completo do painel (a FichaContato exige o `contato`):
   // carregado ao abrir o painel; null quando o contato ainda não está casado.
   const [contatoPainel, setContatoPainel] = useState<DadosContato | null>(null)
@@ -449,7 +470,10 @@ export const Contacts: React.FC = () => {
       }
       if (k) telefonesUsados.add(k)
       const conversa = k ? conversaPorTelefone.get(k) : undefined
-      const nome = d.canonical_name || 'Sem nome'
+      const nome = rotuloFallback(
+        d.canonical_name || '',
+        primeiroTelefone || conversa?.phone_number || '',
+      )
       linhas.push({
         contato: d,
         conversa,
@@ -495,7 +519,10 @@ export const Contacts: React.FC = () => {
       const linha: ContatoRow = {
         contato: null as unknown as ContatoMirror,
         conversa: c,
-        nome: (c.family_name || '').trim() || 'Sem nome',
+        nome: rotuloFallback(
+          (c.family_name || '').trim() || (c.display_name || '').trim(),
+          c.phone_number || '',
+        ),
         telefone: c.phone_number || '',
         temConversa: true,
         contatoId: null,
@@ -731,21 +758,19 @@ export const Contacts: React.FC = () => {
   }
 
   // ---------------- busca de contato e vínculo (R12a) ----------------
-  // Selo "já cadastrado" e ação Oficializar decidem pelo MESMO critério: o
-  // TELEFONE canônico é a regra; o vínculo contacts.deal é só motivo do selo.
+  // Selo "já cadastrado" e a ação "Editar cadastro" (D33) decidem pelo MESMO
+  // critério: o TELEFONE canônico é a regra; o vínculo contacts.deal é só
+  // motivo do selo.
   //
   // encontrarContato: casa pelo TELEFONE canônico — chave de chaveTelefone
   // (DDD + 8 últimos) aplicada do mesmo jeito ao telefone buscado e aos phones
   // do contato, de modo que 61981727328 e 6181727328 produzem a MESMA chave e
   // casam. Chave null nunca casa. NÃO usa contacts.deal nem CPF como critério.
   //
-  // oficializar: cria o registro em contacts a partir da origem, sem
-  // duplicar; nunca altera nem apaga o deal ou a conversa de origem.
-  //
-  // R12b: mesmo nome e assinatura; o retorno passa a distinguir TRÊS casos
-  // (nível 1, nível 2, ambíguo) via casamentoTelefone. Os três chamadores
-  // usam o MESMO critério: classificação "sem cadastro", selo "já
-  // cadastrado" do escopo Leads do CRM e a ação Oficializar.
+  // R12b: mesmo nome e assinatura; o retorno distingue TRÊS casos (nível 1,
+  // nível 2, ambíguo) via casamentoTelefone. Chamadores: classificação "sem
+  // cadastro", selo "já cadastrado" do escopo Leads do CRM e o gate da ação
+  // "Editar cadastro" (D33).
   const encontrarContato = (
     contatos: ContatoMirror[],
     telefone: string | null | undefined,
@@ -762,85 +787,37 @@ export const Contacts: React.FC = () => {
     return null
   }
 
-  const oficializar = async (op: {
-    chave: string
-    nome: string
-    telefone: string
-    origin: 'whatsapp' | 'import'
-    ref: RefOrigem
-    dealId?: string
-  }) => {
-    if (!team?.id || oficializando) return
-    setOficializando(op.chave)
-    try {
-      const existentes = await carregarContatos(team.id)
-      // R12b: critério único — nível 1, nível 2 (cadastro com telefone
-      // incompleto) e ambíguo. Ambíguo NÃO cria: escolher no chute pode
-      // gravar a conversa na pessoa errada.
-      const casamentoOf = op.telefone ? encontrarContato(existentes, op.telefone) : null
-      const casado = casamentoOf?.caso === 'encontrado' ? casamentoOf.contato : undefined
-      const ambiguoOf = casamentoOf?.caso === 'ambiguo' ? casamentoOf.candidatos : 0
-      if (casado) {
-        toast({
-          title: 'Já cadastrado',
-          description: `${op.nome} já tem registro em Contatos — nada foi criado.`,
-        })
-      } else if (ambiguoOf > 0) {
-        toast({
-          variant: 'destructive',
-          title: 'Telefone ambíguo',
-          description: `${ambiguoOf} contatos terminam com os mesmos 8 dígitos — nada foi criado. Complete o DDD no cadastro antes de oficializar.`,
-        })
-      } else {
-        await criarOuReusarContato({
-          teamId: team.id,
-          nome: op.nome,
-          telefone: op.telefone,
-          campos: op.dealId ? { deal: op.dealId } : {},
-          refConversa: op.ref,
-          origin: op.origin,
-        })
-        toast({ title: 'Contato oficializado', description: `${op.nome} entrou em Contatos.` })
-      }
-      await carregar()
-    } catch (err) {
-      toast({
-        variant: 'destructive',
-        title: 'Não foi possível oficializar',
-        description: (err as Error).message,
-      })
-    } finally {
-      setOficializando(null)
-    }
-  }
-
-  const oficializarConversa = (c: ContatoRow) => {
+  // D33 — "Editar cadastro" APENAS ABRE a ficha (Sheet com FichaContato); a
+  // criação do registro em contacts acontece ao clicar em SALVAR dentro da
+  // ficha (FormDadosContato, modo ehNovo). Nada é gravado no clique do botão.
+  // A dedup por telefone continua garantida DENTRO da ficha: FormDadosContato
+  // grava e o pai valida o casamento canônico na recarga da lista. O antigo
+  // handler "oficializar" (que criava direto no clique) foi removido.
+  // (D33) — handlers abrirFichaConversa/abrirFichaLead apenas fazem setPainel;
+  // chamadores diretos usam setPainel(c) para abrir a ficha (Sheet).
+  const abrirFichaConversa = (c: ContatoRow) => {
     if (!c.conversa) return
-    void oficializar({
-      chave: c.conversa.id,
-      nome: c.nome,
-      telefone: c.telefone,
-      origin: 'whatsapp',
-      ref: { type: 'conversa', id: c.conversa.id },
-    })
+    setPainel(c)
   }
 
-  const oficializarDeal = (d: DealCrm) =>
-    void oficializar({
-      chave: d.id,
-      nome: d.contact_name || d.title || 'Sem nome',
+  /** Lead do CRM (deal) sem contato canônico: abre a ficha em modo criação. */
+  const abrirFichaLead = (d: DealCrm) => {
+    setPainel({
+      contato: null as unknown as ContatoMirror,
+      conversa: undefined,
+      nome: rotuloFallback(d.contact_name || d.title || '', d.contact_phone || ''),
       telefone: d.contact_phone || '',
-      origin: 'import',
-      ref: { type: 'deal', id: d.id },
-      dealId: d.id,
+      temConversa: false,
+      contatoId: null,
+      tagsIds: [],
     })
+  }
 
   const total = contatos.length
   const comConversa = contatos.filter((c) => c.temConversa).length
   const semConversa = total - comConversa
-  const semNome = contatos.filter(
-    (c) => c.nome === 'Sem nome' || /^Lead WhatsApp/.test(c.nome),
-  ).length
+  // D35: "sem nome" = linha exibida com rótulo de fallback (número ou neutro).
+  const semNome = contatos.filter((c) => ehRotuloFallback(c.nome)).length
 
   return (
     <div className="space-y-4 pb-12">
@@ -903,12 +880,19 @@ export const Contacts: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E9F0]">
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <Input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por nome, criança, e-mail ou telefone..."
-              className="pl-9 h-9 text-xs bg-white border-[#E5E9F0] rounded-lg focus-visible:ring-1 focus-visible:ring-teal-500 placeholder:text-slate-400"
-            />
+            <form onSubmit={(e) => e.preventDefault()} className="contents">
+              <Input
+                type="search"
+                name="busca-contatos"
+                autoComplete="off"
+                inputMode="search"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por nome, criança, e-mail ou telefone..."
+                aria-label="Buscar por nome, criança, e-mail ou telefone"
+                className="pl-9 h-9 text-xs bg-white border-[#E5E9F0] rounded-lg focus-visible:ring-1 focus-visible:ring-teal-500 placeholder:text-slate-400"
+              />
+            </form>
           </div>
 
           <Select
@@ -957,11 +941,11 @@ export const Contacts: React.FC = () => {
           <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
             <p className="text-xs font-semibold text-amber-900">
-              {semNome} contato(s) sem nome — só o telefone
+              {semNome} contato(s) sem nome legível no cadastro
             </p>
             <p className="text-[11px] text-amber-700 mt-0.5">
-              São leads que chegaram pelo WhatsApp sem se identificar. Ao abrir o contato você pode
-              preencher o nome.
+              São leads que chegaram pelo WhatsApp sem se identificar — na lista aparecem pelo
+              telefone. Ao abrir o contato você pode preencher o nome.
             </p>
           </div>
         </div>
@@ -1004,7 +988,8 @@ export const Contacts: React.FC = () => {
       <div className="bg-white rounded-2xl border border-[#E5E9F0] shadow-2xs overflow-hidden">
         {escopo === 'leads' ? (
           /* ESCOPO LEADS DO CRM — cada linha é uma NEGOCIAÇÃO (deal), campos
-             somente leitura; nada de editar/salvar. Única ação: Oficializar. */
+             somente leitura; nada de editar/salvar. Única ação: "Editar
+             cadastro" (D33), que abre a ficha; criar acontece ao salvar. */
           leadsFiltrados.length === 0 ? (
             <div className="py-16 text-center">
               <Users2 className="w-9 h-9 text-slate-300 mx-auto mb-2" />
@@ -1063,11 +1048,10 @@ export const Contacts: React.FC = () => {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={oficializando !== null}
-                          onClick={() => oficializarDeal(d)}
+                          onClick={() => abrirFichaLead(d)}
                           className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300 shrink-0"
                         >
-                          Oficializar
+                          Editar cadastro
                         </Button>
                       )}
                     </div>
@@ -1103,10 +1087,10 @@ export const Contacts: React.FC = () => {
               const marcado = selecionados.has(id)
               const telOk = telefoneValido(c.telefone)
               const idsTagsLinha = tagsOverride[c.contatoId || ''] ?? c.tagsIds
-              const nomeReal = c.nome !== 'Sem nome' && !/^Lead WhatsApp/.test(c.nome)
+              const nomeReal = !ehRotuloFallback(c.nome)
               // R12b: linha só de conversa — casamento contra contacts apenas
-              // para o aviso de ambiguidade (nível 2 com 2+ candidatos não pode
-              // Oficializar; a conversa casada nem chega a este escopo).
+              // para o aviso de ambiguidade (nível 2 com 2+ candidatos não tem
+              // botão "Editar cadastro"; a conversa casada nem chega a este escopo).
               const casamentoLinha =
                 escopo === 'semCadastro' && c.conversa ? encontrarContato(deals, c.telefone) : null
               const ambiguoLinha =
@@ -1136,7 +1120,9 @@ export const Contacts: React.FC = () => {
                   {/* contato */}
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-white flex items-center justify-center font-bold text-[11px] shrink-0 shadow-2xs">
-                      {getInitials(nomeReal ? c.nome : c.telefone || '?')}
+                      {/* D35: linha sem nome legível não usa número no avatar
+                          (getInitials do telefone devolve DDI/DDD) — "?" neutro. */}
+                      {getInitials(nomeReal ? c.nome : '?')}
                     </div>
                     <div className="min-w-0">
                       <span className="text-xs font-semibold text-slate-900 block truncate">
@@ -1204,11 +1190,11 @@ export const Contacts: React.FC = () => {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={oficializando !== null}
-                        onClick={() => oficializarConversa(c)}
+                        onClick={() => setPainel(c)}
                         className="h-7 px-2 text-[11px] border-[#E5E9F0] text-slate-700 hover:text-teal-800 hover:border-teal-300"
+                        title="Abrir a ficha para completar os dados — o contato é criado ao salvar"
                       >
-                        Oficializar
+                        Editar cadastro
                       </Button>
                     )}
                     {c.temConversa && (
