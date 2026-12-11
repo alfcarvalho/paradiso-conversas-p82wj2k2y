@@ -1,12 +1,20 @@
 // ============================================================================
-// SERVIÇO DE BACKUP (roda da tela de Configurações, só admin) — V3, sem HMAC
+// SERVIÇO DE BACKUP (roda da tela de Configurações, só admin) — V4 (R42/D43)
 // ============================================================================
 // Rotas do hook backup_lista_r26.js, que exigem login como membro do time com
 // papel admin (validado de novo no servidor):
 //   GET  /backend/v1/backup/lista        → lista real dos zips do servidor
 //   GET  /backend/v1/backup/baixar/{nome} → stream do zip (nome validado contra
 //                                          a mesma lista de /api/backups)
-// Zero escrita em dados: apenas leitura do diretório de backups do servidor.
+//   GET  /backend/v1/backup/verificar    → R42: verificação somente-leitura de
+//                                          arquivos ilegíveis na pasta de dados
+// Roteira de criação: hook backup_criar_r25.js
+//   POST /backend/v1/backup/criar       → R42: roda a VERIFICAÇÃO antes de
+//                                          acionar a compactação; se houver
+//                                          arquivo ilegível devolve 409 com a
+//                                          lista nomeada (arquivos_ilegiveis)
+// Zero escrita em dados: a verificação e a lista só leem; a criação escreve
+// apenas o zip de backup (rota nativa do PocketBase).
 // ============================================================================
 
 import pb from '@/lib/pocketbase/client'
@@ -22,6 +30,22 @@ export interface BackupResultado {
   tamanho_bytes: number
   expira_em: string
   url_download: string
+}
+
+/** Arquivo ilegível na pasta de dados — R42 (D43). */
+export interface BackupArquivoIlegivel {
+  caminho: string
+  tamanho: number
+  erro: string
+}
+
+export interface BackupVerificacao {
+  ok: boolean
+  verificadoEm: string
+  totalArquivos: number
+  totalProblemas: number
+  problemas: BackupArquivoIlegivel[]
+  falhaVerificacao?: string | null
 }
 
 export const tamanhoLegivel = (bytes: number): string => {
@@ -91,10 +115,32 @@ export const backupService = {
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
   },
 
-  // LEGADO (rota backup_criar_r25.js, ainda ativa mas sem ênfase na tela): gera
-  // um backup novo e devolvia um link com token HMAC de 24h — esse link é o que
-  // quebrava entre deploys (o segredo não persiste). O download da lista usa a
-  // rota nova, sem token.
+  // R42 (D43): verificação SOMENTE LEITURA da pasta de dados — informa quais
+  // arquivos não abrem (caminho relativo, tamanho e erro exato). Não apaga,
+  // não move, não altera permissão.
+  verificar: async (): Promise<BackupVerificacao> => {
+    const resp = await fetch(`${pb.baseUrl}/backend/v1/backup/verificar`, {
+      headers: authHeaders(),
+    })
+    const corpo = await resp.json().catch(() => ({}))
+    if (!resp.ok) {
+      throw new Error(
+        corpo?.error || corpo?.message || 'Não foi possível verificar a pasta de dados',
+      )
+    }
+    return {
+      ok: !!corpo?.ok,
+      verificadoEm: String(corpo?.verificadoEm || ''),
+      totalArquivos: Number(corpo?.totalArquivos || 0),
+      totalProblemas: Number(corpo?.totalProblemas || 0),
+      problemas: (corpo?.problemas || []) as BackupArquivoIlegivel[],
+      falhaVerificacao: corpo?.falhaVerificacao ?? null,
+    }
+  },
+
+  // R42 (D43): agora propaga o corpo de erro do servidor — inclusive a lista
+  // nomeada de arquivos ilegíveis (arquivos_ilegiveis) quando a verificação
+  // recusa a criação (409).
   gerar: async (): Promise<BackupResultado> => {
     const resp = await fetch(`${pb.baseUrl}/backend/v1/backup/criar`, {
       method: 'POST',
@@ -102,7 +148,13 @@ export const backupService = {
     })
     const corpo = await resp.json().catch(() => ({}))
     if (!resp.ok) {
-      throw new Error(corpo?.error || corpo?.message || 'Falha ao gerar backup')
+      const erro = new Error(corpo?.error || corpo?.message || 'Falha ao gerar backup') as Error & {
+        arquivosIlegiveis?: BackupArquivoIlegivel[]
+      }
+      if (Array.isArray(corpo?.arquivos_ilegiveis) && corpo.arquivos_ilegiveis.length > 0) {
+        erro.arquivosIlegiveis = corpo.arquivos_ilegiveis as BackupArquivoIlegivel[]
+      }
+      throw erro
     }
     return {
       arquivo: corpo.arquivo,

@@ -1,25 +1,27 @@
 // ============================================================================
-// CARD "BACKUPS DO BANCO" — /configurações (R4, entrega 2)
+// CARD "BACKUPS DO BANCO" — /configurações (R4, entrega 2; V-R42/D43)
 // ============================================================================
 // Lista com rolagem de altura fixa, ordenada por data decrescente, com:
 //   - Baixar (rota existente /backend/v1/backup/baixar/{nome}, intocada);
-//   - Excluir por item e seleção múltipla (rota nova /backend/v1/backup/excluir);
+//   - Excluir por item e seleção múltipla (rota /backend/v1/backup/excluir);
 //   - TRAVA DOS 5: os 5 backups mais recentes são permanentemente protegidos —
 //     sem opção de excluir na UI e RECUSADOS pelo backend a cada requisição;
 //   - exclusão exige confirmar o NOME do arquivo no aviso;
 //   - cada exclusão gera registro em historico (feito no servidor).
 //
-// Nenhum backup é excluído por esta rodada — o mecanismo é construído, não
-// exercido. O índice dos 5 protegidos vem do índice da lista decrescente.
+// R42 (D43): quando a criação é recusada por arquivos ilegíveis na pasta de
+// dados, a mensagem exibida NOMEIA os arquivos em português (sem caminho
+// absoluto do servidor) em vez do genérico "falhou no servidor". Nada é
+// apagado, movido ou tem permissão alterada — a verificação é somente leitura
+// e fica do lado do hook (backup_criar_r25.js / r42_verificar_ilegiveis.js).
 // ============================================================================
 
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   RefreshCw,
   Save,
   Trash2,
   AlertTriangle,
-  CheckCircle,
   Loader2,
   ShieldCheck,
   DatabaseBackup,
@@ -43,6 +45,7 @@ import {
   dataLegivelBackup,
   tamanhoLegivel,
   type BackupArquivo,
+  type BackupArquivoIlegivel,
 } from '@/services/backupService'
 import { excluirBackup } from '@/services/cargaContacts'
 import pb from '@/lib/pocketbase/client'
@@ -51,17 +54,27 @@ interface AlvoExclusao {
   arquivos: string[]
 }
 
+// R42 (D43): texto em português que NOMEIA os arquivos ilegíveis; o caminho já
+// vem RELATIVO do hook — nunca o caminho absoluto do servidor.
+export const mensagemIlegiveis = (probs: BackupArquivoIlegivel[]): string =>
+  'Backup não criado: ' +
+  probs.length +
+  ' arquivo' +
+  (probs.length === 1 ? '' : 's') +
+  ' ilegível' +
+  (probs.length === 1 ? '' : 'eis') +
+  ' na pasta de dados — ' +
+  probs.map((p) => p.caminho).join(', ')
+
 export const CardBackups: React.FC = () => {
   const { toast } = useToast()
-  const inputRef = useRef<HTMLInputElement>(null)
   const [backups, setBackups] = useState<BackupArquivo[]>([])
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
   const [baixando, setBaixando] = useState('')
-  // R5A — botão de criar backup restaurado: some NUNCA mais. Erro de rede/404
-  // vira mensagem visível, não desaparecimento silencioso do controle.
   const [criando, setCriando] = useState(false)
   const [erroCriacao, setErroCriacao] = useState('')
+  const [ilegiveis, setIlegiveis] = useState<BackupArquivoIlegivel[]>([])
   const [selecao, setSelecao] = useState<Set<string>>(new Set())
   const [alvo, setAlvo] = useState<AlvoExclusao | null>(null)
   const [confirmacao, setConfirmacao] = useState('')
@@ -98,10 +111,9 @@ export const CardBackups: React.FC = () => {
     [selecao, protegidos],
   )
 
-  // ---------------------------------------------------------------- handlers
   const alternar = (arquivo: string) => {
-    setSelecao((prev) => {
-      const novo = new Set(prev)
+    setSelecao((atual) => {
+      const novo = new Set(atual)
       if (novo.has(arquivo)) novo.delete(arquivo)
       else novo.add(arquivo)
       return novo
@@ -111,13 +123,13 @@ export const CardBackups: React.FC = () => {
   const pedirExclusao = (arquivos: string[]) => {
     setAlvo({ arquivos })
     setConfirmacao('')
-    setErroConfirm('')
   }
 
   const pedirExclusaoMultipla = () => {
     const alvos = selecionadosExcluiveis
-    if (!alvos.length) return
-    pedirExclusao(alvos)
+    if (alvos.length === 0) return
+    setAlvo({ arquivos: alvos })
+    setConfirmacao('')
   }
 
   const handleBaixarBackup = async (arquivo: string) => {
@@ -135,11 +147,13 @@ export const CardBackups: React.FC = () => {
     }
   }
 
-  // R5A — criar backup: botão sempre visível; falha vira mensagem clara
-  // (nunca some por erro de rede/404). Não grava em dados: só o zip de backup.
+  // R5A — criar backup: botão sempre visível; falha vira mensagem clara.
+  // R42 (D43): se o servidor recusar por arquivos ilegíveis, a mensagem
+  // NOMEIA os arquivos em português (e o detalhe com tamanho/erro por item).
   const criarBackup = async () => {
     setCriando(true)
     setErroCriacao('')
+    setIlegiveis([])
     try {
       const r = await backupService.gerar()
       toast({
@@ -148,13 +162,17 @@ export const CardBackups: React.FC = () => {
       })
       await carregar()
     } catch (err: any) {
+      const probs = (err?.arquivosIlegiveis || []) as BackupArquivoIlegivel[]
       const msg =
-        err?.message ||
-        'A rota de criação de backup não respondeu. Tente novamente ou gere o backup pelo painel do servidor.'
+        probs.length > 0
+          ? mensagemIlegiveis(probs)
+          : err?.message ||
+            'A rota de criação de backup não respondeu. Tente novamente ou gere o backup pelo painel do servidor.'
       setErroCriacao(msg)
+      if (probs.length > 0) setIlegiveis(probs)
       toast({
         variant: 'destructive',
-        title: 'Falha ao criar backup',
+        title: probs.length > 0 ? 'Backup não criado' : 'Falha ao criar backup',
         description: msg,
       })
     } finally {
@@ -239,6 +257,17 @@ export const CardBackups: React.FC = () => {
             className="mt-2 rounded-xl border border-red-200 bg-red-50/60 p-3 text-xs font-semibold text-red-800"
           >
             {erroCriacao}
+            {ilegiveis.length > 0 && (
+              <ul className="mt-2 space-y-1 font-normal">
+                {ilegiveis.map((p) => (
+                  <li key={p.caminho}>
+                    <span className="font-mono">{p.caminho}</span>
+                    {p.tamanho > 0 && <span> · {tamanhoLegivel(p.tamanho)}</span>}
+                    {p.erro && <span className="text-red-600"> · {p.erro}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 
@@ -270,7 +299,6 @@ export const CardBackups: React.FC = () => {
 
           {!carregando && !erro && backups.length > 0 && (
             <>
-              {/* seleção múltipla — barra só quando há selecionáveis marcados */}
               {selecao.size > 0 && (
                 <div className="mb-2 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
                   <p className="text-xs font-semibold text-slate-700">
@@ -303,7 +331,6 @@ export const CardBackups: React.FC = () => {
                 </div>
               )}
 
-              {/* Lista sem rolagem interna — uma única rolagem, a da página */}
               <div className="rounded-xl border border-slate-200/80">
                 <ul className="divide-y divide-slate-100">
                   {backups.map((bk, i) => {
@@ -376,7 +403,6 @@ export const CardBackups: React.FC = () => {
           )}
         </div>
 
-        {/* Diálogo de confirmação por nome de arquivo */}
         <Dialog open={!!alvo} onOpenChange={(abrir) => !abrir && setAlvo(null)}>
           <DialogContent className="max-w-md">
             <DialogHeader>

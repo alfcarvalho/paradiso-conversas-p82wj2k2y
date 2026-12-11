@@ -1,5 +1,5 @@
 // ============================================================================
-// CRIAÇÃO DE BACKUP PELO ADMIN (roda da tela de Configurações) — V4 (R29)
+// CRIAÇÃO DE BACKUP PELO ADMIN (roda da tela de Configurações) — V5 (R42)
 // ============================================================================
 //
 // POST /backend/v1/backup/criar
@@ -21,7 +21,7 @@
 //   CORREÇÃO DA R26: os metadados de $app.newBackupsFilesystem().list() são
 //   PROPRIEDADE (it.key / it.size / it.modTime) e NÃO métodos.
 //
-//   CORREÇÃO DESTA RODADA (R29, D40): o hook respondia SUCESSO mesmo quando o
+//   CORREÇÃO DA R29 (D40): o hook respondia SUCESSO mesmo quando o
 //   POST /api/backups falhava (400 "Failed to create backup." em 11/12, log
 //   da R28): pegava o status, ignorava o corpo, seguia para a listagem e
 //   devolvia como "criado" o zip de MAIOR TIMESTAMP que sobrou no diretório —
@@ -35,6 +35,24 @@
 //        "criado";
 //     3) o corpo completo da resposta de erro do POST vai para o log do
 //        hook, para a causa do 400 ficar registrada.
+//
+//   NOVO DA R42 (D43): VERIFICAÇÃO DE ARQUIVOS ILEGÍVEIS, SOMENTE LEITURA,
+//   rodada ANTES de acionar a compactação (o POST /api/backups). Um resíduo
+//   com permissão 000 aborta o zip ("open r12i_*.json: permission denied")
+//   e até aqui a tela só dizia "falhou no servidor". Agora:
+//     - a verificação percorre a pasta de dados (recursiva, com limites) e
+//       testa ABRIR cada arquivo ($os.openInRoot + .open()), a MESMA
+//       operação que a compactação nativa faz ao falhar num 000;
+//     - se houver ilegível, a criação é RECUSADA ANTES do POST e a resposta
+//       409 nomeia os arquivos (campo arquivos_ilegiveis com caminho
+//       relativo, tamanho e erro exato) — nada é apagado, movido ou tem
+//       permissão alterada: só leitura;
+//     - se a própria verificação falhar (ex.: openInRoot indisponível nesta
+//       versão), o backup segue o caminho NORMAL e a falha da verificação
+//       fica registrada no log do hook — verificação com defeito nunca
+//       impede um backup que funcionaria (regra 2.4 da rodada).
+//   - A mesma função de verificação existe como rota de depuração
+//     GET /backend/v1/backup/verificar em r42_verificar_ilegiveis.js.
 //
 //   - Nome determinístico gerado NO SERVIDOR; cliente não manda nada.
 //   - Download SEM token: o frontend baixa por
@@ -72,6 +90,119 @@ routerAdd(
       })
     }
     if (!isAdmin) return e.forbiddenError('Somente a direção da escola gera backup')
+
+    // ------------------ R42 (D43): VERIFICAÇÃO DE ILEGÍVEIS ----------------
+    // Percorre a pasta de dados SOMENTE LEITURA e testa abrir cada arquivo
+    // com $os.openInRoot(raiz, rel) + .open(). Se houver arquivo que não
+    // abre, a criação é RECUSADA ANTES do POST /api/backups e a lista de
+    // arquivos vai nomeada na resposta. Nada é apagado, movido ou tem
+    // permissão alterada aqui. Se a verificação em si falhar, o backup
+    // segue o caminho normal (2.4) e a falha fica no log do hook.
+    const VERIFICAR_ILEGIVEIS = function (raiz) {
+      const problemas = []
+      const arquivos = []
+      const dirs = []
+      let falha = null
+      try {
+        dirs.push({ cam: '', nivel: 0 })
+        let vistos = 0
+        while (dirs.length > 0 && vistos < 20000 && problemas.length < 50) {
+          const atual = dirs.shift()
+          let entradas = null
+          try {
+            entradas = $os.readDir(raiz + (atual.cam ? '/' + atual.cam : ''))
+          } catch (errD) {
+            if (!atual.cam) {
+              falha = 'readDir da raiz ' + raiz + ': ' + (errD.message || String(errD))
+            }
+            continue
+          }
+          for (let i = 0; i < entradas.length; i++) {
+            const it = entradas[i]
+            // entradas de $os.readDir: name() e isDir() são MÉTODOS Go (provado
+            // no teste de caminho da R42: it.name devolve a função, não a string)
+            const nome = typeof it.name === 'function' ? String(it.name()) : String(it.name || '')
+            if (!nome || nome === '.' || nome === '..') continue
+            const rel = atual.cam ? atual.cam + '/' + nome : nome
+            vistos++
+            if (vistos > 20000) break
+            const ehDir = typeof it.isDir === 'function' ? !!it.isDir() : !!it.isDir
+            if (ehDir) {
+              if (rel !== 'backups' && atual.nivel < 5) {
+                dirs.push({ cam: rel, nivel: atual.nivel + 1 })
+              }
+              continue
+            }
+            arquivos.push(rel)
+            try {
+              const f = $os.openInRoot(raiz, rel)
+              f.open()
+              f.close()
+            } catch (errF) {
+              let tamanho = 0
+              try {
+                const st = $os.stat(raiz + '/' + rel)
+                tamanho = Number(st.size || 0)
+              } catch (_) {}
+              problemas.push({
+                caminho: rel,
+                tamanho: tamanho,
+                erro: String(errF.message || errF),
+              })
+            }
+          }
+        }
+        if (vistos > 20000) {
+          falha = 'varredura interrompida por limite de 20000 entradas'
+        }
+      } catch (errG) {
+        falha = 'verificação interrompida: ' + (errG.message || String(errG))
+      }
+      return { problemas: problemas, arquivos: arquivos, falha: falha }
+    }
+
+    let verif = null
+    try {
+      verif = VERIFICAR_ILEGIVEIS('pb_data')
+    } catch (errVx) {
+      console.log(
+        'backup/criar: verificação de ilegíveis não pôde ser executada — o backup segue o caminho normal: ' +
+          (errVx.message || String(errVx)),
+      )
+      verif = { problemas: [], arquivos: [], falha: errVx.message || String(errVx) }
+    }
+    if (verif && verif.problemas.length > 0) {
+      const nomes = []
+      for (let i = 0; i < verif.problemas.length; i++) {
+        nomes.push(verif.problemas[i].caminho)
+      }
+      console.log(
+        'backup/criar: CRIAÇÃO RECUSADA — ' +
+          verif.problemas.length +
+          ' arquivo(s) ilegível(is) na pasta de dados: ' +
+          nomes.join(', '),
+      )
+      return e.json(409, {
+        success: false,
+        error:
+          'Backup não criado: ' +
+          verif.problemas.length +
+          ' arquivo' +
+          (verif.problemas.length === 1 ? '' : 's') +
+          ' ilegível' +
+          (verif.problemas.length === 1 ? '' : 'eis') +
+          ' na pasta de dados — ' +
+          nomes.join(', ') +
+          '. Nenhum backup foi gerado. Resolva o arquivo (permissão/conteúdo) antes de gerar o backup.',
+        arquivos_ilegiveis: verif.problemas,
+      })
+    }
+    if (verif && verif.falha) {
+      console.log(
+        'backup/criar: verificação terminou COM FALHA (backup segue o caminho normal): ' +
+          verif.falha,
+      )
+    }
 
     // ------------------ chave do superusuário ---------------------
     let serverKey = ''
