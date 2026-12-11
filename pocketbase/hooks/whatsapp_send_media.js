@@ -420,6 +420,7 @@ routerAdd(
           filename: filename,
           media_id: mediaRecordId || '',
           media_url: mediaUrl,
+          timestamp: agora,
           ts: agora,
           delivered: delivered,
           // wamid devolvido pela Meta quando ACEITOU o envio: é a chave que
