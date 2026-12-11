@@ -1,5 +1,5 @@
 // ============================================================================
-// CRIAÇÃO DE BACKUP PELO ADMIN (roda da tela de Configurações) — V3
+// CRIAÇÃO DE BACKUP PELO ADMIN (roda da tela de Configurações) — V4 (R29)
 // ============================================================================
 //
 // POST /backend/v1/backup/criar
@@ -12,20 +12,29 @@
 //     na JSVM do PocketBase desta versão, o parâmetro context do handler JS é
 //     um valor "default" do goja e NÃO converte para context.Context (erro
 //     provado em produção nas runs 0.0.597 e 0.0.599:
-//     "could not convert ... to context.Context"). O caminho que FUNCIONA
-//     (provado: status 204 em produção) é a rota nativa POST /api/backups SEM
-//     body — ela roda no handler Go e cria o zip com nome automático
+//     "could not convert ... to context.Context"). O caminho que FUNCIONOU
+//     em 27/11 (status 204) é a rota nativa POST /api/backups SEM body —
+//     ela roda no handler Go e cria o zip com nome automático
 //     pb_backup_YYYYMMDDHHMMSS.zip. Zero escrita em dados: a rota nativa só
 //     cria o zip em pb_data/backups.
 //
-//   CORREÇÃO DESTA RODADA (R26): os metadados de
-//   $app.newBackupsFilesystem().list() são PROPRIEDADE (it.key / it.size /
-//   it.modTime) e NÃO métodos (it.name()/it.Size()). Despejo real em produção
-//   27/11 (sonda r26_sonda_lista_temp.js): chaves = ["key","size","modTime",
-//   "updated"], it0.name() → "not a function". Era isso que dava 500 depois
-//   de criar o zip com sucesso (o try/catch engolia o TypeError e o nome
-//   saía vazio). Agora: falha de leitura devolve 500 com o ERRO REAL — sem
-//   try/catch engolidor.
+//   CORREÇÃO DA R26: os metadados de $app.newBackupsFilesystem().list() são
+//   PROPRIEDADE (it.key / it.size / it.modTime) e NÃO métodos.
+//
+//   CORREÇÃO DESTA RODADA (R29, D40): o hook respondia SUCESSO mesmo quando o
+//   POST /api/backups falhava (400 "Failed to create backup." em 11/12, log
+//   da R28): pegava o status, ignorava o corpo, seguia para a listagem e
+//   devolvia como "criado" o zip de MAIOR TIMESTAMP que sobrou no diretório —
+//   um arquivo antigo que o usuário acabara de excluir. A partir daqui:
+//     1) o status da rota nativa decide: sem 2xx, a rota responde erro ao
+//        cliente com o CORPO da resposta nativa incluído, e não toca na
+//        listagem;
+//     2) GUARDA anti-arquivo-antigo: antes do POST capturamos os nomes já
+//        existentes; só respondemos sucesso se o nome escolhido NÃO estiver
+//        nesse conjunto — um zip pré-existente nunca mais volta como
+//        "criado";
+//     3) o corpo completo da resposta de erro do POST vai para o log do
+//        hook, para a causa do 400 ficar registrada.
 //
 //   - Nome determinístico gerado NO SERVIDOR; cliente não manda nada.
 //   - Download SEM token: o frontend baixa por
@@ -86,10 +95,57 @@ routerAdd(
     const hostHeader = hh['host'] || hh['x_forwarded_host'] || hh['x-forwarded-host'] || ''
     const host = String(hostHeader || 'crm-de-vendas-comercial-5ac50.shrd02.internal.goskip.dev')
 
+    // ------------------ leitura do diretório de backups -----------
+    // Formato CONFIRMADO (R26): entradas com PROPRIEDADES key (string),
+    // size (number) e modTime (string). Sem try/catch engolidor: erro real
+    // volta como 500 com a mensagem.
+    // R29: a leitura acontece DUAS vezes — antes do POST (guarda anti-
+    // arquivo-antigo) e depois do POST (escolha do arquivo novo).
+    const listarZips = function () {
+      const nomes = []
+      let fsys = null
+      try {
+        fsys = $app.newBackupsFilesystem()
+        const itens = fsys.list()
+        for (let i = 0; i < itens.length; i++) {
+          const it = itens[i]
+          const nm = String(it.key || '')
+          if (nm.indexOf('.zip') < 0) continue
+          if (nm.indexOf('pb_backup_') !== 0) continue
+          nomes.push({ nome: nm, tamanho: Number(it.size || 0) })
+        }
+      } finally {
+        if (fsys) {
+          try {
+            fsys.close()
+          } catch (_) {}
+        }
+      }
+      return nomes
+    }
+
+    let antes = null
+    try {
+      antes = listarZips()
+    } catch (errL0) {
+      return e.json(500, {
+        success: false,
+        error:
+          'Falha ao listar o diretório de backups antes de criar: ' +
+          (errL0.message || String(errL0)),
+      })
+    }
+    const existentes = {}
+    for (let i = 0; i < antes.length; i++) {
+      existentes[antes[i].nome] = true
+    }
+
     // ------------------ CRIA o backup (rota nativa) ----------------
-    // POST /api/backups sem body — provado 204. 204 = sem corpo de resposta;
-    // obtemos o nome do arquivo novo pela LISTAGEM logo abaixo.
+    // POST /api/backups sem body. R29: o status decide. Sem 2xx, respondemos
+    // erro ao cliente COM O CORPO da resposta nativa incluído e não tocamos
+    // na listagem — nunca mais devolvemos sucesso com arquivo antigo.
     let statusCriacao = 0
+    let corpoCriacao = ''
     try {
       const respC = $http.send({
         url: 'https://' + host + '/api/backups',
@@ -97,35 +153,45 @@ routerAdd(
         headers: { Authorization: serverKey },
       })
       statusCriacao = respC.statusCode
+      try {
+        corpoCriacao = String(respC.raw || '')
+      } catch (_) {}
+      if (statusCriacao < 200 || statusCriacao >= 300) {
+        console.log(
+          'backup/criar: POST /api/backups FALHOU status=' +
+            statusCriacao +
+            ' corpo=' +
+            corpoCriacao,
+        )
+        return e.json(502, {
+          success: false,
+          error:
+            'A criação do backup falhou no servidor (POST /api/backups retornou status ' +
+            statusCriacao +
+            '). Nenhum backup novo foi gerado.',
+          status_nativo: statusCriacao,
+          corpo_nativo: corpoCriacao,
+        })
+      }
     } catch (errC) {
-      console.log('backup/criar: POST /api/backups falhou:', errC.message)
-      return e.json(500, {
+      console.log(
+        'backup/criar: POST /api/backups FALHOU (exceção): ' + (errC.message || String(errC)),
+      )
+      return e.json(502, {
         success: false,
-        error: 'Falha ao gerar o backup: ' + (errC.message || String(errC)),
+        error:
+          'Falha ao gerar o backup: ' +
+          (errC.message || String(errC)) +
+          (corpoCriacao ? ' — resposta: ' + corpoCriacao : ''),
       })
     }
 
     // ------------------ LISTA backups (filesystem nativo) ---------
-    // Formato CONFIRMADO: entradas com PROPRIEDADES key (string), size
-    // (number) e modTime (string). Sem try/catch engolidor: erro real volta
-    // como 500 com a mensagem.
     let nome = ''
     let tamanhoBytes = 0
-    let fsys = null
+    let depois = null
     try {
-      fsys = $app.newBackupsFilesystem()
-      const itens = fsys.list()
-      for (let i = 0; i < itens.length; i++) {
-        const it = itens[i]
-        const nm = String(it.key || '')
-        if (nm.indexOf('.zip') < 0) continue
-        if (nm.indexOf('pb_backup_') !== 0) continue
-        // maior timestamp embutido no nome = mais recente (o recém-criado)
-        if (!nome || nm > nome) {
-          nome = nm
-          tamanhoBytes = Number(it.size || 0)
-        }
-      }
+      depois = listarZips()
     } catch (errL) {
       return e.json(500, {
         success: false,
@@ -135,21 +201,34 @@ routerAdd(
           '), mas a leitura dos metadados falhou: ' +
           (errL.message || String(errL)),
       })
-    } finally {
-      if (fsys) {
-        try {
-          fsys.close()
-        } catch (_) {}
+    }
+
+    // maior timestamp embutido no nome = mais recente (o recém-criado)
+    for (let i = 0; i < depois.length; i++) {
+      const d = depois[i]
+      if (existentes[d.nome]) continue // R29: guarda — pré-existente nunca é "criado"
+      if (!nome || d.nome > nome) {
+        nome = d.nome
+        tamanhoBytes = d.tamanho
       }
     }
 
     if (!nome) {
-      return e.json(500, {
+      console.log(
+        'backup/criar: POST /api/backups status=' +
+          statusCriacao +
+          ' mas NENHUM arquivo novo no diretório (antes=' +
+          antes.length +
+          ' zips, depois=' +
+          depois.length +
+          ' zips)',
+      )
+      return e.json(502, {
         success: false,
         error:
-          'Backup criado (POST /api/backups status ' +
+          'A rota nativa respondeu ' +
           statusCriacao +
-          '), mas nenhum arquivo pb_backup_*.zip apareceu na listagem do diretório',
+          ', mas nenhum arquivo pb_backup_*.zip novo apareceu no diretório. Nenhum backup foi criado.',
       })
     }
 
