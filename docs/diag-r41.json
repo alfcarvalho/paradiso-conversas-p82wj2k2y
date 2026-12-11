@@ -1,0 +1,55 @@
+{
+  "_meta": {
+    "rodada": "R41",
+    "fonte": "transcrição literal dos logs [R41] do stream hooks do backend (o hook não conseguiu gravar o arquivo no disco do servidor: diagEscrito=null)",
+    "execucao_cron": "2026-12-11T16:41:00.005Z — cron job r41_limpar_residuo, status ok, 1288 ms",
+    "contexto": "D40 — resíduos r12i_* (permissão 000) abortavam o backup desde 09/12 14:16 UTC; suporte confirmou que para APAGAR vale a permissão da PASTA; $os.remove nunca tinha sido tentado (R37 tentou rename e falhou)",
+    "nota": "$app.createBackup falhou com erro de conversão de context.Context (já provado R25/0.0.597); o backup de verdade saiu pela rota nativa POST /api/backups, status 204"
+  },
+  "rodada": "R41",
+  "inicio": "2026-12-11T16:41:00.005Z",
+  "caminhos": {
+    "pb_data/r12i_censo_telefones.json": {
+      "statAntes": { "tipo": "arquivo", "tamanho": 54970, "permissao": "----------" },
+      "acao": "removido",
+      "statDepois": "nao-existe-mais"
+    },
+    "pb_data/r12i_lixo_candidatos.json": {
+      "statAntes": { "tipo": "arquivo", "tamanho": 729, "permissao": "----------" },
+      "acao": "removido",
+      "statDepois": "nao-existe-mais"
+    },
+    "pb_data_arquivo_morto": {
+      "statAntes": { "tipo": "pasta", "tamanho": 6, "permissao": "d---------" },
+      "acao": "removido",
+      "statDepois": "nao-existe-mais"
+    }
+  },
+  "zipsAntes": {
+    "total": 5,
+    "nomes": [
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207120114.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207123143.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207132423.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207132440.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261209000707.zip"
+    ]
+  },
+  "zipsDepois": {
+    "total": 6,
+    "nomes": [
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207120114.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207123143.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207132423.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261207132440.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261209000707.zip",
+      "pb_backup_crm_de_vendas_comercial_5ac50_20261211164100.zip"
+    ]
+  },
+  "createBackup": {
+    "ok": false,
+    "erro": "could not convert function call parameter 0: could not convert pb_backup_r41_teste.zip to context.Context"
+  },
+  "backupNativo": { "status": 204, "corpo": "" },
+  "diagEscrito": null
+}
