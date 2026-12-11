@@ -97,6 +97,9 @@ export const Layout: React.FC = () => {
       visible: canViewConversations,
     },
     {
+      // R38/D4 — "Minha Equipe" (/minha-equipe) saiu do menu de lado e ficou
+      // acessível só digitando a rota (redirecionamento pós-login a mantém).
+      // Tela de equipe agora é uma só: /equipe.
       to: '/equipe',
       label: 'Equipe',
       icon: Users,

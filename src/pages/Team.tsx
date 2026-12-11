@@ -267,7 +267,7 @@ export const Team: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Users className="w-5 h-5 text-teal-600" />
-            <span>Gestão de Equipe & Perfis de Acesso (RBAC)</span>
+            <span>Equipe</span>
             <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
               {members.length} membros
             </span>

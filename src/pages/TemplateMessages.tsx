@@ -29,7 +29,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Table,
   TableBody,
@@ -56,13 +55,9 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 
-const CANAIS: { id: TemplateChannel; label: string }[] = [
-  { id: 'whatsapp', label: 'WhatsApp' },
-  { id: 'gupshup', label: 'Gupshup' },
-  { id: 'dialogflow', label: 'Dialogflow' },
-  { id: 'messenger', label: 'Messenger' },
-]
-
+// R38/D28 — card "Selecione Canais" removido. O envio continua sempre
+// WhatsApp; Gupshup/Dialogflow/Messenger existem só como valores possíveis
+// do campo channel no schema, sem uso previsto (ver demanda D28).
 const StatusBadge: React.FC<{ status?: TemplateStatus }> = ({ status }) => {
   const map: Record<string, { label: string; cls: string; Icon: any }> = {
     approved: {
@@ -108,9 +103,6 @@ export const Templates: React.FC = () => {
   // categoria
   const [novaCategoria, setNovaCategoria] = useState('')
   const [salvandoCategoria, setSalvandoCategoria] = useState(false)
-
-  // canais do formulário
-  const [canais, setCanais] = useState<TemplateChannel[]>(['whatsapp'])
 
   // template form
   const [modalAberto, setModalAberto] = useState(false)
@@ -228,7 +220,6 @@ export const Templates: React.FC = () => {
     setCorpo('')
     setRodape('')
     setCabecalho('')
-    setCanais(['whatsapp'])
     setModalAberto(true)
   }
 
@@ -243,7 +234,6 @@ export const Templates: React.FC = () => {
     setCorpo(t.body || '')
     setRodape(t.footer || '')
     setCabecalho(t.header_text || '')
-    setCanais([(t.channel as TemplateChannel) || 'whatsapp'])
     setModalAberto(true)
   }
 
@@ -256,7 +246,8 @@ export const Templates: React.FC = () => {
         team: team.id,
         name: nome.trim(),
         category: categoria || undefined,
-        channel: canais[0] || 'whatsapp',
+        // R38/D28 — o card de canais saiu; Templates é WhatsApp (únicos canais ativos).
+        channel: 'whatsapp',
         status,
         meta_category: metaCategoria,
         language: idioma,
@@ -444,35 +435,10 @@ export const Templates: React.FC = () => {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
-            <h2 className="text-sm font-bold text-slate-900 mb-3">Selecione Canais</h2>
-            <div className="space-y-1.5">
-              {CANAIS.map((c) => (
-                <label
-                  key={c.id}
-                  className="flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50 cursor-pointer"
-                >
-                  <Checkbox
-                    checked={canais.includes(c.id)}
-                    onCheckedChange={(v) =>
-                      setCanais((prev) =>
-                        v ? Array.from(new Set([...prev, c.id])) : prev.filter((x) => x !== c.id),
-                      )
-                    }
-                  />
-                  <span className="text-[11px] font-medium text-slate-700">{c.label}</span>
-                  {c.id !== 'whatsapp' && (
-                    <span className="ml-auto text-[9px] text-slate-400 font-semibold">
-                      em breve
-                    </span>
-                  )}
-                </label>
-              ))}
-            </div>
-            <p className="text-[10px] text-slate-400 mt-2 leading-snug">
-              Só o WhatsApp dispara de verdade. Os outros canais ficam registrados para histórico.
-            </p>
-          </div>
+          {/* R38/D28 — card "Selecione Canais" (Gupshup/Dialogflow/Messenger
+              "em breve") removido: nenhum desses canais tem uso previsto
+              (a busca no código achou só este card e o tipo do campo).
+              O envio continua sempre WhatsApp. */}
         </div>
 
         {/* -------- direita: lista -------- */}
