@@ -18,13 +18,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { templatesService } from '@/services/crm'
 import { formatDateBR } from '@/lib/formatters'
-import type {
-  MessageTemplate,
-  TemplateCategory,
-  TemplateStatus,
-  TemplateChannel,
-  MetaCategory,
-} from '@/types/crm'
+import type { MessageTemplate, TemplateCategory, TemplateStatus, MetaCategory } from '@/types/crm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
