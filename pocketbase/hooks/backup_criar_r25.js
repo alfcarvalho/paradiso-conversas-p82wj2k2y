@@ -91,13 +91,15 @@ routerAdd(
     }
     if (!isAdmin) return e.forbiddenError('Somente a direção da escola gera backup')
 
-    // ------------------ R42 (D43): VERIFICAÇÃO DE ILEGÍVEIS ----------------
-    // Percorre a pasta de dados SOMENTE LEITURA e testa abrir cada arquivo
-    // com $os.openInRoot(raiz, rel) + .open(). Se houver arquivo que não
-    // abre, a criação é RECUSADA ANTES do POST /api/backups e a lista de
-    // arquivos vai nomeada na resposta. Nada é apagado, movido ou tem
-    // permissão alterada aqui. Se a verificação em si falhar, o backup
-    // segue o caminho normal (2.4) e a falha fica no log do hook.
+    // ------------------ R43 (conserto da R42/D43): VERIFICAÇÃO DE ILEGÍVEIS
+    // Percorre a pasta de dados SOMENTE LEITURA e testa LER cada arquivo com
+    // $os.readFile (openInRoot(...).open() NÃO existe nesta JSVM e marcava
+    // tudo como ilegível). Se houver arquivo que não lê, a criação é RECUSADA
+    // ANTES do POST /api/backups e a lista de arquivos vai nomeada na resposta.
+    // Nada é apagado, movido ou tem permissão alterada aqui. Arquivo acima de
+    // 64 MB não é lido (readFile carrega o inteiro): fica só com aviso no log,
+    // NUNCA marcado ilegível. Se a verificação em si falhar, o backup segue o
+    // caminho normal (2.4) e a falha fica no log do hook.
     const VERIFICAR_ILEGIVEIS = function (raiz) {
       const problemas = []
       const arquivos = []
@@ -134,16 +136,24 @@ routerAdd(
               continue
             }
             arquivos.push(rel)
+            let tamanho = 0
             try {
-              const f = $os.openInRoot(raiz, rel)
-              f.open()
-              f.close()
+              const st = $os.stat(raiz + '/' + rel)
+              tamanho = Number(st.size || 0)
+            } catch (_) {}
+            const LIMITE_LEITURA = 64 * 1024 * 1024
+            if (tamanho > LIMITE_LEITURA) {
+              console.log(
+                'backup/criar: arquivo grande não testado por leitura (' +
+                  tamanho +
+                  ' bytes): ' +
+                  rel,
+              )
+              continue
+            }
+            try {
+              $os.readFile(raiz + '/' + rel)
             } catch (errF) {
-              let tamanho = 0
-              try {
-                const st = $os.stat(raiz + '/' + rel)
-                tamanho = Number(st.size || 0)
-              } catch (_) {}
               problemas.push({
                 caminho: rel,
                 tamanho: tamanho,
@@ -163,7 +173,9 @@ routerAdd(
 
     let verif = null
     try {
-      verif = VERIFICAR_ILEGIVEIS('pb_data')
+      // RAIZ ABSOLUTA: 'pb_data' relativo varre 0 arquivos porque o CWD
+      // do processo é a raiz do projeto (provado R42).
+      verif = VERIFICAR_ILEGIVEIS(String($os.getwd()) + '/pb_data')
     } catch (errVx) {
       console.log(
         'backup/criar: verificação de ilegíveis não pôde ser executada — o backup segue o caminho normal: ' +

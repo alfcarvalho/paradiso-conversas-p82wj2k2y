@@ -102,17 +102,30 @@ routerAdd(
               continue
             }
             arquivos.push(rel)
-            // TESTE DE LEITURA = abrir o arquivo, nada além disso.
+            // TESTE DE LEGIBILIDADE = $os.readFile dentro de try/catch
+            // (conserto da R43: openInRoot(...).open() NÃO existe nesta JSVM
+            // e marcava TODOS os arquivos como ilegíveis). Se lê sem lançar,
+            // legível; se lança, ilegível com o erro exato. Arquivo grande
+            // (> 64 MB) NÃO é testado por leitura (readFile carrega o inteiro
+            // e auxiliary.db tem ~38 MB de margem apertada): fica com aviso
+            // "não testado por tamanho" e NUNCA é marcado ilegível — falso
+            // positivo derruba o backup. readFile falha em perm 000 do mesmo
+            // jeito que a compactação nativa falha ao abrir.
+            let tamanho = 0
             try {
-              const f = $os.openInRoot(raiz, rel)
-              f.open()
-              f.close()
+              const st = $os.stat(raiz + '/' + rel)
+              tamanho = Number(st.size || 0)
+            } catch (_) {}
+            const LIMITE_LEITURA = 64 * 1024 * 1024
+            if (tamanho > LIMITE_LEITURA) {
+              console.log(
+                'verificar: arquivo grande não testado por leitura (' + tamanho + ' bytes): ' + rel,
+              )
+              continue
+            }
+            try {
+              $os.readFile(raiz + '/' + rel)
             } catch (errF) {
-              let tamanho = 0
-              try {
-                const st = $os.stat(raiz + '/' + rel)
-                tamanho = Number(st.size || 0)
-              } catch (_) {}
               problemas.push({
                 caminho: rel,
                 tamanho: tamanho,
@@ -132,7 +145,11 @@ routerAdd(
 
     let resultado = null
     try {
-      resultado = VERIFICAR('pb_data')
+      // RAIZ ABSOLUTA: 'pb_data' relativo varre 0 arquivos porque o CWD do
+      // processo é a raiz do projeto (provado R42: $os.getwd() é a raiz de
+      // dados efetiva da JSVM nesta instância).
+      const RAIZ_DADOS = String($os.getwd()) + '/pb_data'
+      resultado = VERIFICAR(RAIZ_DADOS)
     } catch (errX) {
       return e.json(500, {
         success: false,
