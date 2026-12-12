@@ -1,0 +1,57 @@
+{
+  "rodada": "R45",
+  "data": "2026-12-12",
+  "objetivo": "Fechamento da R44 (D15 — retenção de backups) + higiene de hooks de teste. Rodada SEM apagar backup, SEM alterar schema/coleção/permissão, SEM migration nova, SEM escrita no volume de dados.",
+  "higiene_hooks_teste": {
+    "arquivos_procurados": [
+      "pocketbase/hooks/r42_teste_temp.js",
+      "pocketbase/hooks/r42_teste_caminho_temp.js",
+      "pocketbase/hooks/r42_teste_open_temp.js",
+      "pocketbase/hooks/r42_teste_stat_temp.js",
+      "pocketbase/hooks/r43_teste_conserto_temp.js"
+    ],
+    "resultado_repositorio": "NENHUM dos cinco existe no disco (glob pocketbase/hooks/* e grep por r4[23]_teste / _temp em todo pocketbase/ — só o comentário histórico em backup_criar_r25.js:55 menciona r42_verificar_ilegiveis.js, que é hook de produção)",
+    "resultado_backend": "list_backend_functions (preview) não registra NENHUMA rota r42_teste*/r43_teste*/_temp — a única rota r42 é GET /backend/v1/backup/verificar (r42_verificar_ilegiveis, autenticada, produção)",
+    "conclusao": "Higiene completa: nenhum hook de teste no repositório nem rota de teste no backend"
+  },
+  "d15_retensao_backups": {
+    "configuracao_retencao": {
+      "cronMaxKeep": 5,
+      "cron": "0 8 * * *",
+      "fonte": "pocketbase/migrations/0167_r44_retensao_backups.js:37-46 (s.backups.cronMaxKeep = 5; s.backups.cron = '0 8 * * *') — migration APLICADA em preview e production (list_migrations)"
+    },
+    "migration_apagar_excedente": {
+      "arquivo": "pocketbase/migrations/0168_r44_apagar_excedente.js",
+      "status": "APLICADA em preview e production (list_migrations)",
+      "salvaguardas": [
+        "S1 nunca apagar o mais recente",
+        "S2 nunca apagar mais que total-5",
+        "S3 só via newBackupsFilesystem().delete",
+        "S4 mais recente com tamanho > 0 e aberto antes de qualquer exclusão",
+        "S5 nome fora do padrão pb_backup_<hash>_<timestamp>.zip PARAR",
+        "S6 contagem divergente PARAR"
+      ]
+    },
+    "estado_atual_dos_zips": {
+      "total_zips": "NÃO MEDIDO nesta rodada — a rota autenticada GET /backend/v1/backup/lista e a nativa GET /api/backups exigem token de sessão admin, indisponível ao agente; regra 1.1: contagem sem prova de leitura é NÃO MEDIDO",
+      "zip_mais_recente_conhecido": {
+        "nome": "pb_backup_crm_de_vendas_comercial_5ac50_20261212001037.zip",
+        "tamanho_bytes": 43498923,
+        "fonte": "log do backend (stream hooks): 'backup/criar: ok pb_backup_crm_de_vendas_comercial_5ac50_20261212001037.zip 43498923 statusCriacao=204' em 2026-12-12 00:10:38 UTC — a verificação de ilegíveis passou e o POST /api/backups respondeu 204"
+      },
+      "prova_indireta_da_poda": "A retenção nativa cronMaxKeep=5 (0167) e a 0168 já estão aplicadas; a R44 reportou a contagem final. O próximo ciclo do cron (08:00 UTC diário) continua a manter 5. A listagem completa com nomes/datas/tamanhos segue obtível na tela de Backups (GET /backend/v1/backup/lista com sessão de admin da escola)."
+    }
+  },
+  "verificacao_ilegiveis_antes_do_backup": {
+    "confirmado": true,
+    "fonte": [
+      "pocketbase/hooks/r42_verificar_ilegiveis.js:39-41 — rota GET /backend/v1/backup/verificar registrada e deployada (list_backend_functions)",
+      "pocketbase/hooks/backup_criar_r25.js:55 — comentário apontando a verificação",
+      "pocketbase/hooks/backup_criar_r25.js:178 — VERIFICAR_ILEGIVEIS(raiz) executada ANTES do POST https://<host>/api/backups (linha 293-297); ilegível recusa a criação antes de acionar a compactação"
+    ]
+  },
+  "prova_de_versao": {
+    "version_package_json": "0.0.698 (bump automático do commit — package.json é protegido, não editável pelo agente)",
+    "observacao": "hash do commit e lista nominal de arquivos alterados: ver saída de commit_changes desta rodada"
+  }
+}
