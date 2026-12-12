@@ -252,10 +252,11 @@ export function FormDadosContato({
           placeholder="Observações sobre o contato"
         />
       </div>
-      {/* Salvar só aparece quando há alteração pendente — sem edição, o
-          usuário apenas fecha a ficha. Ao salvar, a base é atualizada e o pai
-          recarrega o registro canônico (dedup por telefone preservada). */}
-      {sujo && (
+      {/* Salvar aparece quando há alteração pendente OU quando o registro
+          ainda não existe (ehNovo): nesse caso não há nada a alterar, só a
+          criar. Ao salvar, a base é atualizada e o pai recarrega o registro
+          canônico (dedup por telefone preservada). */}
+      {(sujo || ehNovo) && (
         <div className="flex items-center gap-2">
           <Button
             type="button"

@@ -40,6 +40,10 @@ export function ToolbarConversas({ busca, onBusca, onAtualizar, onCriada }: Tool
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <Input
+            type="search"
+            name="busca-conversas"
+            autoComplete="off"
+            inputMode="search"
             value={busca}
             onChange={(e) => onBusca(e.target.value)}
             placeholder="Buscar contatos…"

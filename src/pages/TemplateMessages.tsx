@@ -400,6 +400,10 @@ export const Templates: React.FC = () => {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Título</Label>
                 <Input
+                  type="text"
+                  name="nova-categoria-template"
+                  autoComplete="off"
+                  inputMode="text"
                   value={novaCategoria}
                   onChange={(e) => setNovaCategoria(e.target.value)}
                   placeholder="Ex.: Avisos"
@@ -444,6 +448,10 @@ export const Templates: React.FC = () => {
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input
+                type="search"
+                name="busca-templates"
+                autoComplete="off"
+                inputMode="search"
                 value={busca}
                 onChange={(e) => {
                   setBusca(e.target.value)

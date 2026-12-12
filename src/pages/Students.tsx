@@ -630,6 +630,10 @@ export const Students: React.FC = () => {
           <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <Input
+              type="search"
+              name="busca-alunos"
+              autoComplete="off"
+              inputMode="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar aluno, turma, pai, mãe..."
