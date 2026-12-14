@@ -59,42 +59,41 @@ import {
 import { useToast } from '@/hooks/use-toast'
 
 /**
- * Tela de Alunos — v3 (15/12/2026).
+ * Tela de Alunos — v4 (15/12/2026).
  *
  * FUNDAÇÃO: o aluno é IDENTIDADE; o que muda de ano para ano vive na matrícula.
  *
  *   Série / Turma / Turno -> matrícula do ANO CORRENTE -> school_classes -> school_grades
+ *   Faltando a do ano corrente, usa a futura mais próxima (aluno já matriculado
+ *   para o ano que vem). Depois, qualquer vigente.
  *   Matrículas ativas      -> anos das matrículas VIGENTES (>= ano corrente)
  *   Status                 -> existe matrícula vigente? Ativo : Inativo
  *   Responsáveis / Contato -> students.parents -> contacts (nome + telefone)
  *
- * ANO CORRENTE: `new Date().getFullYear()`. A tela se ajusta sozinha na virada
- * do ano — em 01/01/2027 as matrículas de 2026 deixam de ser vigentes (o ano
- * letivo venceu, não houve cancelamento) e a coluna passa a mostrar só 2027.
+ * ANO CORRENTE: `new Date().getFullYear()`. Em 01/01/2027 as matrículas de 2026
+ * deixam de ser vigentes (ano letivo vencido, não cancelado) e a tela passa a
+ * exibir apenas 2027 — sem tocar no banco.
  *
  * MATRÍCULA VIGENTE:
- *   - arquivada = true                     -> nunca vigente
- *   - status_matricula preenchido          -> vigente quando "ativa"/"ativo"
- *   - status_matricula vazio               -> vale status legado: ativo = vigente
- *   - ano letivo < ano corrente            -> não vigente (ano vencido)
- *   - ano letivo ausente ou 0              -> vigente (não há como julgar)
+ *   - arquivada = true            -> nunca vigente
+ *   - status_matricula preenchido -> vigente quando "ativa"/"ativo"
+ *   - status_matricula vazio      -> vale o status legado: ativo = vigente
+ *   - ano letivo < ano corrente   -> não vigente
+ *   - ano letivo ausente ou 0     -> vigente
  *
- * BADGES SECUNDÁRIOS:
+ * BADGES SECUNDÁRIOS (calculados só sobre VIGENTES):
  *   "Ex-aluno"             -> tem matrícula, nenhuma vigente
  *   "Rematrícula pendente" -> vigente no ano corrente e nada no ano seguinte
+ *   Ex-aluno NUNCA recebe "Rematrícula pendente": não há renovação a esperar.
  *
- * CAMPOS QUE NÃO SÃO LIDOS AQUI (apagados de students):
+ * CAMPOS NÃO LIDOS AQUI (apagados de students):
  *   enrollment_year, matriculas, plan, father_name, mother_name,
  *   father_phone, mother_phone, deal, regime, etapa_ensino, family_email.
- * grade/class/shift são usados APENAS como último recurso, de forma tolerante.
+ * grade/class/shift só como último recurso, de forma tolerante.
  */
-
-/* ------------------------------------------------------------------ anos */
 
 const ANO_CORRENTE = new Date().getFullYear()
 const ANO_SEGUINTE = ANO_CORRENTE + 1
-
-/* ------------------------------------------------------------------ tipos */
 
 interface EnrollmentLite {
   id: string
@@ -126,7 +125,6 @@ interface ContatoLite {
   vinculo_familiar?: string
 }
 
-/** Campos do aluno lidos de forma tolerante (alguns podem não existir mais). */
 interface CamposAluno {
   parents?: string[]
   tags?: string[]
@@ -158,14 +156,27 @@ interface LinhaAluno {
 
 const TAMANHO_PAGINA = 20
 
-/* ------------------------------------------------------------- matrícula */
-
 const anoNum = (e: EnrollmentLite): number => {
   const n = Number(String(e.enrollment_year ?? '').trim())
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
-/** Cancelada / arquivada / encerrada por status — não é vigente por mérito. */
+/**
+ * Série SEM a etapa de ensino, para exibição limpa: "1º ano do Fundamental" vira
+ * "1º ano". O fallback é o texto original quando não é série do Fundamental e a
+ * remoção deixaria a string vazia.
+ */
+function limparSerie(serie: string): string {
+  const s = String(serie || '').trim()
+  if (!s) return ''
+  const limpo = s
+    .replace(/\s*[-–—]?\s*do\s+fundamental\s*$/i, '')
+    .replace(/\s*[-–—]?\s*fundamental\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return limpo || s
+}
+
 function matriculaCancelada(e: EnrollmentLite): boolean {
   if (e.arquivada) return true
   const sm = String(e.status_matricula || '')
@@ -179,7 +190,6 @@ function matriculaCancelada(e: EnrollmentLite): boolean {
   return st !== 'ativo'
 }
 
-/** Vigente = não cancelada E ano letivo ainda não venceu. */
 function matriculaVigente(e: EnrollmentLite): boolean {
   if (matriculaCancelada(e)) return false
   const a = anoNum(e)
@@ -233,14 +243,10 @@ export const Students: React.FC = () => {
 
   const [pagina, setPagina] = useState(1)
 
-  /* ------------------------------------------------------------ índices */
-
   const indice = useMemo(() => {
     const nomeGrade = new Map<string, string>()
     for (const g of grades) nomeGrade.set(String(g.id), g.name)
 
-    // TODAS as turmas, de TODOS os anos: a matrícula pode apontar para
-    // qualquer ano letivo e o mapa precisa resolver a relação.
     const classePorId = new Map<string, ClasseLite>()
     for (const c of classes) classePorId.set(String(c.id), c as unknown as ClasseLite)
 
@@ -266,8 +272,6 @@ export const Students: React.FC = () => {
     return { nomeGrade, classePorId, enrollPorAluno, contatoPorId }
   }, [grades, classes, enrollments, contatos])
 
-  /* -------------------------------------------------------------- linhas */
-
   const linhas = useMemo<LinhaAluno[]>(() => {
     const { nomeGrade, classePorId, enrollPorAluno, contatoPorId } = indice
 
@@ -280,8 +284,6 @@ export const Students: React.FC = () => {
         new Set(vigentes.map((e) => String(anoNum(e))).filter((a) => a !== '0')),
       ).sort()
 
-      // Matrícula do ANO CORRENTE manda. Sem ela, a próxima futura (aluno que
-      // já entrou para o ano que vem). Por último, a vigente mais antiga.
       const doAnoCorrente = vigentes.find((e) => anoNum(e) === ANO_CORRENTE)
       const futuras = vigentes
         .filter((e) => anoNum(e) > ANO_CORRENTE)
@@ -293,12 +295,13 @@ export const Students: React.FC = () => {
 
       const seriePorRelacao = atual?.serie ? nomeGrade.get(String(atual.serie)) || '' : ''
 
-      const serie =
+      const serie = limparSerie(
         (classe ? nomeGrade.get(String(classe.grade || '')) || '' : '') ||
-        seriePorRelacao ||
-        atual?.grade ||
-        campos.grade ||
-        ''
+          seriePorRelacao ||
+          atual?.grade ||
+          campos.grade ||
+          '',
+      )
 
       const turma = classe ? String(classe.name || '').trim() : ''
 
@@ -311,15 +314,14 @@ export const Students: React.FC = () => {
         .map((id) => contatoPorId.get(id))
         .filter((r): r is { nome: string; tel: string; vinculo: string } => Boolean(r))
 
-      const temAnoCorrente = todos.some((e) => anoNum(e) === ANO_CORRENTE)
-      const temAnoSeguinte = todos.some((e) => anoNum(e) === ANO_SEGUINTE)
-
       return {
         student: s,
         nome: String(s.full_name || ''),
         ativo: vigentes.length > 0,
         exAluno: todos.length > 0 && vigentes.length === 0,
-        rematriculaPendente: temAnoCorrente && !temAnoSeguinte,
+        // Só faz sentido esperar rematrícula de quem está ativo. Ex-aluno nunca.
+        rematriculaPendente:
+          anos.includes(String(ANO_CORRENTE)) && !anos.includes(String(ANO_SEGUINTE)),
         anos,
         serie,
         turma,
@@ -329,8 +331,6 @@ export const Students: React.FC = () => {
       }
     })
   }, [students, indice, tagsOverride])
-
-  /* --------------------------------------------------------------- carga */
 
   const loadData = async () => {
     if (!team) return
@@ -386,8 +386,6 @@ export const Students: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [team?.id])
 
-  /* ------------------------------------------------- deep-link ?foco=<id> */
-
   useEffect(() => {
     const foco = searchParams.get('foco')
     if (!foco) return
@@ -407,8 +405,6 @@ export const Students: React.FC = () => {
       .catch(() => setSearchParams({}, { replace: true }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, students.length, loading])
-
-  /* ------------------------------------------------------------- filtros */
 
   const tagsFiltro = useMemo<{ id: string; nome: string }[]>(() => {
     return [...tagsDoTime]
@@ -431,7 +427,7 @@ export const Students: React.FC = () => {
         }
 
         if (filterTag !== 'all' && !l.tagsIds.includes(filterTag)) return false
-        if (filterGrade !== 'all' && l.serie !== filterGrade) return false
+        if (filterGrade !== 'all' && l.serie !== limparSerie(filterGrade)) return false
         if (filterShift !== 'all' && l.turno !== filterShift) return false
 
         if (filterStatus === 'ativo' && !l.ativo) return false
@@ -480,8 +476,6 @@ export const Students: React.FC = () => {
     setPagina(1)
   }, [searchQuery, filterTag, filterGrade, filterShift, filterStatus, filterSituacao])
 
-  /* ------------------------------------------------------------ exportar */
-
   const handleExportExcel = () => {
     if (filtradas.length === 0) {
       toast({
@@ -523,8 +517,6 @@ export const Students: React.FC = () => {
     })
   }
 
-  /* -------------------------------------------------------------- criar */
-
   const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!team || !newFullName.trim()) return
@@ -551,8 +543,6 @@ export const Students: React.FC = () => {
     }
   }
 
-  /* ---------------------------------------------------------------- ações */
-
   const badgeStatus = (l: LinhaAluno) =>
     l.ativo ? (
       <Chip className="bg-emerald-100 text-emerald-800 border-emerald-200">Ativo</Chip>
@@ -567,7 +557,6 @@ export const Students: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Alunos</h1>
@@ -595,7 +584,6 @@ export const Students: React.FC = () => {
         </div>
       </div>
 
-      {/* Filters */}
       <div className="p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
           <div className="relative sm:col-span-2">
@@ -657,7 +645,6 @@ export const Students: React.FC = () => {
           </Select>
         </div>
 
-        {/* Filtro de tags */}
         <div className="mt-3">
           <Popover open={popoverTagsAberto} onOpenChange={setPopoverTagsAberto}>
             <PopoverTrigger asChild>
@@ -732,7 +719,6 @@ export const Students: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabela */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <Table>
           <TableHeader className="bg-slate-50/80">
@@ -912,7 +898,6 @@ export const Students: React.FC = () => {
         )}
       </div>
 
-      {/* Ficha do aluno */}
       <Sheet
         open={Boolean(selectedStudent)}
         onOpenChange={(open) => !open && setSelectedStudent(null)}
@@ -1039,7 +1024,6 @@ export const Students: React.FC = () => {
         </SheetContent>
       </Sheet>
 
-      {/* Novo aluno */}
       <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
         <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
