@@ -1,30 +1,38 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
- * 0169 — regime: semi_integral vira semi-integral.
+ * 0169 — regime padronizado + turno com fonte única na turma.
  *
- * A norma do português vigente escreve com hífen. O valor antigo foi gravado
- * pela 0155 com underscore e está no select de três campos.
+ * FAZ DUAS COISAS, UMA VEZ SÓ, PORQUE AS DUAS MEXEM NO MESMO SCHEMA:
+ *   A) REGIME: define a lista definitiva de valores e migra as grafias antigas.
+ *   B) TURNO:  remove de enrollments os campos shift e turno (D82).
  *
- * ORDEM OBRIGATÓRIA (três passos, não dois):
- *   1. ACRESCENTA 'semi-integral' à lista de valores, mantendo o antigo.
- *      Sem isso, gravar o valor novo num select que não o conhece devolve 400.
- *   2. MIGRA os registros que têm a grafia antiga.
- *   3. SÓ ENTÃO REMOVE 'semi_integral' da lista.
+ * A) REGIME
+ *    Lista definitiva, conforme a regra 5.12: regular, estendido,
+ *    semi-integral, integral.
+ *    Grafia a migrar: semi_integral -> semi-integral.
+ *    Ordem obrigatória: aceitar o valor novo, migrar os registros, fixar a
+ *    lista definitiva. Inverter isso faz o save falhar por valor inexistente.
  *
- * Idempotente: rodar de novo em base já migrada não altera nada.
+ * B) TURNO (D82)
+ *    Turma é a fonte do turno. Medido em 15/12/2026: 377 matrículas com shift,
+ *    zero divergência contra a turma; turno preenchido em 4. A tela de Alunos
+ *    já lê somente school_classes.shift. Remover os dois campos não perde dado.
+ *
+ * Roda em transação: ou tudo aplica, ou nada.
  */
 migrate((app) => {
+  // ================= A) REGIME =================
   const CAMPOS = [
     { colecao: 'students', campo: 'regime' },
     { colecao: 'enrollments', campo: 'regime_1' },
     { colecao: 'enrollments', campo: 'regime_2' },
   ]
+  const DEFINITIVO = ['regular', 'estendido', 'semi-integral', 'integral']
 
-  // ---------- PASSO 1: aceitar as duas grafias ----------
+  // A1: aceitar o valor novo mantendo o antigo
   for (let i = 0; i < CAMPOS.length; i++) {
     const alvo = CAMPOS[i]
-    app.log('[0169] passo 1 ' + alvo.colecao + '.' + alvo.campo)
     const col = app.findCollectionByNameOrId(alvo.colecao)
     const f = col.fields.getByName(alvo.campo)
     if (!f) continue
@@ -35,7 +43,7 @@ migrate((app) => {
     }
   }
 
-  // ---------- PASSO 2: migrar os registros ----------
+  // A2: migrar os registros que usam a grafia antiga
   let migrados = 0
   for (let i = 0; i < CAMPOS.length; i++) {
     const alvo = CAMPOS[i]
@@ -48,32 +56,47 @@ migrate((app) => {
     }
   }
 
-  // ---------- PASSO 3: remover a grafia antiga do select ----------
+  // A3: fixar a lista definitiva (remove semi_integral e qualquer outro valor)
   for (let i = 0; i < CAMPOS.length; i++) {
     const alvo = CAMPOS[i]
     const col = app.findCollectionByNameOrId(alvo.colecao)
     const f = col.fields.getByName(alvo.campo)
     if (!f) continue
-    const atuais = f.values || []
-    const novas = []
-    for (let j = 0; j < atuais.length; j++) {
-      if (atuais[j] !== 'semi_integral') novas.push(atuais[j])
-    }
-    if (novas.length !== atuais.length) {
-      f.values = novas
-      app.save(col)
-    }
+    f.values = DEFINITIVO
+    app.save(col)
   }
 
-  app.log('[0169] concluido. Registros migrados: ' + migrados)
+  // ================= B) TURNO =================
+  const colEnroll = app.findCollectionByNameOrId('enrollments')
+  if (colEnroll.fields.getByName('shift')) colEnroll.fields.removeByName('shift')
+  if (colEnroll.fields.getByName('turno')) colEnroll.fields.removeByName('turno')
+  app.save(colEnroll)
+
+  app.log('[0169] regime migrado: ' + migrados
+    + ' registro(s); shift e turno removidos de enrollments')
 }, (app) => {
-  // DOWN: volta a grafia antiga nos registros e no select.
+  // DOWN: recria os campos de turno VAZIOS e volta a grafia antiga do regime.
+  // A remoção é destrutiva: os valores de shift/turno não voltam por aqui.
+  const colEnroll = app.findCollectionByNameOrId('enrollments')
+  if (!colEnroll.fields.getByName('shift')) {
+    colEnroll.fields.add({
+      name: 'shift', type: 'select', required: false, maxSelect: 1,
+      values: ['matutino', 'vespertino'],
+    })
+  }
+  if (!colEnroll.fields.getByName('turno')) {
+    colEnroll.fields.add({
+      name: 'turno', type: 'select', required: false, maxSelect: 1,
+      values: ['matutino', 'vespertino'],
+    })
+  }
+  app.save(colEnroll)
+
   const CAMPOS = [
     { colecao: 'students', campo: 'regime' },
     { colecao: 'enrollments', campo: 'regime_1' },
     { colecao: 'enrollments', campo: 'regime_2' },
   ]
-
   for (let i = 0; i < CAMPOS.length; i++) {
     const alvo = CAMPOS[i]
     const col = app.findCollectionByNameOrId(alvo.colecao)
@@ -85,7 +108,6 @@ migrate((app) => {
       app.save(col)
     }
   }
-
   for (let i = 0; i < CAMPOS.length; i++) {
     const alvo = CAMPOS[i]
     const filtro = alvo.campo + " = 'semi-integral'"
@@ -93,22 +115,6 @@ migrate((app) => {
     for (let j = 0; j < lista.length; j++) {
       lista[j].set(alvo.campo, 'semi_integral')
       app.save(lista[j])
-    }
-  }
-
-  for (let i = 0; i < CAMPOS.length; i++) {
-    const alvo = CAMPOS[i]
-    const col = app.findCollectionByNameOrId(alvo.colecao)
-    const f = col.fields.getByName(alvo.campo)
-    if (!f) continue
-    const atuais = f.values || []
-    const novas = []
-    for (let j = 0; j < atuais.length; j++) {
-      if (atuais[j] !== 'semi-integral') novas.push(atuais[j])
-    }
-    if (novas.length !== atuais.length) {
-      f.values = novas
-      app.save(col)
     }
   }
 })
