@@ -59,7 +59,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 
 /**
- * Tela de Alunos — v4 (15/12/2026).
+ * Tela de Alunos — v5 (15/12/2026).
  *
  * FUNDAÇÃO: o aluno é IDENTIDADE; o que muda de ano para ano vive na matrícula.
  *
@@ -73,6 +73,12 @@ import { useToast } from '@/hooks/use-toast'
  * ANO CORRENTE: `new Date().getFullYear()`. Em 01/01/2027 as matrículas de 2026
  * deixam de ser vigentes (ano letivo vencido, não cancelado) e a tela passa a
  * exibir apenas 2027 — sem tocar no banco.
+ *
+ * TURNO (D82, 15/12/2026): o turno pertence à TURMA. Esta tela lê o turno
+ * SOMENTE de school_classes.shift, pela relação enrollments.turma. Os campos
+ * enrollments.shift e enrollments.turno deixaram de ser lidos — eram duplicação
+ * e permitiam que a matrícula contradissesse a própria turma (caso Benjamin).
+ * Matrícula sem turma não exibe turno; não há fallback para campo da matrícula.
  *
  * MATRÍCULA VIGENTE:
  *   - arquivada = true            -> nunca vigente
@@ -88,10 +94,10 @@ import { useToast } from '@/hooks/use-toast'
  *
  * CAMPOS NÃO LIDOS AQUI (apagados de students):
  *   enrollment_year, matriculas, plan, father_name, mother_name,
- *   father_phone, mother_phone, deal, regime, etapa_ensino, family_email.
- * grade/class/shift só como último recurso, de forma tolerante.
+ *   father_phone, mother_phone, deal, regime, etapa_ensino, family_email,
+ *   shift.
+ * grade/class só como último recurso, de forma tolerante.
  */
-
 const ANO_CORRENTE = new Date().getFullYear()
 const ANO_SEGUINTE = ANO_CORRENTE + 1
 
@@ -102,8 +108,6 @@ interface EnrollmentLite {
   turma?: string
   serie?: string
   grade?: string
-  shift?: string
-  turno?: string
   status?: string
   status_matricula?: string
   arquivada?: boolean
@@ -131,7 +135,6 @@ interface CamposAluno {
   notes?: string
   grade?: string
   class?: string
-  shift?: string
   grade_override?: boolean
   grade_override_reason?: string
   date_of_birth?: string
@@ -222,7 +225,6 @@ export const Students: React.FC = () => {
   const [enrollments, setEnrollments] = useState<EnrollmentLite[]>([])
   const [contatos, setContatos] = useState<ContatoLite[]>([])
   const [loading, setLoading] = useState(true)
-
   const [tagsDoTime, setTagsDoTime] = useState<TagCatalogo[]>([])
   const [tagsOverride, setTagsOverride] = useState<Record<string, string[]>>({})
 
@@ -236,7 +238,6 @@ export const Students: React.FC = () => {
   const [buscaTag, setBuscaTag] = useState('')
 
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
-
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newFullName, setNewFullName] = useState('')
   const [saving, setSaving] = useState(false)
@@ -294,7 +295,6 @@ export const Students: React.FC = () => {
       const classe = turmaId ? classePorId.get(turmaId) : undefined
 
       const seriePorRelacao = atual?.serie ? nomeGrade.get(String(atual.serie)) || '' : ''
-
       const serie = limparSerie(
         (classe ? nomeGrade.get(String(classe.grade || '')) || '' : '') ||
           seriePorRelacao ||
@@ -302,12 +302,11 @@ export const Students: React.FC = () => {
           campos.grade ||
           '',
       )
-
       const turma = classe ? String(classe.name || '').trim() : ''
 
-      const turno = String(
-        classe?.shift || atual?.shift || atual?.turno || campos.shift || '',
-      ).toLowerCase()
+      // D82: turno vem SOMENTE da turma. Sem turma, sem turno — nunca do campo
+      // da matrícula, que era a duplicação que gerava divergência.
+      const turno = String(classe?.shift || '').toLowerCase()
 
       const paisIds = Array.isArray(campos.parents) ? campos.parents : []
       const responsaveis = paisIds
@@ -350,8 +349,9 @@ export const Students: React.FC = () => {
           .collection('enrollments')
           .getFullList<EnrollmentLite>({
             filter: `team = '${team.id}'`,
+            // D82: shift e turno não são mais lidos da matrícula.
             fields:
-              'id,student,enrollment_year,turma,serie,grade,shift,turno,status,status_matricula,arquivada',
+              'id,student,enrollment_year,turma,serie,grade,status,status_matricula,arquivada',
           })
           .catch(() => [] as EnrollmentLite[]),
         pb
@@ -363,7 +363,6 @@ export const Students: React.FC = () => {
           .catch(() => [] as ContatoLite[]),
         carregarTagsDoTime(team.id).catch(() => [] as TagCatalogo[]),
       ])
-
       setStudents(stList)
       setGrades(grList)
       setClasses(clList)
@@ -415,7 +414,6 @@ export const Students: React.FC = () => {
 
   const filtradas = useMemo<LinhaAluno[]>(() => {
     const q = normalizarTexto(searchQuery)
-
     return linhas
       .filter((l) => {
         if (q) {
@@ -425,14 +423,11 @@ export const Students: React.FC = () => {
             .join(' ')
           if (!alvo.includes(q)) return false
         }
-
         if (filterTag !== 'all' && !l.tagsIds.includes(filterTag)) return false
         if (filterGrade !== 'all' && l.serie !== limparSerie(filterGrade)) return false
         if (filterShift !== 'all' && l.turno !== filterShift) return false
-
         if (filterStatus === 'ativo' && !l.ativo) return false
         if (filterStatus === 'inativo' && l.ativo) return false
-
         if (filterSituacao === 'semProximo') {
           if (!(l.anos.includes(String(ANO_CORRENTE)) && !l.anos.includes(String(ANO_SEGUINTE))))
             return false
@@ -445,7 +440,6 @@ export const Students: React.FC = () => {
           if (!(l.anos.includes(String(ANO_SEGUINTE)) && !l.anos.includes(String(ANO_CORRENTE))))
             return false
         }
-
         return true
       })
       .sort((a, b) => compararNome(a.nome, b.nome))
@@ -484,7 +478,6 @@ export const Students: React.FC = () => {
       })
       return
     }
-
     const rows = filtradas.map((l) => ({
       Aluno: l.nome,
       Série: l.serie,
@@ -504,13 +497,11 @@ export const Students: React.FC = () => {
       'Exceção por laudo': camposAluno(l.student).grade_override ? 'Sim' : 'Não',
       'Ano de referência': ANO_CORRENTE,
     }))
-
     const ws = XLSX.utils.json_to_sheet(rows)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Alunos')
     const nomeTime = (team?.name || 'escola').toLowerCase().replace(/[^a-z0-9]/gi, '_')
     XLSX.writeFile(wb, `alunos_${nomeTime}_${new Date().toISOString().split('T')[0]}.xlsx`)
-
     toast({
       title: 'Exportação concluída',
       description: `${filtradas.length} alunos exportados.`,
@@ -609,6 +600,7 @@ export const Students: React.FC = () => {
             triggerClassName="h-9 bg-slate-50"
           />
 
+          {/* Turno vem da turma; school_classes.shift aceita matutino ou vespertino. */}
           <Select value={filterShift} onValueChange={setFilterShift}>
             <SelectTrigger className="h-9 text-xs bg-slate-50">
               <SelectValue placeholder="Turno" />
@@ -617,7 +609,6 @@ export const Students: React.FC = () => {
               <SelectItem value="all">Todos os Turnos</SelectItem>
               <SelectItem value="matutino">Matutino</SelectItem>
               <SelectItem value="vespertino">Vespertino</SelectItem>
-              <SelectItem value="integral">Integral</SelectItem>
             </SelectContent>
           </Select>
 
@@ -764,11 +755,9 @@ export const Students: React.FC = () => {
                       {l.nome}
                     </span>
                   </TableCell>
-
                   <TableCell className="py-3">
                     <span className="text-xs font-semibold text-slate-800">{l.serie || '—'}</span>
                   </TableCell>
-
                   <TableCell className="py-3">
                     {l.turma ? (
                       <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
@@ -778,7 +767,6 @@ export const Students: React.FC = () => {
                       <span className="text-xs text-slate-400">—</span>
                     )}
                   </TableCell>
-
                   <TableCell className="py-3">
                     {l.turno ? (
                       <span className="capitalize text-xs font-semibold text-slate-700">
@@ -788,7 +776,6 @@ export const Students: React.FC = () => {
                       <span className="text-xs text-slate-400">—</span>
                     )}
                   </TableCell>
-
                   <TableCell className="py-3 text-xs">
                     {l.responsaveis.length === 0 ? (
                       <span className="text-xs text-slate-400">Sem responsável vinculado</span>
@@ -812,7 +799,6 @@ export const Students: React.FC = () => {
                       </div>
                     )}
                   </TableCell>
-
                   <TableCell className="py-3">
                     {l.anos.length === 0 ? (
                       <span className="text-xs text-slate-400">—</span>
@@ -826,7 +812,6 @@ export const Students: React.FC = () => {
                       </div>
                     )}
                   </TableCell>
-
                   <TableCell className="py-3">
                     <div className="flex flex-col items-start gap-1">
                       {badgeStatus(l)}
@@ -842,7 +827,6 @@ export const Students: React.FC = () => {
                       )}
                     </div>
                   </TableCell>
-
                   <TableCell className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <Button
                       variant="ghost"
@@ -997,7 +981,7 @@ export const Students: React.FC = () => {
                 })()}
                 <p className="text-[11px] text-slate-500 pt-1">
                   Série, turma e turno vêm da matrícula do ano corrente e são editados em
-                  Matrículas.
+                  Matrículas. O turno é o da turma e aparece aqui só para leitura.
                 </p>
               </div>
 
